@@ -16,7 +16,7 @@
 ;   passa a oferecer "Instalar o OpenDroneMap". Sem esse ficheiro, compila como antes, sem o ODM.
 
 #define Nome "Vértice"
-#define Versao "0.8.3"
+#define Versao "0.8.4"
 #define Origem "C:\vertice_portatil"
 #define OdmSetup Origem + "\extras\ODM_Setup.exe"
 

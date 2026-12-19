@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-VERSAO = "0.8.3"
+VERSAO = "0.8.4"
 PROTOCOLOS = ("2025-06-18", "2025-03-26", "2024-11-05")
 PASTA = Path(os.environ.get("VERTICE_PERFIL_PASTA") or Path(os.environ.get("APPDATA") or Path.home()) / "Vertice")
 ARQ_LIGACAO = PASTA / "ia_ligacao.json"

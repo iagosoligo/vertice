@@ -42,7 +42,7 @@ MAX_RECENTES = 12
 TIPOS = ("drone", "mls", "tls")
 ORIGENS_ACEITES = set()  # preenchido quando o servidor arranca, com a porta efetiva
 NOME_PROGRAMA = "Vértice"
-VERSAO = "0.8.3"
+VERSAO = "0.8.4"
 
 
 def python_consola():
