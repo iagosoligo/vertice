@@ -74,7 +74,7 @@
   .chaves .carga { width:60px; height:11px; }
   .videos { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:20px; }
   .video { background:var(--sup); border:1px solid var(--linha); border-radius:10px; overflow:hidden; }
-  .video iframe, .video .vazio { display:block; width:100%; aspect-ratio:16/9; border:0; }
+  .video iframe, .video video, .video .vazio { display:block; width:100%; aspect-ratio:16/9; border:0; }
   .video .vazio { display:grid; place-items:center; background:var(--fundo-2); color:var(--suave); font-size:40px; }
   .video div.t { padding:14px 16px; } .video b { display:block; } .video span { color:var(--suave); font-size:14px; }
   .video .tipo { display:inline-block; font-size:12px; color:var(--ouro); text-transform:uppercase; letter-spacing:.05em; margin-bottom:4px; }
@@ -246,9 +246,13 @@ const CAPTURAS = [
   { img: "img/drenagem.webp", titulo: "Drenagem", texto: "Coletores, caixas e bocas de lobo sobre as curvas de nível, com o perfil longitudinal em baixo: inclinações, soleiras e profundidades." },
 ];
 /* Vídeos do YouTube: { id: o código do vídeo (o que vem depois de "v=" no link), tipo: "Tutorial" ou "Estudo de caso",
-   titulo, texto }. Sem vídeos, aparecem os cartões "em breve". CANAL: o link do canal. */
+   titulo, texto }, ou { ficheiro: "videos/x.mp4", capa: "videos/x.jpg", ... } para um vídeo alojado no próprio site.
+   Os cartões "em breve" aparecem depois dos vídeos. CANAL: o link do canal. */
 const CANAL = "";
-const VIDEOS = [];
+const VIDEOS = [
+  { ficheiro: "videos/visao-geral.mp4", capa: "videos/visao-geral.jpg", tipo: "Tutorial", titulo: "Visão geral do Vértice",
+    texto: "Instalação, o perfil e uma volta por todos os separadores (9 min, com legendas)." },
+];
 /* Estado das ferramentas: nivel 0 = planeado, 1 = em desenvolvimento, 2 = pronto a validar, 3 = pronto e validado. */
 const ESTADO = [
   { nome: "Visualizador de nuvens", nivel: 3, texto: "Nuvens de drone e SLAM, marcação de pontos com códigos, cortes e camadas." },
@@ -288,8 +292,8 @@ const ESTADO = [
   const vazios = [{ tipo: "Tutorial", titulo: "Processar uma base GNSS por PPP", texto: "Em breve" },
                   { tipo: "Tutorial", titulo: "Do levantamento à planta do SIGEF", texto: "Em breve" },
                   { tipo: "Estudo de caso", titulo: "Nuvem de drone e SLAM num parque industrial", texto: "Em breve" }];
-  document.getElementById("lista-videos").innerHTML = (VIDEOS.length ? VIDEOS : vazios).map((v) =>
-    `<div class="video">${v.id ? `<iframe src="https://www.youtube-nocookie.com/embed/${v.id}" title="${v.titulo}" loading="lazy" allowfullscreen></iframe>` : `<div class="vazio">▶</div>`}
+  document.getElementById("lista-videos").innerHTML = VIDEOS.concat(vazios).map((v) =>
+    `<div class="video">${v.ficheiro ? `<video src="${v.ficheiro}" poster="${v.capa || ""}" controls preload="none" playsinline></video>` : v.id ? `<iframe src="https://www.youtube-nocookie.com/embed/${v.id}" title="${v.titulo}" loading="lazy" allowfullscreen></iframe>` : `<div class="vazio">▶</div>`}
      <div class="t"><span class="tipo">${v.tipo}</span><b>${v.titulo}</b><span>${v.texto || ""}</span></div></div>`).join("");
   if (CANAL) { const c = document.getElementById("canal"); c.href = CANAL; c.textContent = "▶ Ver o canal no YouTube"; }
   document.getElementById("lista-estado").innerHTML = ESTADO.map((e) =>
