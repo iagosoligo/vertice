@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<script src="/api/idioma.js"></script><script src="/app/idioma.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIGEF · Vértice</title>
+<link rel="icon" href="/app/vertice.svg">
+<link rel="stylesheet" href="/app/estilo.css">
+<style>
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 320px minmax(0, 1fr) auto; }
+  .lado { background: var(--fundo); border-right: 1px solid var(--linha); overflow-y: auto; min-height: 0; }
+  .lado.direita { border-right: 0; border-left: 1px solid var(--linha); width: min(560px, 46vw); }
+  .lado section { padding: 12px 14px 14px; border-bottom: 1px solid var(--linha-suave); }
+  .lado h2 { font-size: var(--t-m); font-weight: 600; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+  .lado h2 .folga { flex: 1; }
+  .suave { color: var(--suave); font-size: var(--t-s); }
+  .tenue { color: var(--tenue); font-size: var(--t-xs); }
+  .linha-campos { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+  .linha-campos.tres { grid-template-columns: 1fr 1fr 1fr; }
+  label.campo { display: block; font-size: var(--t-xs); color: var(--suave); margin: 8px 0 0; }
+  label.campo > input, label.campo > select, label.campo > textarea { display: block; width: 100%; margin-top: 3px; }
+  label.check { display: flex; gap: 6px; align-items: center; font-size: var(--t-xs); margin: 8px 0 0; }
+  textarea { resize: vertical; min-height: 44px; font: inherit; }
+  .botoes { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .item { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: var(--raio); cursor: pointer; font-size: var(--t-s); }
+  .item:hover { background: var(--elevado); }
+  .item.sel { background: var(--destaque-suave); outline: 1px solid var(--destaque-linha); }
+  .item .nome { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .fim { color: var(--suave); white-space: nowrap; }
+  .cor { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+  .vazio { color: var(--tenue); font-size: var(--t-s); padding: 4px 2px; }
+  .alerta { margin: 8px 0 0; padding: 7px 9px; border-radius: var(--raio); font-size: var(--t-s); background: rgba(255, 179, 71, .1); border-left: 3px solid #ffb347; }
+  .alerta.erro { background: rgba(255, 138, 138, .08); border-left-color: var(--erro); }
+  .alerta.ok { background: rgba(120, 200, 140, .08); border-left-color: var(--ok); }
+  details.dobra { margin-top: 8px; }
+  details.dobra > summary { cursor: pointer; font-size: var(--t-s); color: var(--suave); padding: 2px 0; }
+
+  #mapa-caixa { position: relative; min-width: 0; min-height: 0; background: var(--campo); }
+  #mapa { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  #mapa.desenhar { cursor: crosshair; }
+  #mapa.arrastar { cursor: grabbing; }
+  .sobre-mapa { position: absolute; z-index: 3; background: rgba(28, 33, 38, .92); border: 1px solid var(--linha); border-radius: var(--raio-painel); padding: 6px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  #barra-mapa { top: 10px; left: 10px; width: fit-content; max-width: calc(100% - 20px); }
+  #barra-mapa .sep { width: 1px; align-self: stretch; background: var(--linha); margin: 0 2px; }
+  #barra-mapa label { font-size: var(--t-s); display: inline-flex; gap: 4px; align-items: center; color: var(--suave); cursor: pointer; }
+  button.ativo { border-color: var(--destaque); color: var(--destaque); background: var(--destaque-suave); }
+  #topo-mapa { position: absolute; z-index: 3; top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; pointer-events: none; }
+  #topo-mapa > .sobre-mapa { position: static; pointer-events: auto; }
+  #pesquisa-incra { margin-left: auto; width: min(380px, 100%); }
+  #pesquisa-incra form { display: flex; gap: 6px; flex: 1 1 100%; }
+  #pesquisa-incra input { flex: 1; min-width: 0; }
+  #pi-res { flex: 1 1 100%; max-height: 50vh; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+  #pi-res .pi-cab, #pi-res .pi-vazio { font-size: var(--t-xs); color: var(--suave); padding: 2px 4px; }
+  #pi-res .pi-item { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; padding: 5px 7px; font-size: var(--t-s); white-space: normal; }
+  #pi-res .pi-item span { font-size: var(--t-xs); color: var(--suave); }
+  #dica { bottom: 34px; left: 50%; transform: translateX(-50%); padding: 6px 12px; font-size: var(--t-s); pointer-events: none; }
+  #rodape-mapa { position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; display: flex; gap: 14px; align-items: center; padding: 3px 10px; font-size: var(--t-xs); color: var(--suave); background: rgba(18, 22, 26, .78); }
+
+  table.vert { width: 100%; border-collapse: collapse; font-size: var(--t-xs); margin-top: 8px; }
+  table.vert th, table.vert td { padding: 2px 3px; border-bottom: 1px solid var(--linha-suave); white-space: nowrap; text-align: left; }
+  table.vert th { color: var(--suave); font-weight: 500; position: sticky; top: 0; background: var(--fundo); z-index: 1; }
+  table.vert td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.vert tr.sel td { background: var(--destaque-suave); }
+  table.vert tr.todos td { background: var(--fundo-2); }
+  table.vert select, table.vert input { font-size: var(--t-xs); padding: 1px 3px; }
+  table.vert input.sig { width: 48px; }
+  table.vert .cod { font-weight: 600; color: var(--destaque); }
+  table.vert .falta { color: var(--tenue); font-style: italic; }
+  table.vert .mal { color: #ffb347; cursor: help; }
+  .rolo { max-height: calc(100vh - 360px); overflow: auto; margin: 0 -6px; }
+  .numeros { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: var(--t-s); margin-top: 6px; }
+  .numeros b { font-variant-numeric: tabular-nums; }
+  table.attr { width: 100%; border-collapse: collapse; font-size: var(--t-xs); }
+  table.attr td { padding: 3px 4px; border-bottom: 1px solid var(--linha-suave); vertical-align: top; word-break: break-word; }
+  table.attr td:first-child { color: var(--suave); white-space: nowrap; width: 1%; }
+  #estado-gravar { font-size: var(--t-s); color: var(--suave); }
+  #estado-gravar.sujo { color: #ffb347; }
+  #estado-gravar.erro { color: var(--erro); }
+  #avisos { position: fixed; z-index: 20; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; max-width: 440px; }
+  #avisos > div { background: var(--elevado); border: 1px solid var(--linha); border-left: 3px solid var(--info); border-radius: var(--raio); padding: 8px 12px; font-size: var(--t-s); box-shadow: var(--sombra); }
+  #avisos > div.erro { border-left-color: var(--erro); }
+  #avisos > div.ok { border-left-color: var(--ok); }
+  .sem-projeto { padding: 40px; color: var(--suave); }
+  .subt { font-size: var(--t-xs); color: var(--tenue); text-transform: uppercase; letter-spacing: .04em; margin: 12px 0 0; }
+  dialog { border: 1px solid var(--linha); border-radius: var(--raio-painel); background: var(--superficie); color: var(--texto); padding: 18px 20px; width: min(480px, 92vw); box-shadow: var(--sombra); }
+  dialog::backdrop { background: rgba(10, 12, 14, .6); }
+  dialog h2 { margin: 0 0 6px; font: 600 var(--t-l)/1.2 var(--letra-titulo); }
+</style>
+</head>
+<body>
+<header class="barra">
+  <a class="marca" href="/app/inicio.html"><img src="/app/vertice_simbolo.svg" alt="" width="22" height="22">Vértice</a>
+  <nav class="abas" aria-label="Separadores"><!-- os separadores vêm do barra.js, iguais em todas as páginas --></nav>
+  <span class="contexto" id="contexto"></span>
+  <div class="acoes">
+    <span id="estado-gravar"></span>
+    <button id="btn-desfazer" class="fantasma" title="Desfazer (Ctrl+Z)" disabled>↶</button>
+    <button id="btn-refazer" class="fantasma" title="Refazer (Ctrl+Y)" disabled>↷</button>
+    <button id="btn-gravar" class="principal" title="Salvar o imóvel (Ctrl+S)" disabled>Salvar</button>
+  </div>
+</header>
+<script src="/app/barra.js"></script>
+<main>
+  <aside class="lado" id="lado-esq"></aside>
+  <div id="mapa-caixa">
+    <canvas id="mapa"></canvas>
+    <div class="sobre-mapa" id="barra-mapa">
+      <button id="f-selecionar" class="ativo" title="Mover o mapa e selecionar (Esc)">Selecionar</button>
+      <button id="f-parcela" title="Nova parcela: clique nos vértices pela ordem; clique no primeiro (ou Enter) para fechar (N)">＋ Nova parcela</button>
+      <button id="f-conf" title="Confrontante: clique no vértice onde começa a divisa e no vértice onde acaba (C)">Confrontante</button>
+      <span class="sep"></span>
+      <label title="Pontos do projeto (levantamento)"><input type="checkbox" id="c-pontos" checked>Pontos</label>
+      <select id="c-grupo" hidden title="Só os pontos deste grupo (os grupos de pontos do Gabinete) aparecem e se usam ao clicar" style="max-width:160px"></select>
+      <label title="Números/nomes dos pontos"><input type="checkbox" id="c-nums">Nomes</label>
+      <label title="Parcelas já certificadas (baixadas do INCRA ou importadas de um arquivo)"><input type="checkbox" id="c-cert" checked>Certificadas</label>
+      <label title="Imagem de satélite por baixo (Esri; precisa de internet)"><input type="checkbox" id="c-satelite">Satélite</label>
+      <span class="sep"></span>
+      <button id="ver-tudo" class="fantasma" title="Enquadrar tudo">Ver tudo</button>
+    </div>
+    <div class="sobre-mapa" id="dica" hidden></div>
+    <div id="rodape-mapa"><span id="escala-txt"></span><span id="cursor-txt"></span><span id="credito-sat" style="margin-left:auto"></span></div>
+  </div>
+  <aside class="lado direita" id="lado-dir" hidden></aside>
+</main>
+<div id="avisos"></div>
+<script src="/app/sistemas_coord.js"></script>
+<script src="/app/sigef_geo.js"></script>
+<script src="/app/sigef.js"></script>
+<script src="/app/sigef_incra.js"></script>
+<script src="/app/sigef_sigmas.js"></script>
+<script src="/app/sigef_cartorios.js"></script>
+<script src="/app/sigef_municipios.js"></script>
+<script src="/app/sigef_documentos.js"></script>
+<script src="/app/servidao_geo.js"></script>
+<script src="/app/sigef_servidao.js"></script>
+<script src="/app/parcela_divisao_geo.js"></script>
+<script src="/app/sigef_divisao.js"></script>
+<script src="/app/matricula_geo.js"></script>
+<script src="/app/igrf.js"></script>
+<script src="/app/sigef_matricula.js"></script>
+<script src="/app/notas_geo.js"></script>
+<script src="/app/sigef_notas.js"></script>
+<script src="/app/sigef_receber.js"></script>
+<script src="/app/ia_pagina.js"></script>
+<script src="/app/sigef_ia.js"></script>
+<script src="/app/transladar.js"></script>
+<script src="/app/sobre.js"></script>
+</body>
+</html>

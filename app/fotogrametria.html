@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<script src="/api/idioma.js"></script><script src="/app/idioma.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fotogrametria · Vértice</title>
+<link rel="icon" href="/app/vertice.svg">
+<link rel="stylesheet" href="/app/estilo.css">
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; grid-template-rows: auto 1fr auto; }
+  main { display: grid; grid-template-columns: 1fr auto; min-height: 0; }
+  aside#lateral { display: grid; grid-template-columns: 340px auto; min-height: 0; border-left: 1px solid var(--linha); }
+  aside#lateral[data-recolhido] { grid-template-columns: auto; }
+  aside#lateral[data-recolhido] .painel-lateral { display: none; }
+  aside#lateral .rail { width: 78px; padding: 8px 4px; border-left: 1px solid var(--linha); }
+  aside#lateral[data-recolhido] .rail { border-left: 0; }
+
+  #vista { position: relative; background: var(--campo); min-height: 0; overflow: hidden; }
+  #vista > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #dica { position: absolute; pointer-events: none; z-index: 4; background: rgba(28,33,38,.96); border: 1px solid var(--linha);
+    border-radius: 6px; padding: 6px 9px; font-size: 13px; white-space: nowrap; }
+  #legenda { position: absolute; left: 12px; bottom: 12px; z-index: 3; display: flex; gap: 14px; flex-wrap: wrap;
+    background: rgba(28,33,38,.92); border: 1px solid var(--linha); border-radius: 6px; padding: 6px 10px; font-size: 12px; color: var(--suave); }
+  #legenda i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; vertical-align: -1px; }
+  #acoes-vista { position: absolute; top: 12px; right: 12px; z-index: 3; display: flex; gap: 4px;
+    background: rgba(28,33,38,.94); border: 1px solid var(--linha); border-radius: 6px; padding: 4px; }
+  #acoes-vista button { background: transparent; border-color: transparent; padding: 5px 10px; font-size: 13px; }
+  #cartao-foto { position: absolute; left: 12px; top: 12px; z-index: 3; width: 290px; background: rgba(28,33,38,.97);
+    border: 1px solid var(--linha); border-radius: 8px; padding: 10px; box-shadow: var(--sombra); }
+  #cartao-foto img { width: 100%; border-radius: 4px; display: block; background: #000; aspect-ratio: 4/3; object-fit: cover; }
+  #cartao-foto .nm { font-weight: 600; margin: 6px 0 2px; overflow-wrap: anywhere; }
+  #cartao-foto .info { color: var(--suave); font-size: 12px; }
+  #cartao-foto .bts { display: flex; gap: 6px; margin-top: 8px; }
+  #vazio { position: absolute; inset: 0; display: grid; place-items: center; z-index: 2; padding: 24px; }
+  #vazio .caixa { max-width: 520px; text-align: center; color: var(--suave); }
+  #vazio h2 { color: var(--texto); font: 600 var(--t-xl)/1.3 var(--letra-titulo); margin: 0 0 8px; }
+
+  /* painel lateral */
+  .painel-lateral .nota { color: var(--suave); font-size: 13px; margin: 0 0 10px; }
+  .painel-lateral .nota.aviso { color: var(--destaque); }
+  .painel-lateral .nota.erro { color: var(--erro); }
+  .linha-bts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .voo { padding: 9px 10px; border: 1px solid var(--linha-suave); border-radius: 6px; margin-bottom: 6px; cursor: pointer; background: var(--fundo-2); }
+  .voo:hover { border-color: var(--linha); }
+  .voo[aria-current=true] { border-color: var(--destaque-linha); background: var(--destaque-suave); }
+  .voo b { display: block; }
+  .voo small { color: var(--suave); }
+  .selos { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+  .selo { font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 999px; border: 1px solid var(--linha); color: var(--suave); }
+  .selo.ok { color: var(--ok); border-color: #7fd18b66; }
+  .selo.am { color: var(--destaque); border-color: var(--destaque-linha); }
+  .selo.mal { color: var(--erro); border-color: #ff8a8a66; }
+  dl.ficha { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; font-size: 13px; }
+  dl.ficha dt { color: var(--suave); }
+  dl.ficha dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+  .campo { margin-bottom: 10px; }
+  .campo > label { display: block; color: var(--suave); font-size: 13px; margin-bottom: 3px; }
+  .campo input[type=text], .campo input[type=number], .campo select { width: 100%; }
+  .par { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .caixa-sel { display: flex; gap: 6px; align-items: center; font-size: 14px; margin: 4px 0; }
+  code.cam { display: block; font: 12px/1.4 Consolas, monospace; color: var(--suave); background: var(--campo);
+    border: 1px solid var(--linha-suave); border-radius: 4px; padding: 5px 8px; overflow-wrap: anywhere; }
+  .ap { display: grid; grid-template-columns: 1fr auto auto auto; gap: 6px; align-items: center; padding: 6px 4px;
+    border-bottom: 1px solid var(--linha-suave); font-size: 13px; }
+  .ap .nm b { font-weight: 600; }
+  .ap .nm small { color: var(--suave); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 130px; }
+  .ap select { padding: 2px 4px; font-size: 12px; }
+  .ap.falta { opacity: .55; }
+  .filtros-ap { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0 4px; }
+  .filtros-ap select { padding: 3px 6px; font-size: 13px; max-width: 170px; }
+  .cab-lista { display: flex; gap: 6px; white-space: nowrap; justify-content: space-between; align-items: center; padding: 4px 6px; border-bottom: 1px solid var(--linha); font-size: 13px; color: var(--suave); }
+  .lista-ap { max-height: 300px; overflow-y: auto; border: 1px solid var(--linha-suave); border-top: 0; border-radius: 0 0 4px 4px; background: var(--campo); }
+  .lista-ap label { display: grid; grid-template-columns: 18px 64px 1fr auto; gap: 6px; align-items: center; padding: 4px 6px; font-size: 13px; cursor: pointer;
+    border-bottom: 1px solid #ffffff08; }
+  .lista-ap label:hover { background: var(--elevado); }
+  .lista-ap label:has(input:checked) { background: var(--destaque-suave); }
+  .lista-ap label.ja { cursor: default; opacity: .6; }
+  .lista-ap .n { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .lista-ap .d { color: var(--suave); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lista-ap .o { color: var(--tenue); font-size: 11px; }
+  .lista-ap .vazio-ap { padding: 10px; color: var(--suave); font-size: 13px; }
+  #csv-caixa { margin-top: 10px; border: 1px solid var(--destaque-linha); border-radius: 6px; padding: 10px; background: var(--fundo-2); }
+  .csv-nome { font-weight: 600; margin-bottom: 8px; overflow-wrap: anywhere; }
+  h3.odm-g { font: 600 12px/1.3 var(--letra); color: var(--destaque); text-transform: uppercase; letter-spacing: .04em; margin: 12px 0 6px; }
+  .odm-o { display: grid; grid-template-columns: 1fr 120px; gap: 2px 8px; align-items: center; margin-bottom: 8px; }
+  .odm-o label { font: 12px/1.3 Consolas, monospace; color: var(--texto); overflow-wrap: anywhere; }
+  .odm-o select, .odm-o input { width: 100%; padding: 3px 6px; font-size: 12px; }
+  .odm-o small { grid-column: 1 / -1; color: var(--suave); font-size: 11px; line-height: 1.35; }
+  .odm-o.mudada label { color: var(--destaque); font-weight: 700; }
+  body[data-motor=metashape] .so-odm, body[data-motor=odm] .so-ms { display: none !important; }
+  table.q { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.q th { color: var(--suave); font-weight: 500; text-align: right; padding: 3px 4px; border-bottom: 1px solid var(--linha); }
+  table.q th:first-child, table.q td:first-child { text-align: left; }
+  table.q td { text-align: right; padding: 3px 4px; border-bottom: 1px solid var(--linha-suave); }
+  .res { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--linha-suave); font-size: 13px; }
+  .res small { color: var(--suave); }
+  details summary { cursor: pointer; color: var(--suave); font-size: 13px; margin: 6px 0; }
+
+  /* planeamento de voo */
+  #plano-ferramentas { position: absolute; left: 12px; top: 12px; z-index: 3; display: flex; gap: 4px; align-items: center; flex-wrap: wrap;
+    background: rgba(28,33,38,.94); border: 1px solid var(--linha); border-radius: 6px; padding: 4px; max-width: calc(100% - 340px); }
+  #plano-ferramentas button { padding: 5px 10px; font-size: 13px; }
+  #plano-ferramentas button[aria-pressed=true] { background: var(--destaque); color: #1c2126; border-color: var(--destaque); }
+  #plano-dica { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 3; max-width: 70%;
+    background: rgba(28,33,38,.94); border: 1px solid var(--destaque-linha); border-radius: 6px; padding: 5px 12px;
+    color: var(--texto); font-size: 13px; text-align: center; pointer-events: none; }
+  #plano-dica:empty { display: none; }
+  #fundo-credito { position: absolute; right: 8px; bottom: 30px; z-index: 2; font-size: 10px; color: #c9cdd1; background: rgba(0,0,0,.45);
+    padding: 1px 6px; border-radius: 3px; pointer-events: none; }
+  #fundo-credito:empty { display: none; }
+  .pl-stat { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 13px; margin: 0; }
+  .pl-stat dt { color: var(--suave); } .pl-stat dd { margin: 0; text-align: right; font-weight: 600; }
+  .pl-miss { display: flex; gap: 6px; align-items: center; font-size: 12px; padding: 3px 0; border-bottom: 1px solid var(--linha-suave); }
+  .pl-miss i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  .pl-gcp { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: center; font-size: 13px; padding: 3px 0;
+    border-bottom: 1px solid var(--linha-suave); }
+  .pl-gcp select { padding: 2px 4px; font-size: 12px; }
+  .seg { display: inline-flex; border: 1px solid var(--linha); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 4px 10px; font-size: 13px; background: transparent; }
+  .seg button[aria-pressed=true] { background: var(--destaque-suave); color: var(--destaque); }
+
+  /* barra do trabalho em curso */
+  #trabalho { border-top: 1px solid var(--linha); background: var(--superficie); padding: 8px 14px; display: grid;
+    grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; }
+  #trabalho .t-nome { font-weight: 600; white-space: nowrap; }
+  #trabalho .t-etapa { color: var(--suave); font-size: 13px; }
+  #trabalho .trilho { height: 6px; background: var(--campo); border-radius: 3px; overflow: hidden; margin-top: 4px; }
+  #trabalho .cheio { height: 100%; width: 0; background: var(--destaque); transition: width .4s; }
+  #trabalho[data-estado=erro] .cheio { background: var(--erro); }
+  #trabalho[data-estado=concluido] .cheio { background: var(--ok); }
+  #registo { grid-column: 1 / -1; max-height: 220px; overflow: auto; margin: 0; font: 12px/1.45 Consolas, monospace;
+    color: var(--suave); background: var(--campo); border: 1px solid var(--linha-suave); border-radius: 4px; padding: 6px 8px; white-space: pre-wrap; }
+
+  /* marcar um ponto de apoio nas fotos */
+  #marcar { position: absolute; inset: 0; z-index: 5; display: grid; grid-template-columns: 200px 1fr; grid-template-rows: auto 1fr;
+    background: var(--campo); }
+  #marcar .topo { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 12px;
+    background: var(--superficie); border-bottom: 1px solid var(--linha); }
+  #marcar .topo .tit { font-weight: 600; }
+  #marcar .topo .sub { color: var(--suave); font-size: 13px; }
+  #marcar .topo .esp { flex: 1; }
+  #mk-lista { overflow-y: auto; background: var(--fundo-2); border-right: 1px solid var(--linha); padding: 6px; }
+  .mk-f { position: relative; display: block; width: 100%; padding: 3px; margin-bottom: 6px; border: 2px solid transparent; border-radius: 6px;
+    background: var(--campo); cursor: pointer; text-align: left; }
+  .mk-f img { width: 100%; display: block; border-radius: 3px; aspect-ratio: 4/3; object-fit: cover; background: #000; }
+  .mk-f span { display: block; font-size: 11px; color: var(--suave); padding: 2px 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mk-f[aria-current=true] { border-color: var(--destaque); }
+  .mk-f.feita::after { content: "✓"; position: absolute; top: 6px; right: 8px; width: 22px; height: 22px; border-radius: 50%;
+    background: var(--ok); color: #10331a; font-weight: 700; display: grid; place-items: center; font-size: 13px; }
+  /* o cursor do Windows (cruz invertida) some em cinzentos médios: desenhamos uma retícula própria */
+  #mk-area { position: relative; min-height: 0; overflow: hidden; cursor: none; }
+  #mk-cursor { pointer-events: none; }
+  .mk-info { font-size: 13px; padding: 2px 8px; border-radius: 999px; border: 1px solid transparent; }
+  .mk-info.ok { color: var(--ok); border-color: #7fd18b55; }
+  .mk-info.aviso { color: var(--destaque); border-color: var(--destaque-linha); }
+  .mk-info:empty { display: none; }
+  #mk-prev.prev-ok { color: var(--ok); }
+  #mk-area canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #mk-ajuda { position: absolute; left: 10px; bottom: 10px; font-size: 12px; color: var(--suave); background: rgba(28,33,38,.9);
+    border: 1px solid var(--linha); border-radius: 6px; padding: 5px 9px; }
+</style>
+</head>
+<body>
+<header class="barra">
+  <a class="marca" href="/app/inicio.html"><img src="/app/vertice_simbolo.svg" alt="" width="22" height="22">Vértice</a>
+  <nav class="abas" aria-label="Separadores"><!-- os separadores vêm do barra.js, iguais em todas as páginas --></nav>
+  <span class="contexto" id="contexto"></span>
+  <div class="acoes">
+    <span id="estado" class="contexto"></span>
+  </div>
+</header>
+<script src="/app/barra.js"></script>
+
+<main>
+  <div id="vista">
+    <canvas id="cv"></canvas>
+    <div id="acoes-vista" hidden>
+      <select id="fundo" title="Mapa de fundo" style="padding:3px 6px;font-size:13px">
+        <option value="satelite">Satélite</option><option value="mapa">Mapa</option><option value="">Sem fundo</option></select>
+      <button id="btn-ajustar" title="Ver o voo todo">⤢ Ver tudo</button>
+      <label class="contexto" style="padding: 0 6px"><input type="checkbox" id="ver-pegadas"> Áreas das fotos</label>
+      <label class="contexto" style="padding: 0 6px"><input type="checkbox" id="ver-pontos" checked> Pontos do projeto</label>
+    </div>
+    <div id="legenda" hidden>
+      <span><i style="background:#f2c200;border-radius:50%"></i>Foto</span>
+      <span><i style="border:1.5px solid #6f7881;border-radius:50%"></i>Excluída</span>
+      <span><i style="background:#ff8a65;clip-path:polygon(50% 0,100% 100%,0 100%)"></i>Apoio</span>
+      <span><i style="background:#4fc3f7;transform:rotate(45deg) scale(.8)"></i>Verificação</span>
+      <span><i style="border:2px solid #fff;border-radius:50%"></i>Escolhido</span>
+      <span><i style="background:#ff6b6b;border-radius:50%"></i>Não alinhou</span>
+    </div>
+    <div id="cartao-foto" hidden>
+      <img id="cf-img" alt="">
+      <div class="nm" id="cf-nome"></div>
+      <div class="info" id="cf-info"></div>
+      <div class="bts"><button id="cf-excluir"></button><button class="fantasma" id="cf-fechar">Fechar</button></div>
+    </div>
+    <div id="dica" hidden></div>
+    <div id="fundo-credito"></div>
+    <div id="plano-ferramentas" hidden>
+      <button data-ferr="desenhar" title="Clique para pôr vértices; duplo clique, Enter ou clique no 1.º vértice para terminar">✎ Desenhar</button>
+      <button data-ferr="cad" title="Usar uma linha do CAD do projeto (ou de um DXF/KML): fechada dá uma área, aberta o eixo de um corredor">⬚ Do CAD</button>
+      <button data-ferr="descolagem" title="Clique no sítio de onde o drone vai descolar">H Descolagem</button>
+      <button data-ferr="gcp" title="Clique para acrescentar um ponto de apoio (Shift: de verificação)">▲ Ponto de apoio</button>
+    </div>
+    <div id="plano-dica"></div>
+    <div id="vazio"><div class="caixa" id="vazio-txt"><p>A carregar…</p></div></div>
+
+    <div id="marcar" hidden>
+      <div class="topo">
+        <span class="tit" id="mk-tit"></span><span class="sub" id="mk-sub"></span>
+        <span class="sub" id="mk-prev" title="Círculo tracejado: onde o alvo deve estar. Azul: pelo GPS das fotos. Verde: corrigido pelas marcas já feitas."></span>
+        <span class="esp"></span>
+        <span class="mk-info" id="mk-info"></span>
+        <label class="sub caixa-sel" style="margin:0" title="Procura o cruzamento do xadrez até 3 px à volta do clique. Shift+clique marca sem afinar.">
+          <input type="checkbox" id="mk-afinar"> Afinar no centro</label>
+        <button id="mk-repor" title="Pôr a marca onde clicou, sem o afinamento (Ctrl+Z)" hidden>Repor clique</button>
+        <span class="sub" id="mk-conta"></span>
+        <button id="mk-ant" title="Foto anterior (←)">◀</button>
+        <button id="mk-seg" title="Foto seguinte (→)">▶</button>
+        <button id="mk-apagar" title="Tirar a marca desta foto (Delete)">Tirar marca</button>
+        <button id="mk-outro" title="Ponto de apoio seguinte">Ponto seguinte</button>
+        <button class="principal" id="mk-fechar">Concluir</button>
+      </div>
+      <div id="mk-lista"></div>
+      <div id="mk-area"><canvas id="mk-cv"></canvas><canvas id="mk-cursor"></canvas>
+        <div id="mk-ajuda">Clique no centro do alvo · Shift+clique: sem afinar · Ctrl+Z repõe o clique · F afina outra vez · roda: zoom · arrastar: mover · ← → fotos · L lupa · Delete tira a marca · Esc fecha</div>
+      </div>
+    </div>
+  </div>
+
+  <aside id="lateral">
+    <div class="painel-lateral">
+      <!-- PLANEAR (voo_plano.js) -->
+      <div role="tabpanel" data-aba="planear" hidden>
+        <div class="titulo-painel">Planear voo</div>
+        <section id="pl-para-planeador">
+          <p class="nota" style="margin:0">O planeamento de voos passou para o <b>Planeador de Voos</b>: blocos, corredores e
+            áreas, pastas, autorizações e o plano de cada voo, no mesmo mapa.</p>
+          <div class="linha-bts" style="margin-top:6px">
+            <a class="botao principal" id="pl-abrir-planeador" href="/app/voos.html">Abrir no Planeador de Voos</a>
+            <a class="botao" id="pl-levar-planos" href="/app/voos.html" hidden title="Cria um voo por cada plano deste projeto no Planeador (os planos daqui ficam como estão)">Levar os planos deste projeto</a>
+          </div>
+        </section>
+        <details id="pl-antigo"><summary>Usar o Planear antigo (este projeto)</summary>
+        <section>
+          <div id="pl-lista"></div>
+          <div class="linha-bts" style="margin-top:6px">
+            <button id="pl-nova-area">Nova área</button><button id="pl-novo-corredor">Novo corredor</button>
+          </div>
+          <div class="linha-bts" style="margin-top:6px">
+            <button id="pl-do-cad" title="Escolher no mapa uma linha do CAD do projeto">Do CAD do projeto</button>
+            <button id="pl-de-ficheiro" title="DXF, KML ou KMZ (Google Earth)">De um ficheiro…</button>
+            <input type="file" id="pl-ficheiro" accept=".dxf,.kml,.kmz" hidden>
+          </div>
+          <div id="pl-ir" hidden style="margin-top:10px">
+            <p class="nota">Ainda não há nada neste projeto para centrar o mapa. Indique um sítio (graus decimais):</p>
+            <div class="par"><input type="text" id="pl-lat" placeholder="Latitude (41,15)"><input type="text" id="pl-lon" placeholder="Longitude (-8,61)"></div>
+            <div class="linha-bts"><button id="pl-ir-bt">Ir</button></div>
+          </div>
+        </section>
+        <div id="pl-editor" hidden>
+          <section>
+            <div class="campo"><label for="pl-nome">Nome</label><input type="text" id="pl-nome" autocomplete="off"></div>
+            <p class="nota" id="pl-geo-nota"></p>
+            <div class="linha-bts" style="margin-top:0"><button class="mini perigo" id="pl-apagar">Apagar plano</button></div>
+          </section>
+          <section>
+            <h2>Drone</h2>
+            <div class="par">
+              <div class="campo"><label for="pl-drone">Modelo</label><select id="pl-drone"></select></div>
+              <div class="campo"><label for="pl-res">Fotos</label><select id="pl-res"></select></div>
+            </div>
+            <p class="nota" id="pl-app" style="margin:0 0 8px"></p>
+            <div class="linha-bts" style="margin:0 0 8px">
+              <button class="mini" id="pl-drone-novo">Novo drone…</button>
+              <button class="mini" id="pl-drone-editar" hidden>Editar este drone…</button>
+            </div>
+            <div id="pl-drone-form" hidden style="border:1px solid var(--destaque-linha);border-radius:6px;padding:10px;margin-bottom:8px">
+              <div class="campo"><label for="dr-nome">Nome</label><input type="text" id="dr-nome" placeholder="Ex.: Autel EVO II Pro" autocomplete="off"></div>
+              <div class="par">
+                <div class="campo"><label for="dr-w">Imagem: largura (px)</label><input type="number" id="dr-w" placeholder="5472"></div>
+                <div class="campo"><label for="dr-h">Imagem: altura (px)</label><input type="number" id="dr-h" placeholder="3648"></div>
+              </div>
+              <p class="nota" style="margin:0 0 6px">Câmara: o campo de visão diagonal <b>ou</b> a largura do sensor e a focal real (não a equivalente).</p>
+              <div class="par">
+                <div class="campo"><label for="dr-fov">Campo de visão diagonal (°)</label><input type="number" id="dr-fov" step="0.1" placeholder="ex.: 84"></div>
+                <div class="campo"><label for="dr-bat">Bateria útil (min)</label><input type="number" id="dr-bat" step="1" placeholder="20"></div>
+              </div>
+              <div class="par">
+                <div class="campo"><label for="dr-sensor">Largura do sensor (mm)</label><input type="number" id="dr-sensor" step="0.01" placeholder="13,2"></div>
+                <div class="campo"><label for="dr-focal">Focal real (mm)</label><input type="number" id="dr-focal" step="0.01" placeholder="8,8"></div>
+              </div>
+              <div class="par">
+                <div class="campo"><label for="dr-app">Voa com</label><select id="dr-app">
+                  <option value="nenhuma">Nenhuma (só planear)</option><option value="litchi">Litchi (CSV)</option><option value="fly">DJI Fly (KMZ)</option></select></div>
+                <div class="campo"><label>&nbsp;</label><label class="caixa-sel" style="margin:4px 0"><input type="checkbox" id="dr-mec"> Obturador mecânico</label></div>
+              </div>
+              <p class="nota erro" id="dr-erro"></p>
+              <div class="linha-bts" style="margin-top:0">
+                <button class="principal mini" id="dr-gravar">Guardar drone</button><button class="mini fantasma" id="dr-cancelar">Cancelar</button>
+                <button class="mini perigo" id="dr-apagar" hidden>Apagar</button>
+              </div>
+            </div>
+            <div class="campo"><label for="pl-exp-para">Exportar para</label><select id="pl-exp-para"></select></div>
+          </section>
+          <section>
+            <h2>Voo</h2>
+            <div class="campo"><div class="seg" id="pl-modo"><button data-v="gsd">GSD</button><button data-v="altura">Altura</button></div></div>
+            <div class="par">
+              <div class="campo" id="pl-c-gsd"><label for="pl-gsd">GSD (cm/pixel)</label><input type="number" id="pl-gsd" step="0.1" min="0.3"></div>
+              <div class="campo" id="pl-c-alt"><label for="pl-alt">Altura acima do solo (m)</label><input type="number" id="pl-alt" step="1" min="10"></div>
+            </div>
+            <div class="par">
+              <div class="campo"><label for="pl-frontal">Sobreposição frontal (%)</label><input type="number" id="pl-frontal" min="50" max="95" step="1"></div>
+              <div class="campo"><label for="pl-lateral">Sobreposição lateral (%)</label><input type="number" id="pl-lateral" min="30" max="95" step="1"></div>
+            </div>
+            <div class="par">
+              <div class="campo so-area"><label for="pl-dir">Direção das linhas (°)</label><input type="number" id="pl-dir" step="1" placeholder="automática"></div>
+              <div class="campo so-corredor"><label for="pl-larg">Largura do corredor (m)</label><input type="number" id="pl-larg" step="1" min="5"></div>
+              <div class="campo"><label for="pl-margem">Margem fora da área (m)</label><input type="number" id="pl-margem" step="1" min="0"></div>
+            </div>
+            <div class="par">
+              <div class="campo"><label for="pl-vel">Velocidade (m/s)</label><input type="number" id="pl-vel" step="0.5" min="1" max="15"></div>
+              <div class="campo"><label for="pl-paragem">Paragem por foto (s)</label><input type="number" id="pl-paragem" step="0.5" min="0"></div>
+            </div>
+            <div class="campo"><label for="pl-terreno">Seguir o terreno</label><select id="pl-terreno"></select></div>
+            <div class="campo"><label for="pl-disparo">Fotos</label><select id="pl-disparo">
+              <option value="parado">Paradas em cada foto (mais lento, mais nítido)</option>
+              <option value="andamento">Em andamento, por distância (mais rápido)</option></select></div>
+            <div class="campo" id="pl-c-int"><label for="pl-int">Intervalo mínimo entre fotos da câmara (s)</label>
+              <input type="number" id="pl-int" step="0.1" min="0.3"></div>
+            <label class="caixa-sel so-area"><input type="checkbox" id="pl-cruzada"> Grelha cruzada (segunda passagem a 90°)</label>
+            <details><summary>Mais</summary>
+              <div class="par">
+                <div class="campo"><label for="pl-pitch">Gimbal (°)</label><input type="number" id="pl-pitch" min="-90" max="0" step="5"></div>
+
+              </div>
+            </details>
+          </section>
+          <section>
+            <h2>Resultado</h2>
+            <dl class="pl-stat" id="pl-stat"></dl>
+            <div id="pl-missoes" style="margin-top:8px"></div>
+            <p class="nota aviso" id="pl-avisos" style="margin-top:8px"></p>
+          </section>
+          <section>
+            <h2>Pontos de apoio <span class="conta-pill" id="pl-gcp-n"></span></h2>
+            <div class="par">
+              <div class="campo"><label for="pl-gcp-esp">Espaçamento (m)</label><input type="number" id="pl-gcp-esp" step="10" min="50"></div>
+              <div class="campo"><label>&nbsp;</label><button id="pl-gcp-sugerir">Sugerir distribuição</button></div>
+            </div>
+            <div id="pl-gcps"></div>
+            <p class="nota" style="margin-top:6px">Arraste os pontos no mapa para sítios acessíveis e visíveis do céu. Botão direito apaga.</p>
+          </section>
+          <section>
+            <h2>Exportar</h2>
+            <div class="linha-bts" style="margin-top:0">
+              <button class="principal" id="pl-exportar">Exportar KMZ, KML e CSV</button>
+              <button id="pl-abrir" hidden>Abrir pasta</button>
+            </div>
+            <p class="nota" id="pl-export-nota" style="margin-top:8px"></p>
+            <p class="nota" data-so-app="nenhuma">Sem ficheiro de voo: o KML (Google Earth) e o DXF (ZWCAD / Civil 3D) têm a área, as linhas,
+              os centros das fotos e os pontos de apoio; o CSV tem os pontos para implantar com o GNSS.</p>
+            <details data-so-app="pilot2"><summary>Como pôr a missão na DJI Pilot 2</summary>
+              <ol class="nota" style="padding-left:18px;margin:6px 0">
+                <li>Copie o KMZ para o comando (cartão microSD ou cabo USB).</li>
+                <li>Na DJI Pilot 2: Rota (Flight Route) &gt; Importar rota (KMZ/KML) e escolha o ficheiro.</li>
+                <li>Abra a rota e confira o trajeto, as alturas e a câmara (grande angular) antes de voar.</li>
+              </ol>
+              <p class="nota">As alturas são relativas ao ponto de descolagem marcado no plano. Com RTK, confirme na app o modo de altura da rota.</p>
+            </details>
+            <details data-so-app="litchi"><summary>Como pôr a missão no Litchi</summary>
+              <ol class="nota" style="padding-left:18px;margin:6px 0">
+                <li>No computador, abra o Litchi Mission Hub (flylitchi.com/hub) com a sua conta.</li>
+                <li>Missions &gt; Import &gt; escolha o CSV. Grave a missão.</li>
+                <li>Nas definições da missão, ponha Path Mode em Straight Lines (para parar em cada foto).</li>
+                <li>Na app Litchi (telemóvel), abra a missão sincronizada e confira o trajeto e as alturas.</li>
+              </ol>
+              <p class="nota">O Litchi aceita até 99 waypoints por missão: missões maiores saem em vários CSV.</p>
+            </details>
+            <details data-so-app="fly"><summary>Como pôr a missão na DJI Fly</summary>
+              <ol class="nota" style="padding-left:18px;margin:6px 0">
+                <li>Na DJI Fly, crie uma missão de waypoints qualquer (1 ponto chega), grave e feche a app.</li>
+                <li>Ligue o comando (ou o telemóvel) ao computador e abra a pasta da missão:
+                  <code>Android/data/dji.go.v5/files/waypoint/&lt;código&gt;/</code> (no iPhone: <code>DJI Fly/wayline_mission</code>). Escolha a pasta mais recente.</li>
+                <li>Mude o nome do nosso KMZ para o nome do KMZ que lá está (o mesmo código) e substitua-o.</li>
+                <li>Abra a DJI Fly, entre em Waypoints e abra a missão: confira o trajeto e as alturas antes de voar.</li>
+                <li>Com várias missões, repita para cada uma (uma missão de reserva por KMZ).</li>
+              </ol>
+              <p class="nota">As alturas são relativas ao ponto de descolagem marcado no plano: descole desse sítio.</p>
+            </details>
+          </section>
+        </div>
+        </details>
+      </div>
+
+      <!-- VOOS -->
+      <div role="tabpanel" data-aba="voos">
+        <div class="titulo-painel">Voos</div>
+        <section>
+          <p class="nota">Um voo é uma pasta de fotos de drone. As fotos ficam onde estão; o programa só lê a posição e a câmara de cada uma.</p>
+          <div id="lista-voos"></div>
+          <div class="campo" style="margin-top:10px"><label for="novo-nome">Nome do voo novo</label>
+            <input type="text" id="novo-nome" placeholder="Ex.: Voo 1 (a pasta dá o nome se ficar vazio)" autocomplete="off"></div>
+          <button class="principal" id="btn-novo">Escolher a pasta das fotos…</button>
+          <p class="nota" id="novo-estado" style="margin-top:8px"></p>
+        </section>
+        <section id="sec-voo" hidden>
+          <h2 id="voo-titulo">Voo</h2>
+          <dl class="ficha" id="voo-ficha"></dl>
+          <p class="nota aviso" id="voo-avisos" style="margin-top:8px"></p>
+          <div class="campo" style="margin-top:8px"><label>Pasta das fotos</label><code class="cam" id="voo-pasta"></code></div>
+          <div class="linha-bts">
+            <button id="btn-abrir-fotos">Abrir pasta</button>
+            <button class="perigo" id="btn-apagar-voo">Apagar voo…</button>
+          </div>
+          <p class="nota" style="margin-top:10px">Clique numa foto do mapa para a ver e, se estiver tremida ou fora da zona, excluí-la.</p>
+        </section>
+      </div>
+
+      <!-- APOIO -->
+      <div role="tabpanel" data-aba="apoio" hidden>
+        <div class="titulo-painel">Pontos de apoio</div>
+        <section>
+          <p class="nota">Os alvos medidos no campo (GNSS) entram como pontos do projeto. Os de <b>apoio</b> vão para o ajuste do ODM; os de <b>verificação</b> ficam de fora e servem para medir a precisão no fim.</p>
+          <div class="linha-bts" style="margin-top:0">
+            <button id="csv-escolher">Importar CSV dos alvos…</button>
+            <input type="file" id="csv-ficheiro" accept=".csv,.txt,.xyz,.pnezd,.penzd" hidden>
+          </div>
+          <div id="csv-caixa" hidden>
+            <div class="csv-nome" id="csv-nome"></div>
+            <div class="par">
+              <div class="campo"><label for="csv-formato">Colunas</label>
+                <select id="csv-formato"><option value="PENZD">P, E, N, Z, D</option><option value="PNEZD">P, N, E, Z, D</option></select></div>
+              <div class="campo"><label for="csv-origem">Origem</label>
+                <input type="text" id="csv-origem" value="GNSS" list="csv-origens" autocomplete="off"><datalist id="csv-origens"></datalist></div>
+            </div>
+            <div class="campo"><label for="csv-repetidos">Números que já existem no projeto</label>
+              <select id="csv-repetidos"><option value="ignorar">Ignorar o do CSV</option><option value="substituir">Substituir o que existe</option>
+                <option value="renumerar">Renumerar o do CSV</option></select></div>
+            <label class="caixa-sel"><input type="checkbox" id="csv-juntar" checked> Juntar logo ao voo os que caem nas fotos, como</label>
+            <select id="csv-papel" style="margin:0 0 6px 24px"><option value="apoio">apoio</option><option value="verificacao">verificação</option></select>
+            <p class="nota" id="csv-previa"></p>
+            <div class="linha-bts" style="margin-top:4px">
+              <button class="principal" id="csv-importar" disabled>Importar</button><button class="fantasma" id="csv-cancelar">Cancelar</button>
+            </div>
+          </div>
+        </section>
+        <section>
+          <h2>Pontos do projeto</h2>
+          <input type="search" id="ap-filtro" placeholder="Procurar: número, descrição, PA*, 1001-1010" autocomplete="off" style="width:100%">
+          <div class="filtros-ap">
+            <select id="ap-origem" aria-label="Origem"></select>
+            <label class="caixa-sel"><input type="checkbox" id="ap-nas-fotos" checked> Só os que aparecem nas fotos</label>
+          </div>
+          <div class="cab-lista"><label class="caixa-sel" style="margin:0"><input type="checkbox" id="ap-todos"> <span id="ap-previa"></span></label>
+            <button class="mini fantasma" id="ap-limpar" hidden title="Limpar a seleção">Limpar</button></div>
+          <div id="ap-escolha" class="lista-ap"></div>
+          <p class="nota" style="margin:6px 0 0">Também pode clicar nos pontos cinzentos do mapa para os escolher.</p>
+          <div class="linha-bts">
+            <button id="ap-juntar-apoio" disabled>Juntar como apoio</button>
+            <button id="ap-juntar-verif" disabled>Juntar como verificação</button>
+          </div>
+        </section>
+        <section>
+          <h2>No voo <span class="conta-pill" id="ap-conta"></span></h2>
+          <div id="ap-lista"></div>
+          <p class="nota" id="ap-resumo" style="margin-top:10px"></p>
+          <div class="linha-bts"><button class="principal" id="ap-marcar-prox">Marcar o próximo por fazer</button></div>
+        </section>
+      </div>
+
+      <!-- PROCESSAR -->
+      <div role="tabpanel" data-aba="processar" hidden>
+        <div class="titulo-painel">Processar</div>
+        <section>
+          <h2>Motor</h2>
+          <div class="campo"><select id="op-motor" aria-label="Motor de fotogrametria">
+            <option value="odm">OpenDroneMap (gratuito)</option><option value="metashape">Agisoft Metashape Professional</option></select></div>
+          <div id="odm-estado"></div>
+          <div class="linha-bts"><button id="btn-odm">Indicar o run.bat do ODM…</button></div>
+        </section>
+        <section>
+          <h2>Opções</h2>
+          <div class="campo so-odm"><label for="op-qual">Qualidade</label><select id="op-qual"></select></div>
+          <div class="par">
+            <div class="campo"><label for="op-orto">Ortofoto (cm/pixel)</label><input type="number" id="op-orto" min="0.5" step="0.1"></div>
+            <div class="campo"><label for="op-mds">MDS / MDT (cm/pixel)</label><input type="number" id="op-mds" min="1" step="1"></div>
+          </div>
+          <label class="caixa-sel so-odm"><input type="checkbox" id="op-mdt" checked> Também o MDT (terreno sem objetos)</label>
+          <label class="caixa-sel"><input type="checkbox" id="op-obt"> Corrigir o obturador eletrónico (DJI Mini e afins)</label>
+          <label class="caixa-sel so-odm"><input type="checkbox" id="op-sem3d" checked> Saltar o modelo 3D texturizado (mais rápido)</label>
+          <details id="det-ms" class="so-ms" open><summary>Opções do Metashape <span class="selo am" id="ms-n" hidden></span></summary>
+            <p class="nota">Vazio = o valor habitual (a cinzento). O motor corre dentro do Metashape, com a sua licença.</p>
+            <div id="ms-todas"></div>
+          </details>
+          <details id="det-odm" class="so-odm"><summary>Todas as opções do ODM <span class="selo am" id="odm-n" hidden></span></summary>
+            <p class="nota">Vazio = o valor do perfil de qualidade (ou o do ODM, mostrado a cinzento). O que escolher aqui ganha ao perfil.</p>
+            <div id="odm-todas"></div>
+            <div class="linha-bts" style="margin:4px 0 10px"><button class="mini fantasma" id="odm-limpar">Voltar tudo ao perfil</button></div>
+            <div class="campo"><label for="op-nucleos">Núcleos do processador</label><input type="number" id="op-nucleos" min="1" step="1" placeholder="todos"></div>
+            <div class="campo"><label for="op-extra">Outras opções do ODM (escritas à mão)</label><input type="text" id="op-extra" placeholder="ex.: --pc-sample 0.02" autocomplete="off"></div>
+            <div class="campo"><label>Comando que vai ser usado</label><code class="cam" id="odm-comando"></code></div>
+          </details>
+          <p class="nota" id="proc-resumo" style="margin-top:6px"></p>
+          <label class="caixa-sel"><input type="checkbox" id="op-recomecar"> Recomeçar do zero (senão o ODM aproveita o que já fez)</label>
+          <div class="linha-bts"><button class="principal" id="btn-processar">Processar com o ODM</button></div>
+        </section>
+      </div>
+
+      <!-- RESULTADOS -->
+      <div role="tabpanel" data-aba="resultados" hidden>
+        <div class="titulo-painel">Resultados</div>
+        <section>
+          <h2>Do ODM</h2>
+          <div id="res-lista"></div>
+          <p class="nota" id="res-nota" style="margin-top:8px"></p>
+          <label class="caixa-sel"><input type="checkbox" id="res-substituir"> Substituir a nuvem trazida antes deste voo</label>
+          <div class="linha-bts">
+            <button class="principal" id="btn-importar">Trazer para o projeto</button>
+            <button id="btn-relatorio">Relatório do ODM</button>
+            <button id="btn-trabalho">Pasta de trabalho</button>
+            <button id="btn-limpar-trabalho" title="Apaga os intermédios do ODM (dezenas de GB) e deixa os resultados, o relatório e a calibração da câmara">Limpar pasta de trabalho</button>
+          </div>
+          <div class="linha-bts" id="res-ir" hidden>
+            <a class="botao" id="ir-visualizador" href="#">Abrir no visualizador</a>
+            <a class="botao" id="ir-superficie" href="#">Ver no Gabinete</a>
+          </div>
+        </section>
+        <section id="sec-orto">
+          <h2>Ortomosaico</h2>
+          <p class="nota" id="orto-nota"></p>
+          <div class="par">
+            <div class="campo"><label for="orto-res">Resolução (cm/pixel)</label><input type="number" id="orto-res" min="0.5" step="0.5" placeholder="a do ODM"></div>
+            <div class="campo"><label for="orto-folha">Folhas de (m)</label><input type="number" id="orto-folha" min="20" step="10" value="200"></div>
+          </div>
+          <label class="caixa-sel"><input type="checkbox" id="orto-geotiff" checked> GeoTIFF único (+ .tfw), para SIG</label>
+          <label class="caixa-sel"><input type="checkbox" id="orto-folhas" checked> Folhas JPEG (+ .jgw) e DXF com as imagens no sítio, para o ZWCAD e o Civil 3D</label>
+          <label class="caixa-sel"><input type="checkbox" id="orto-kmz"> KMZ para o Google Earth</label>
+          <div class="linha-bts">
+            <button class="principal" id="btn-orto">Gerar ortomosaico</button>
+            <button id="btn-orto-pasta" hidden>Abrir pasta</button>
+          </div>
+          <p class="nota" id="orto-feito" style="margin-top:8px"></p>
+        </section>
+        <section>
+          <h2 id="estat-tit">Ajuste</h2>
+          <div id="estat"></div>
+        </section>
+        <section>
+          <h2>Precisão (cotas no MDS)</h2>
+          <div id="qualidade"></div>
+          <div class="linha-bts"><button id="btn-qualidade">Recalcular</button></div>
+        </section>
+      </div>
+    </div>
+    <div class="rail" role="tablist" aria-orientation="vertical" data-subabas="foto" data-recolher="#lateral">
+      <button role="tab" data-aba="planear"><svg viewBox="0 0 24 24"><path d="M3 17l5-3 4 3 5-4 4 2"/><path d="M12 3v6"/><path d="M9 6h6"/><circle cx="12" cy="11" r="1.6"/></svg>Planear</button>
+      <button role="tab" data-aba="voos"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><circle cx="12" cy="12.5" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/></svg>Voos</button>
+      <button role="tab" data-aba="apoio"><svg viewBox="0 0 24 24"><path d="M12 3l9 17H3z"/><circle cx="12" cy="14" r="1.5"/></svg>Apoio</button>
+      <button role="tab" data-aba="processar"><svg viewBox="0 0 24 24"><path d="M7 4l12 8-12 8z"/></svg>Processar</button>
+      <button role="tab" data-aba="resultados"><svg viewBox="0 0 24 24"><path d="M4 18l5-6 4 3 7-9"/><path d="M4 4v16h16"/></svg>Resultados</button>
+    </div>
+  </aside>
+</main>
+
+<div id="trabalho" hidden>
+  <div><div class="t-nome" id="t-nome"></div><div class="t-etapa" id="t-etapa"></div></div>
+  <div><div class="trilho"><div class="cheio" id="t-cheio"></div></div></div>
+  <div class="linha-bts" style="margin:0">
+    <span class="t-etapa" id="t-tempo"></span>
+    <button class="mini" id="t-registo">Registo</button>
+    <button class="mini perigo" id="t-cancelar">Cancelar</button>
+    <button class="mini fantasma" id="t-fechar">Fechar</button>
+  </div>
+  <pre id="registo" hidden></pre>
+</div>
+
+<script src="/app/subabas.js"></script>
+<script src="/app/fotogrametria.js"></script>
+<script src="/app/voo_plano.js"></script>
+<script src="/app/sobre.js"></script>
+</body>
+</html>

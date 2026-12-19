@@ -1,0 +1,404 @@
+{
+  "versao": 1,
+  "blocos": [
+    {
+      "id": "faixa",
+      "nome": "Faixa de rodagem",
+      "descricao": "Pavimento com inclinação transversal.",
+      "parametros": [
+        {
+          "nome": "largura",
+          "valor": 3.5,
+          "unidade": "m"
+        },
+        {
+          "nome": "inclinacao",
+          "valor": -2.5,
+          "unidade": "%"
+        },
+        {
+          "nome": "esp_desgaste",
+          "valor": 0.05,
+          "unidade": "m"
+        },
+        {
+          "nome": "esp_ligacao",
+          "valor": 0.06,
+          "unidade": "m"
+        },
+        {
+          "nome": "esp_base",
+          "valor": 0.2,
+          "unidade": "m"
+        },
+        {
+          "nome": "esp_subbase",
+          "valor": 0.2,
+          "unidade": "m"
+        }
+      ],
+      "passos": [
+        {
+          "tipo": "inclinacao",
+          "a": "largura",
+          "b": "inclinacao",
+          "codigo": "BORDO_FAIXA"
+        }
+      ],
+      "contornos": [],
+      "camadas": [
+        {
+          "material": "Desgaste (AC 14 surf)",
+          "espessura": "esp_desgaste"
+        },
+        {
+          "material": "Ligação (AC 20 bin)",
+          "espessura": "esp_ligacao"
+        },
+        {
+          "material": "Base granular (ABGE)",
+          "espessura": "esp_base"
+        },
+        {
+          "material": "Sub-base granular",
+          "espessura": "esp_subbase"
+        }
+      ]
+    },
+    {
+      "id": "berma",
+      "nome": "Berma",
+      "descricao": "Berma pavimentada ou não.",
+      "parametros": [
+        {
+          "nome": "largura",
+          "valor": 1.0,
+          "unidade": "m"
+        },
+        {
+          "nome": "inclinacao",
+          "valor": -4,
+          "unidade": "%"
+        },
+        {
+          "nome": "esp_desgaste",
+          "valor": 0.05,
+          "unidade": "m"
+        },
+        {
+          "nome": "esp_ligacao",
+          "valor": 0.06,
+          "unidade": "m"
+        },
+        {
+          "nome": "esp_base",
+          "valor": 0.2,
+          "unidade": "m"
+        },
+        {
+          "nome": "esp_subbase",
+          "valor": 0.2,
+          "unidade": "m"
+        }
+      ],
+      "passos": [
+        {
+          "tipo": "inclinacao",
+          "a": "largura",
+          "b": "inclinacao",
+          "codigo": "BORDO_BERMA"
+        }
+      ],
+      "contornos": [],
+      "camadas": [
+        {
+          "material": "Desgaste (AC 14 surf)",
+          "espessura": "esp_desgaste"
+        },
+        {
+          "material": "Ligação (AC 20 bin)",
+          "espessura": "esp_ligacao"
+        },
+        {
+          "material": "Base granular (ABGE)",
+          "espessura": "esp_base"
+        },
+        {
+          "material": "Sub-base granular",
+          "espessura": "esp_subbase"
+        }
+      ]
+    },
+    {
+      "id": "valeta_triangular",
+      "nome": "Valeta triangular",
+      "descricao": "Valeta em V.",
+      "parametros": [
+        {
+          "nome": "profundidade",
+          "valor": 0.3,
+          "unidade": "m"
+        },
+        {
+          "nome": "largura_interior",
+          "valor": 0.6,
+          "unidade": "m"
+        },
+        {
+          "nome": "largura_exterior",
+          "valor": 0.6,
+          "unidade": "m"
+        }
+      ],
+      "passos": [
+        {
+          "tipo": "fixo",
+          "a": "largura_interior",
+          "b": "-profundidade",
+          "codigo": "VALETA_FUNDO"
+        },
+        {
+          "tipo": "fixo",
+          "a": "largura_exterior",
+          "b": "profundidade",
+          "codigo": "VALETA_BORDO"
+        }
+      ],
+      "contornos": [],
+      "camadas": []
+    },
+    {
+      "id": "valeta_trapezoidal",
+      "nome": "Valeta trapezoidal",
+      "descricao": "Valeta com fundo plano e paredes inclinadas (talude H:V).",
+      "parametros": [
+        {
+          "nome": "profundidade",
+          "valor": 0.4,
+          "unidade": "m"
+        },
+        {
+          "nome": "fundo",
+          "valor": 0.4,
+          "unidade": "m"
+        },
+        {
+          "nome": "talude",
+          "valor": 1,
+          "unidade": "H:V"
+        },
+        {
+          "nome": "espessura",
+          "valor": 0.1,
+          "unidade": "m"
+        }
+      ],
+      "passos": [
+        {
+          "tipo": "fixo",
+          "a": "profundidade*talude",
+          "b": "-profundidade",
+          "codigo": "VALETA_FUNDO"
+        },
+        {
+          "tipo": "fixo",
+          "a": "fundo",
+          "b": "0",
+          "codigo": "VALETA_FUNDO"
+        },
+        {
+          "tipo": "fixo",
+          "a": "profundidade*talude",
+          "b": "profundidade",
+          "codigo": "VALETA_BORDO"
+        }
+      ],
+      "contornos": [
+        {
+          "nome": "revestimento",
+          "pontos": "0;0 | profundidade*talude;-profundidade | profundidade*talude+fundo;-profundidade | 2*profundidade*talude+fundo;0 | 2*profundidade*talude+fundo;-espessura | profundidade*talude+fundo;-profundidade-espessura | profundidade*talude;-profundidade-espessura | 0;-espessura | 0;0"
+        }
+      ],
+      "camadas": []
+    },
+    {
+      "id": "passeio_lancil",
+      "nome": "Passeio com lancil",
+      "descricao": "Lancil a subir e passeio inclinado para a estrada.",
+      "parametros": [
+        {
+          "nome": "altura_lancil",
+          "valor": 0.15,
+          "unidade": "m"
+        },
+        {
+          "nome": "largura",
+          "valor": 1.5,
+          "unidade": "m"
+        },
+        {
+          "nome": "inclinacao",
+          "valor": 2,
+          "unidade": "%"
+        },
+        {
+          "nome": "esp_pavimento",
+          "valor": 0.08,
+          "unidade": "m"
+        },
+        {
+          "nome": "esp_base",
+          "valor": 0.15,
+          "unidade": "m"
+        }
+      ],
+      "passos": [
+        {
+          "tipo": "fixo",
+          "a": "0",
+          "b": "altura_lancil",
+          "codigo": "LANCIL"
+        },
+        {
+          "tipo": "inclinacao",
+          "a": "largura",
+          "b": "inclinacao",
+          "codigo": "PASSEIO"
+        }
+      ],
+      "contornos": [
+        {
+          "nome": "lancil",
+          "pontos": "0;-0,25 | 0,15;-0,25 | 0,15;altura_lancil | 0;altura_lancil | 0;-0,25"
+        }
+      ],
+      "camadas": [
+        {
+          "material": "Pavimento do passeio",
+          "espessura": "esp_pavimento"
+        },
+        {
+          "material": "Base do passeio (ABGE)",
+          "espessura": "esp_base"
+        }
+      ]
+    },
+    {
+      "id": "muro_suporte",
+      "nome": "Muro de suporte",
+      "descricao": "Muro com face vertical até ao terreno e sapata: em aterro desce até ao terreno, em escavação sobe até ele.",
+      "parametros": [
+        {
+          "nome": "espessura",
+          "valor": 0.4,
+          "unidade": "m"
+        },
+        {
+          "nome": "sapata",
+          "valor": 1.2,
+          "unidade": "m"
+        },
+        {
+          "nome": "altura_sapata",
+          "valor": 0.5,
+          "unidade": "m"
+        },
+        {
+          "nome": "enterramento",
+          "valor": 0.5,
+          "unidade": "m"
+        },
+        {
+          "nome": "arredondamento",
+          "valor": 1,
+          "unidade": "m"
+        }
+      ],
+      "passos": [
+        {
+          "tipo": "fixo",
+          "a": "espessura",
+          "b": "0",
+          "codigo": "MURO_TOPO"
+        },
+        {
+          "tipo": "terreno",
+          "a": "0",
+          "b": "0",
+          "codigo": "MURO_TERRENO"
+        }
+      ],
+      "contornos": [
+        {
+          "nome": "muro",
+          "pontos": "0;SUBIDA | espessura;SUBIDA | espessura;-DESCIDA-enterramento | espessura+sapata/2;-DESCIDA-enterramento | espessura+sapata/2;-DESCIDA-enterramento-altura_sapata | -sapata/2;-DESCIDA-enterramento-altura_sapata | -sapata/2;-DESCIDA-enterramento | 0;-DESCIDA-enterramento | 0;SUBIDA"
+        }
+      ],
+      "camadas": []
+    },
+    {
+      "id": "muro",
+      "nome": "Muro (sobre o terreno)",
+      "descricao": "Muro de vedação: desenha-se por cima e a secção continua do outro lado.",
+      "parametros": [
+        {
+          "nome": "espessura",
+          "valor": 0.2,
+          "unidade": "m"
+        },
+        {
+          "nome": "altura",
+          "valor": 1.2,
+          "unidade": "m"
+        }
+      ],
+      "passos": [
+        {
+          "tipo": "fixo",
+          "a": "espessura",
+          "b": "0",
+          "codigo": "MURO"
+        }
+      ],
+      "contornos": [
+        {
+          "nome": "muro",
+          "pontos": "0;0 | espessura;0 | espessura;altura | 0;altura | 0;0"
+        }
+      ],
+      "camadas": []
+    },
+    {
+      "id": "talude",
+      "nome": "Talude",
+      "descricao": "Talude até ao terreno: corte e aterro em H:V (1,5 = 3/2).",
+      "parametros": [
+        {
+          "nome": "corte",
+          "valor": 1,
+          "unidade": "H:V"
+        },
+        {
+          "nome": "aterro",
+          "valor": 1.5,
+          "unidade": "H:V"
+        },
+        {
+          "nome": "arredondamento",
+          "valor": 1,
+          "unidade": "m"
+        }
+      ],
+      "passos": [
+        {
+          "tipo": "terreno",
+          "a": "corte",
+          "b": "aterro",
+          "codigo": ""
+        }
+      ],
+      "contornos": [],
+      "camadas": []
+    }
+  ]
+}

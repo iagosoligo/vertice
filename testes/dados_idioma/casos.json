@@ -1,0 +1,234 @@
+{
+  "dicionarios": {
+    "en": {
+      "Gravar a obra": "Save the work",
+      "Faltam {n} pontos": "{n} points left",
+      "Cota|ferramenta": "Elevation",
+      "Abrir  o\n projeto": "Open the project",
+      "Sem tradução": ""
+    },
+    "es": {}
+  },
+  "t": [
+    {
+      "idioma": "pt-PT",
+      "frase": "Gravar a obra",
+      "esperado": "Gravar a obra"
+    },
+    {
+      "idioma": "en",
+      "frase": "Gravar a obra",
+      "esperado": "Save the work"
+    },
+    {
+      "idioma": "en",
+      "frase": "Frase que não existe",
+      "esperado": "Frase que não existe"
+    },
+    {
+      "idioma": "en",
+      "frase": "Sem tradução",
+      "esperado": "Sem tradução"
+    },
+    {
+      "idioma": "pt-PT",
+      "frase": "Cota|ferramenta",
+      "esperado": "Cota"
+    },
+    {
+      "idioma": "en",
+      "frase": "Cota|ferramenta",
+      "esperado": "Elevation"
+    },
+    {
+      "idioma": "es",
+      "frase": "Cota|ferramenta",
+      "esperado": "Cota"
+    },
+    {
+      "idioma": "en",
+      "frase": "Faltam {n} pontos",
+      "valores": {
+        "n": 3
+      },
+      "esperado": "3 points left"
+    },
+    {
+      "idioma": "pt-PT",
+      "frase": "Faltam {n} pontos",
+      "valores": {
+        "n": 3
+      },
+      "esperado": "Faltam 3 pontos"
+    },
+    {
+      "idioma": "en",
+      "frase": "Faltam {n} pontos",
+      "esperado": "{n} points left"
+    },
+    {
+      "idioma": "en",
+      "frase": "Abrir o projeto",
+      "esperado": "Open the project"
+    },
+    {
+      "idioma": "en",
+      "frase": "  Abrir\n   o projeto ",
+      "esperado": "Open the project"
+    },
+    {
+      "idioma": "pt-PT",
+      "frase": "Apagar?\n\nAs nuvens ficam.",
+      "esperado": "Apagar?\n\nAs nuvens ficam."
+    },
+    {
+      "idioma": "es",
+      "frase": "Apagar?\n\nAs nuvens ficam.|aviso",
+      "esperado": "Apagar?\n\nAs nuvens ficam."
+    },
+    {
+      "idioma": "pt-PT",
+      "frase": "Apagar \"{nome}\" ({n} pontos)?",
+      "valores": {
+        "nome": "Obra {n}",
+        "n": 3
+      },
+      "esperado": "Apagar \"Obra {n}\" (3 pontos)?"
+    }
+  ],
+  "num": [
+    {
+      "idioma": "pt-PT",
+      "v": 1234.5,
+      "casas": 2,
+      "esperado": "1234,50"
+    },
+    {
+      "idioma": "pt-BR",
+      "v": 1234.5,
+      "casas": 2,
+      "esperado": "1234,50"
+    },
+    {
+      "idioma": "es",
+      "v": 1234.5,
+      "casas": 2,
+      "esperado": "1234,50"
+    },
+    {
+      "idioma": "en",
+      "v": 1234.5,
+      "casas": 2,
+      "esperado": "1234.50"
+    },
+    {
+      "idioma": "pt-PT",
+      "v": -0.004,
+      "casas": 2,
+      "esperado": "0,00"
+    },
+    {
+      "idioma": "pt-PT",
+      "v": -1.5,
+      "casas": 1,
+      "esperado": "-1,5"
+    },
+    {
+      "idioma": "pt-PT",
+      "v": 7,
+      "casas": 0,
+      "esperado": "7"
+    }
+  ],
+  "pk": [
+    {
+      "idioma": "pt-PT",
+      "d": 105,
+      "esperado": "0+105.00"
+    },
+    {
+      "idioma": "en",
+      "d": 105,
+      "esperado": "0+105.00"
+    },
+    {
+      "idioma": "es",
+      "d": 105,
+      "esperado": "0+105,00"
+    },
+    {
+      "idioma": "pt-BR",
+      "d": 105,
+      "esperado": "Est. 5 + 5,00"
+    },
+    {
+      "idioma": "pt-PT",
+      "d": 1234.567,
+      "esperado": "1+234.57"
+    },
+    {
+      "idioma": "pt-BR",
+      "d": 1234.567,
+      "esperado": "Est. 61 + 14,57"
+    },
+    {
+      "idioma": "pt-BR",
+      "d": 0,
+      "esperado": "Est. 0 + 0,00"
+    },
+    {
+      "idioma": "pt-BR",
+      "d": 39.999,
+      "esperado": "Est. 2 + 0,00"
+    },
+    {
+      "idioma": "pt-PT",
+      "d": 5.5,
+      "esperado": "0+005.50"
+    }
+  ],
+  "data": [
+    {
+      "idioma": "pt-PT",
+      "data": "2026-12-16",
+      "esperado": "16/12/2026"
+    },
+    {
+      "idioma": "pt-BR",
+      "data": "2026-12-16",
+      "esperado": "16/12/2026"
+    },
+    {
+      "idioma": "es",
+      "data": "2026-12-16",
+      "esperado": "16/12/2026"
+    },
+    {
+      "idioma": "en",
+      "data": "2026-12-16",
+      "esperado": "2026-12-16"
+    }
+  ],
+  "dataHora": [
+    {
+      "idioma": "pt-PT",
+      "data": "2026-12-16T09:05",
+      "esperado": "16/12/2026, 09:05"
+    },
+    {
+      "idioma": "pt-BR",
+      "data": "2026-12-16T09:05",
+      "esperado": "16/12/2026, 09:05"
+    },
+    {
+      "idioma": "es",
+      "data": "2026-12-16T09:05",
+      "esperado": "16/12/2026, 09:05"
+    },
+    {
+      "idioma": "en",
+      "data": "2026-12-16T09:05",
+      "esperado": "2026-12-16 09:05"
+    }
+  ]
+}

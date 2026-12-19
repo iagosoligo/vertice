@@ -1,0 +1,265 @@
+/* =====================================================================
+   Vértice: estilos partilhados por todas as páginas
+   ---------------------------------------------------------------------
+   Cada página continua com o seu <style> para o que é só dela;
+   aqui fica o que tem de ser igual em todo o programa: cores, letra,
+   barra de cima, botões, campos, separadores, painéis laterais e gavetas.
+   ===================================================================== */
+
+:root {
+  /* superfícies, do mais fundo para o mais alto */
+  --campo:      #12161a;   /* campos de texto, canvas, áreas de desenho */
+  --fundo:      #1c2126;   /* fundo da página */
+  --fundo-2:    #20262b;   /* faixas e barras laterais */
+  --superficie: #242a30;   /* cartões e barra de cima */
+  --elevado:    #2b3239;   /* hover e menus */
+  --linha:      #3a434b;
+  --linha-suave:#2c343b;
+
+  --texto: #e6e8ea;
+  --suave: #9aa3ab;
+  --tenue: #6f7881;
+
+  --destaque:        #f2c200;
+  --destaque-hover:  #ffd22e;
+  --destaque-suave:  rgba(242, 194, 0, .12);
+  --destaque-linha:  rgba(242, 194, 0, .45);
+  --sobre-destaque:  #1c2126;
+
+  --erro: #ff8a8a;
+  --ok:   #7fd18b;
+  --info: #4fc3f7;
+
+  /* nomes antigos, para as páginas que ainda os usam */
+  --tinta: var(--texto);
+  --cad: var(--campo);
+  --perigo: var(--erro);
+  --destaque-claro: var(--destaque-suave);
+
+  /* letra: a do Windows 11 quando existe, Segoe UI no 10 */
+  --letra: "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, Arial, sans-serif;
+  --letra-titulo: "Segoe UI Variable Display", "Segoe UI", system-ui, Roboto, Arial, sans-serif;
+
+  /* escala de letra: 12 / 13 / 14 / 16 / 20 / 28 */
+  --t-xs: 12px; --t-s: 13px; --t-m: 14px; --t-l: 16px; --t-xl: 20px; --t-xxl: 28px;
+
+  --raio: 4px;          /* botões e campos */
+  --raio-painel: 8px;   /* cartões, gavetas */
+  --altura-barra: 48px;
+  --sombra: 0 10px 30px rgba(0, 0, 0, .45);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { color-scheme: dark; }
+body {
+  margin: 0; background: var(--fundo); color: var(--texto);
+  font: var(--t-m)/1.45 var(--letra); font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--destaque); }
+:focus-visible { outline: 2px solid var(--destaque); outline-offset: 2px; }
+::selection { background: var(--destaque); color: var(--sobre-destaque); }
+
+/* barras de deslocamento escuras (WebView2 / Chromium) */
+* { scrollbar-width: thin; scrollbar-color: #48525b transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #3f4851; border-radius: 6px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background-color: #56616b; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------------------------------------------------------------------
+   Barra de cima: marca, separadores do programa, contexto e ações
+   --------------------------------------------------------------------- */
+.barra {
+  display: flex; align-items: center; gap: 20px; padding: 0 12px 0 14px;
+  min-height: var(--altura-barra); background: var(--superficie);
+  border-bottom: 1px solid var(--linha); flex-wrap: wrap; position: relative; z-index: 6;
+}
+.barra .marca, .marca {
+  display: flex; align-items: center; gap: 9px; font: 600 var(--t-m)/1 var(--letra-titulo);
+  color: var(--texto); text-decoration: none; letter-spacing: .01em; white-space: nowrap;
+}
+.marca img { width: 22px; height: 22px; }
+nav.abas { display: flex; gap: 0; align-self: stretch; }
+nav.abas a {
+  display: flex; align-items: center; padding: 0 14px; color: var(--suave); text-decoration: none;
+  font-weight: 600; font-size: var(--t-m); position: relative;
+}
+nav.abas a::after {
+  content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 3px;
+  border-radius: 3px 3px 0 0; background: transparent;
+}
+nav.abas a:hover { color: var(--texto); }
+nav.abas a[aria-current=page] { color: var(--texto); }
+nav.abas a[aria-current=page]::after { background: var(--destaque); }
+nav.abas a.desligado { opacity: .38; cursor: default; }                 /* precisa de um projeto aberto (barra.js) */
+nav.abas a.desligado:hover { color: var(--suave); }
+
+/* projeto aberto, ao lado dos separadores */
+.contexto { color: var(--suave); font-size: var(--t-s); display: flex; align-items: center; gap: 6px; min-width: 0; }
+.contexto strong { color: var(--texto); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.barra .acoes { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 0; }
+
+/* ---------------------------------------------------------------------
+   Botões
+   --------------------------------------------------------------------- */
+button, .botao {
+  font: inherit; font-size: var(--t-m); font-weight: 500; line-height: 1.3; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 6px 12px; margin: 0; border-radius: var(--raio); text-decoration: none;
+  border: 1px solid var(--linha); background: var(--superficie); color: var(--texto);
+}
+button:hover:not(:disabled), .botao:hover { border-color: #56616b; background: var(--elevado); }
+button:active:not(:disabled) { transform: translateY(1px); }
+button:disabled, .botao.desligado { opacity: .42; cursor: default; pointer-events: none; }
+
+/* a ação principal de cada vista: só uma amarela à vista de cada vez */
+button.principal, .botao.principal, button.primario {
+  background: var(--destaque); border-color: var(--destaque); color: var(--sobre-destaque); font-weight: 600;
+}
+button.principal:hover:not(:disabled), .botao.principal:hover, button.primario:hover:not(:disabled) {
+  background: var(--destaque-hover); border-color: var(--destaque-hover);
+}
+button.perigo { color: var(--erro); }
+button.perigo:hover:not(:disabled) { border-color: var(--erro); background: rgba(255, 138, 138, .08); }
+button.fantasma { background: transparent; border-color: transparent; color: var(--suave); }
+button.fantasma:hover:not(:disabled) { color: var(--texto); background: var(--elevado); border-color: transparent; }
+button.mini { padding: 2px 8px; font-size: var(--t-s); }
+
+/* ---------------------------------------------------------------------
+   Campos
+   --------------------------------------------------------------------- */
+input[type=text], input[type=number], input[type=search], select, textarea {
+  font: inherit; color: var(--texto); background: var(--campo);
+  border: 1px solid var(--linha); border-radius: var(--raio); padding: 6px 8px;
+}
+input[type=text]:hover, input[type=number]:hover, input[type=search]:hover, select:hover, textarea:hover { border-color: #4a545d; }
+input:focus, select:focus, textarea:focus {
+  border-color: var(--destaque); outline: none; box-shadow: 0 0 0 3px var(--destaque-suave);
+}
+input[readonly] { color: var(--suave); }
+input::placeholder, textarea::placeholder { color: var(--tenue); }
+input[type=checkbox], input[type=radio], input[type=range] { accent-color: var(--destaque); }
+select option { background: var(--superficie); }
+kbd {
+  font: 600 11px/1 var(--letra); padding: 2px 5px; border-radius: 3px;
+  border: 1px solid var(--linha); border-bottom-width: 2px; color: var(--suave); background: var(--campo);
+}
+
+/* ---------------------------------------------------------------------
+   Cabeçalho de página com relevo e sub-separadores
+   (Nuvens e Projeto). As curvas de nível são o único enfeite do programa.
+   --------------------------------------------------------------------- */
+.cabecalho {
+  position: relative; background: var(--fundo-2); border-bottom: 1px solid var(--linha);
+  overflow: hidden;
+}
+.cabecalho::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: url(/app/relevo.svg) right center / auto 100% no-repeat;
+  -webkit-mask-image: linear-gradient(90deg, transparent 15%, #000 65%);
+          mask-image: linear-gradient(90deg, transparent 15%, #000 65%);
+}
+.cabecalho .dentro {
+  position: relative; max-width: 1180px; margin: 0 auto; padding: 26px 24px 0;
+}
+.cabecalho .linha-titulo { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.cabecalho .linha-titulo > .titulo { flex: 1; min-width: 260px; }
+.cabecalho h1 {
+  font: 600 var(--t-xxl)/1.15 var(--letra-titulo); margin: 0 0 4px; letter-spacing: -.01em;
+}
+.cabecalho .meta { color: var(--suave); font-size: var(--t-s); }
+.cabecalho .acoes-pagina { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+.subabas { display: flex; gap: 2px; margin-top: 18px; overflow-x: auto; }
+.subabas button {
+  background: transparent; border: 0; border-radius: 0; color: var(--suave);
+  font-weight: 600; padding: 10px 14px 11px; position: relative; gap: 8px;
+}
+.subabas button:hover:not(:disabled) { background: transparent; color: var(--texto); }
+.subabas button:active:not(:disabled) { transform: none; }
+.subabas button::after {
+  content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 3px;
+  border-radius: 3px 3px 0 0; background: transparent;
+}
+.subabas button[aria-selected=true] { color: var(--texto); }
+.subabas button[aria-selected=true]::after { background: var(--destaque); }
+.subabas .conta {
+  font-size: var(--t-xs); font-weight: 600; padding: 1px 7px; border-radius: 999px;
+  background: var(--superficie); color: var(--suave); border: 1px solid var(--linha);
+}
+.subabas .conta:empty { display: none; }
+.subabas button[aria-selected=true] .conta { color: var(--destaque); border-color: var(--destaque-linha); background: var(--destaque-suave); }
+
+/* conteúdo de um sub-separador: aparece só o escolhido */
+@keyframes aparecer { from { opacity: .4; } to { opacity: 1; } }
+
+/* ---------------------------------------------------------------------
+   Barra lateral com ícones (Superfície): rail + painel
+   --------------------------------------------------------------------- */
+.rail {
+  display: flex; flex-direction: column; gap: 2px; padding: 8px 6px;
+  background: var(--fundo-2); border-left: 1px solid var(--linha); width: 68px;
+}
+.rail button {
+  flex-direction: column; gap: 4px; padding: 9px 2px 7px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--suave); font-size: 11px; font-weight: 600; line-height: 1.1;
+  position: relative;
+}
+.rail button svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.6;
+  stroke-linecap: round; stroke-linejoin: round; }
+.rail button:hover:not(:disabled) { background: var(--elevado); color: var(--texto); }
+.rail button[aria-selected=true] { color: var(--destaque); background: var(--destaque-suave); }
+.rail button[aria-selected=true]::before {
+  content: ""; position: absolute; left: -6px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0;
+  background: var(--destaque);
+}
+.rail .espaco { flex: 1; }
+
+.painel-lateral { background: var(--fundo); overflow-y: auto; min-height: 0; }
+.painel-lateral > [role=tabpanel] { padding: 0 0 24px; }
+.painel-lateral .titulo-painel {
+  position: sticky; top: 0; z-index: 2; background: var(--fundo);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 14px 16px 10px; border-bottom: 1px solid var(--linha-suave);
+  font: 600 var(--t-l)/1.2 var(--letra-titulo);
+}
+.painel-lateral .titulo-painel button { padding: 2px 6px; }
+.painel-lateral section { padding: 14px 16px 16px; border-bottom: 1px solid var(--linha-suave); }
+.painel-lateral section:last-child { border-bottom: 0; }
+.painel-lateral section > h2 { font-size: var(--t-m); font-weight: 600; margin: 0 0 10px; color: var(--texto); }
+
+/* ---------------------------------------------------------------------
+   Gaveta: painel que entra pela direita (Processar, Keypoints, Afinar…)
+   --------------------------------------------------------------------- */
+.gaveta:not([hidden]) {
+  position: fixed; top: 0; right: 0; bottom: 0; width: min(600px, 100vw); z-index: 30;
+  margin: 0; border-radius: 0; border: 0; border-left: 1px solid var(--linha);
+  background: var(--superficie); box-shadow: var(--sombra); overflow-y: auto;
+  padding: 22px 26px 28px; animation: entrar .18s ease-out;
+}
+.gaveta > h2 { font: 600 var(--t-xl)/1.2 var(--letra-titulo); margin: 0 0 14px; padding-right: 40px; }
+.gaveta .fechar-gaveta {
+  position: absolute; top: 16px; right: 16px; width: 32px; height: 32px; padding: 0; font-size: 18px;
+}
+.gaveta .acoes:last-of-type { position: sticky; bottom: -28px; background: var(--superficie);
+  padding: 14px 0 6px; margin-top: 18px; border-top: 1px solid var(--linha-suave); }
+.fundo-gaveta { position: fixed; inset: 0; background: rgba(10, 13, 16, .55); z-index: 29; animation: aparecer .15s; }
+@keyframes entrar { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* ---------------------------------------------------------------------
+   Peças pequenas
+   --------------------------------------------------------------------- */
+.conta-pill {
+  font-size: var(--t-xs); font-weight: 600; padding: 1px 7px; border-radius: 999px;
+  color: var(--destaque); background: var(--destaque-suave);
+}
+.vazio-convite {
+  border: 1px dashed var(--linha); border-radius: var(--raio-painel); padding: 22px; color: var(--suave);
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

@@ -1,0 +1,2250 @@
+"""test_interface.py — testes no browser (Playwright com o Edge do Windows), numa cópia do programa com servidor próprio.
+Abre as páginas principais (sem erros de JavaScript) e faz os fluxos mais usados de ponta a ponta: desmembrar em várias
+parcelas no Gabinete e no SIGEF, gravar e voltar a abrir.
+Precisa de: pip install playwright (no ambiente nuvem). Sem ele, estes testes saltam-se."""
+import json
+import re  # noqa: F401
+import sys
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ambiente  # noqa: E402
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:                                   # pragma: no cover
+    sync_playwright = None
+
+AMB = URL = PW = NAV = None
+
+
+def setUpModule():
+    global AMB, URL, PW, NAV
+    if not sync_playwright:
+        raise unittest.SkipTest("Playwright não está instalado (pip install playwright).")
+    AMB = ambiente.Ambiente()
+    URL = AMB.iniciar_servidor()
+    PW = sync_playwright().start()
+    try:
+        NAV = PW.chromium.launch(channel="msedge")
+    except Exception:                                 # sem Edge: o Chromium do Playwright, se estiver instalado
+        NAV = PW.chromium.launch()
+
+
+def tearDownModule():
+    if NAV:
+        NAV.close()
+    if PW:
+        PW.stop()
+    if AMB:
+        AMB.fechar()
+
+
+class Pagina:
+    """Uma página com os erros de JavaScript apanhados."""
+
+    def __init__(self, caminho):
+        self.ctx = NAV.new_context(viewport={"width": 1500, "height": 850})
+        self.pg = self.ctx.new_page()
+        self.erros = []
+        self.pg.on("pageerror", lambda e: self.erros.append(str(e)))
+        self.pg.on("response", lambda r: r.status >= 500 and self.erros.append(f"{r.status} em {r.url}"))   # erros do servidor
+        self.pg.on("dialog", lambda d: d.accept())
+        self.pg.goto(URL + caminho)
+        self.pg.wait_for_load_state("load")
+        time.sleep(1)                                  # há páginas que vão buscar dados de vez em quando (sem "idle")
+
+    def js(self, codigo, arg=None):
+        return self.pg.evaluate(codigo, arg)
+
+    def fechar(self):
+        self.ctx.close()
+
+
+def esperar(cond, tempo=10, msg="à espera"):
+    fim = time.time() + tempo
+    while time.time() < fim:
+        v = cond()
+        if v:
+            return v
+        time.sleep(0.2)
+    raise AssertionError(msg)
+
+
+class Paginas(unittest.TestCase):
+    def test_abrem_sem_erros(self):
+        pid = AMB.projeto_sigef("ensaio_paginas")
+        for caminho in ("/app/inicio.html", f"/app/projeto.html?projeto={pid}", f"/app/topo.html?projeto={pid}",
+                        f"/app/sigef.html?projeto={pid}", f"/app/layout.html?projeto={pid}", f"/app/regras.html?projeto={pid}",
+                        "/app/voos.html", f"/app/registo.html?projeto={pid}", f"/app/gnss.html?projeto={pid}",
+                        f"/app/redes.html?projeto={pid}"):
+            with self.subTest(caminho):
+                p = Pagina(caminho)
+                time.sleep(0.5)
+                self.assertEqual(p.erros, [], caminho)
+                p.fechar()
+
+
+def escolher_idioma(cod):
+    req = urllib.request.Request(URL + "/api/idioma", data=json.dumps({"idioma": cod}).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read())
+
+
+def _post(caminho, dados):
+    req = urllib.request.Request(URL + caminho, data=json.dumps(dados).encode(), headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read())
+
+
+class InicioNuvens(unittest.TestCase):
+    """Início › Processar nova nuvem: a opção de não classificar e os formatos novos na fila."""
+
+    def test_classificar_opcional(self):
+        import modulos
+        if not modulos.ARQ.exists():                   # sem escolha dos módulos abre-se o diálogo da primeira vez
+            modulos.gravar({"ligados": modulos.ler()["ligados"]})
+            self.addCleanup(modulos.ARQ.unlink, missing_ok=True)
+        p = Pagina("/app/inicio.html")
+        try:
+            p.pg.click("#abrir-painel")
+            self.assertTrue(p.js("() => document.getElementById('classificar').checked"))
+            self.assertFalse(p.js("() => document.getElementById('avancado').hidden"))
+            self.assertIn("E57", p.js("() => document.getElementById('painel').textContent"))
+            p.pg.click("#classificar")
+            self.assertTrue(p.js("() => document.getElementById('avancado').hidden"))
+            p.pg.click("#fechar-painel")
+            p.pg.click("#abrir-painel")
+            self.assertTrue(p.js("() => document.getElementById('classificar').checked"))   # volta ao normal
+            self.assertEqual(p.erros, [])
+        finally:
+            p.fechar()
+
+    def test_fila_aceita_e57_sem_classificar(self):
+        import tempfile
+        d = Path(tempfile.mkdtemp(dir=AMB.tmp))
+        (d / "scan.e57").write_bytes(b"x")                                  # só a extensão conta para a fila
+        (d / "desenho.dxf").write_bytes(b"x")
+        _post("/api/fila/pausar", {"pausada": True})
+        try:
+            r = _post("/api/fila/juntar-varios", {"caminhos": [str(d / "scan.e57"), str(d / "desenho.dxf")], "tipo": "tls",
+                                                  "classificar": False, "avancado": {}, "projeto": ""})
+            self.assertEqual(r["juntos"], ["scan"])
+            self.assertIn("formato que o Vértice não lê", r["recusados"][0])
+            with urllib.request.urlopen(URL + "/api/fila", timeout=10) as resp:
+                item = next(i for i in json.loads(resp.read())["itens"] if i["nome"] == "scan")
+            self.assertFalse(item["pedido"]["classificar"])
+            _post("/api/fila/tirar", {"id": item["id"]})
+        finally:
+            _post("/api/fila/pausar", {"pausada": False})
+
+
+class IdiomaPaginas(unittest.TestCase):
+    def tearDown(self):
+        escolher_idioma("pt-PT")
+
+    def test_pagina_em_ingles(self):
+        en = json.loads((AMB.app / "idiomas" / "en.json").read_text("utf-8")) if (AMB.app / "idiomas" / "en.json").exists() else {}
+        if not en.get("Nuvens e projetos"):
+            self.skipTest("O Início ainda não está traduzido.")
+        escolher_idioma("en")
+        p = Pagina("/app/inicio.html")
+        try:
+            self.assertEqual(p.erros, [])
+            self.assertEqual(p.js("document.documentElement.lang"), "en")
+            self.assertEqual(p.js("document.querySelector('h1').textContent.trim()"), en["Nuvens e projetos"])
+            self.assertEqual(p.js("IDIOMA.atual"), "en")
+            # o texto dos scripts (já traduzido) não volta a ser trocado: o botão do novo projeto aparece uma vez traduzido
+            self.assertEqual(p.js("document.getElementById('novo-projeto').textContent.trim()"), en["Novo projeto"])
+        finally:
+            p.fechar()
+
+    def test_seletor_idioma(self):
+        arq = AMB.tmp / "appdata" / "Vertice" / "idioma.json"
+        p = Pagina("/app/inicio.html")
+        try:
+            self.assertEqual(p.js("document.getElementById('idioma-escolha').value"), "pt-PT")
+            self.assertEqual(p.js("[...document.querySelectorAll('#idioma-escolha option')].map(o => o.textContent)"),
+                             ["Português (Portugal)", "Português (Brasil)", "English", "Español"])
+            p.pg.select_option("#idioma-escolha", "en")
+            esperar(lambda: p.js("() => window.IDIOMA && IDIOMA.atual") == "en", msg="não mudou para inglês")
+            self.assertEqual(json.loads(arq.read_text("utf-8"))["idioma"], "en")
+            p.js("() => SOBRE.abrir()")
+            esperar(lambda: p.js("() => document.getElementById('sobre-vertice').open"), msg="o Sobre não abriu")
+            self.assertEqual(p.js("document.getElementById('sobre-idioma').value"), "en")
+            p.pg.select_option("#sobre-idioma", "pt-PT")
+            esperar(lambda: p.js("() => window.IDIOMA && IDIOMA.atual") == "pt-PT", msg="não voltou a pt-PT")
+            self.assertEqual(p.erros, [])
+        finally:
+            p.fechar()
+
+    def test_manual(self):
+        import modulos
+        if not modulos.ARQ.exists():                   # sem escolha dos módulos abre-se o diálogo da primeira vez, por cima de tudo
+            modulos.gravar({"ligados": modulos.ler()["ligados"]})
+            self.addCleanup(modulos.ARQ.unlink, missing_ok=True)
+        for idioma, titulo in (("pt-PT", "Início"), ("en", "Home")):
+            escolher_idioma(idioma)
+            p = Pagina("/app/inicio.html")
+            try:
+                p.pg.click("#manual-abrir")
+                p.pg.wait_for_url("**/app/manual.html**")
+                esperar(lambda: p.js("() => !!document.querySelector('#manual-texto h1')"), msg="o capítulo não apareceu")
+                self.assertEqual(p.js("document.querySelector('#manual-texto h1').textContent.trim()"), titulo)
+                self.assertIn("inicio", p.js("document.querySelector('#manual-capitulos a[aria-current=page]').href"))
+                self.assertFalse(p.js("!!document.getElementById('manual-nota-traducao')"), "o capítulo devia estar traduzido")
+                p.pg.click("#manual-voltar")
+                p.pg.wait_for_url("**/app/inicio.html**")
+                self.assertEqual(p.erros, [])
+            finally:
+                p.fechar()
+
+    def test_modulos_em_ingles(self):
+        """A janela da primeira vez (escolha dos módulos) é o primeiro texto que um utilizador novo vê."""
+        import modulos
+        guardado = modulos.ARQ.read_bytes() if modulos.ARQ.exists() else None
+        modulos.ARQ.unlink(missing_ok=True)
+        escolher_idioma("en")
+        p = Pagina("/app/inicio.html")
+        try:
+            esperar(lambda: p.js("() => !!document.getElementById('modulos-dlg')?.open"), msg="a janela dos módulos não abriu")
+            texto = p.js("document.getElementById('modulos-dlg').innerText")
+            self.assertIn("Welcome to Vértice", texto)
+            self.assertIn("How to connect your AI", texto)
+            self.assertNotIn("${", texto)
+            self.assertNotIn("Bem-vindo", texto)
+            self.assertEqual(p.erros, [])
+        finally:
+            p.fechar()
+            if guardado is not None: modulos.ARQ.write_bytes(guardado)
+
+    def test_sigef_em_ingles(self):
+        """O SIGEF (origem em pt-BR) aparece em inglês: botões do HTML, texto dos scripts e a lista de campos do Python."""
+        en = json.loads((AMB.app / "idiomas" / "en.json").read_text("utf-8"))
+        pid = AMB.projeto_sigef("ensaio_sigef_en")
+        escolher_idioma("en")
+        p = Pagina(f"/app/sigef.html?projeto={pid}")
+        try:
+            esperar(lambda: p.js("() => !!document.getElementById('doc-gerar')"), msg="o SIGEF não acabou de abrir")
+            self.assertEqual(p.js("document.getElementById('f-parcela').textContent.trim()"), en["＋ Nova parcela"])
+            self.assertEqual(p.js("document.getElementById('doc-gerar').textContent.trim()"), en["Gerar documentos…"])
+            texto = p.js("document.body.innerText")
+            self.assertNotIn("Nova parcela", texto)
+            self.assertNotIn("Confrontantes", texto)
+            info = _post("/api/sigef/documentos/modelos", {"projeto": pid, "parcela": 0})
+            self.assertEqual(info["campos"]["proprietario.nome"], en["Nome do proprietário (detentor)"])
+            self.assertEqual(p.erros, [])
+            p.pg.click("#manual-abrir")                       # o ? abre o capítulo do SIGEF, em inglês
+            p.pg.wait_for_url("**/app/manual.html**")
+            esperar(lambda: p.js("() => !!document.querySelector('#manual-texto h1')"), msg="o capítulo não apareceu")
+            self.assertIn("sigef", p.js("document.querySelector('#manual-capitulos a[aria-current=page]').href"))
+            self.assertIn("Before you start", p.js("document.getElementById('manual-texto').innerText"))
+            self.assertFalse(p.js("!!document.getElementById('manual-nota-traducao')"))
+        finally:
+            p.fechar()
+
+    def test_gabinete_em_ingles(self):
+        """O Gabinete abre em inglês: grupos da navegação, painéis do HTML, texto dos scripts e o capítulo do manual."""
+        en = json.loads((AMB.app / "idiomas" / "en.json").read_text("utf-8"))
+        pid = AMB.projeto("ensaio_gabinete_en", epsg=3763)
+        escolher_idioma("en")
+        p = Pagina(f"/app/topo.html?projeto={pid}")
+        try:
+            esperar(lambda: p.js("() => !!window.CAD && !!window.IDIOMA"), msg="o Gabinete não acabou de abrir")
+            self.assertEqual(p.js("IDIOMA.atual"), "en")
+            texto = p.js("document.body.innerText")
+            for frase in ("Terreno", "Superfícies", "Desenho"):
+                self.assertIn(en[frase], texto)
+            self.assertNotIn("Superfícies", texto)
+            self.assertNotIn("${", texto)
+            # uma mensagem dos scripts e um número formatado no idioma
+            self.assertEqual(p.js("IDIOMA.t('Nada para desfazer.')"), en["Nada para desfazer."])
+            self.assertEqual(p.js("IDIOMA.num(1234.5, 1)"), "1234.5")
+            self.assertEqual(p.erros, [])
+            p.pg.click("#manual-abrir")                       # o ? abre o capítulo do Gabinete, em inglês
+            p.pg.wait_for_url("**/app/manual.html**")
+            esperar(lambda: p.js("() => !!document.querySelector('#manual-texto h1')"), msg="o capítulo não apareceu")
+            self.assertIn("gabinete", p.js("document.querySelector('#manual-capitulos a[aria-current=page]').href"))
+            self.assertEqual(p.js("document.querySelector('#manual-texto h1').textContent.trim()"), "Office")
+            self.assertFalse(p.js("!!document.getElementById('manual-nota-traducao')"))
+        finally:
+            p.fechar()
+
+    def _pagina_em_ingles(self, url, ids, ausentes, capitulo, titulo):
+        """Abre a página em inglês: textos do HTML pelos ids, frases pt-PT ausentes, e o ? abre o capítulo em inglês."""
+        en = json.loads((AMB.app / "idiomas" / "en.json").read_text("utf-8"))
+        escolher_idioma("en")
+        p = Pagina(url)
+        try:
+            esperar(lambda: p.js("() => !!window.IDIOMA && !!document.getElementById('manual-abrir')"), msg="a página não acabou de abrir")
+            for i, frase in ids.items():
+                expr = i if "(" in i else f"document.getElementById('{i}').textContent.trim()"   # um id ou uma expressão
+                self.assertEqual(p.js(expr), en[frase], i)
+            texto = p.js("document.body.innerText")
+            for frase in ausentes:
+                self.assertNotIn(frase, texto)
+            self.assertNotIn("${", texto)
+            self.assertEqual(p.js("IDIOMA.num(1234.5, 1)"), "1234.5")
+            self.assertEqual(p.erros, [])
+            p.pg.click("#manual-abrir")
+            p.pg.wait_for_url("**/app/manual.html**")
+            esperar(lambda: p.js("() => !!document.querySelector('#manual-texto h1')"), msg="o capítulo não apareceu")
+            self.assertIn(capitulo, p.js("document.querySelector('#manual-capitulos a[aria-current=page]').href"))
+            self.assertEqual(p.js("document.querySelector('#manual-texto h1').textContent.trim()"), titulo)
+            self.assertFalse(p.js("!!document.getElementById('manual-nota-traducao')"))
+        finally:
+            p.fechar()
+
+    def test_gnss_em_ingles(self):
+        pid = AMB.projeto("ensaio_gnss_en", epsg=3763)
+        self._pagina_em_ingles(f"/app/gnss.html?projeto={pid}", {"btn-importar": "Importar RINEX…"},
+                               ("Sessões GNSS", "Importar RINEX"), "gnss", "GNSS")
+
+    def test_redes_em_ingles(self):
+        pid = AMB.projeto("ensaio_redes_en", epsg=3763)
+        self._pagina_em_ingles(f"/app/redes.html?projeto={pid}", {"btn-nova": "Nova rede"},
+                               ("Nova rede", "Escolha uma rede"), "redes", "Networks")
+
+    def test_voos_em_ingles(self):
+        self._pagina_em_ingles("/app/voos.html", {"ver-tudo": "Ver tudo", "novo-escolher": "Escolher pasta…"},
+                               ("Ver tudo", "Novo projeto"), "voos", "Flight Planner")
+
+    def test_projeto_em_ingles(self):
+        pid = AMB.projeto("ensaio_projeto_en", epsg=3763)
+        self._pagina_em_ingles(f"/app/projeto.html?projeto={pid}", {"btn-acr-nuvem": "Acrescentar", "ir-visualizador": "Abrir no visualizador"},
+                               ("Nuvens de pontos", "Abrir no visualizador"), "projeto", "Project")
+
+    def test_visualizador_em_ingles(self):
+        pid = AMB.projeto("ensaio_visualizador_en", epsg=3763)
+        self._pagina_em_ingles(f"/app/visualizador.html?projeto={pid}", {"document.getElementById('vz-contexto').firstChild.textContent.trim()": "Visualizador",
+                                "document.querySelector('[role=tabpanel][data-aba=camadas] .titulo-painel').textContent.trim()": "Camadas e vista"},
+                               ("Camadas e vista", "Grupos de pontos"), "visualizador", "3D Viewer")
+
+    def test_registo_em_ingles(self):
+        pid = AMB.projeto("ensaio_registo_en", epsg=3763)
+        self._pagina_em_ingles(f"/app/registo.html?projeto={pid}", {"document.getElementById('vz-contexto').firstChild.textContent.trim()": "Registo",
+                                "document.querySelector('[role=tabpanel][data-aba=camadas] .titulo-painel').textContent.trim()": "Camadas e vista"},
+                               ("Registo e georreferenciação", "Camadas e vista"), "registo", "Registration")
+
+    def test_fotogrametria_em_ingles(self):
+        pid = AMB.projeto("ensaio_foto_en", epsg=3763)
+        self._pagina_em_ingles(f"/app/fotogrametria.html?projeto={pid}", {"mk-outro": "Ponto seguinte"},
+                               ("Escolher a pasta das fotos", "Pontos de apoio"), "fotogrametria", "Photogrammetry")
+
+    def test_biblioteca_em_ingles(self):
+        self._pagina_em_ingles("/app/regras.html", {"btn-codigos": "Códigos de pontos", "btn-estilos": "Estilos"},
+                               ("Códigos de pontos", "Camadas padrão"), "biblioteca", "Library")
+
+    def test_layout_em_ingles(self):
+        pid = AMB.projeto("ensaio_layout_en", epsg=3763)
+        self._pagina_em_ingles(f"/app/layout.html?projeto={pid}", {"btn-gravar": "Gravar", "b-duplicar-lay": "Duplicar"},
+                               ("Gravar", "Abrir pasta"), "layout", "Layout")
+
+    def test_pagina_em_pt_pt_igual(self):
+        p = Pagina("/app/inicio.html")
+        try:
+            self.assertEqual(p.erros, [])
+            self.assertEqual(p.js("document.querySelector('h1').textContent.trim()"), "Nuvens e projetos")
+            self.assertEqual(p.js("document.documentElement.lang"), "pt")
+            self.assertEqual(p.js("IDIOMA.atual"), "pt-PT")
+        finally:
+            p.fechar()
+
+
+class RedesPagina(unittest.TestCase):
+    """Separador Redes (redes.html): a rede aparece, ajusta-se, muda-se um estado e cola-se uma leitura."""
+
+    def test_redes(self):
+        import redes
+        import test_redes
+        import projeto_dados
+        pid = AMB.projeto("ensaio_redes_pagina", epsg=3763)
+        cod, r = redes.tratar_post("/api/redes/rede", {"projeto": pid, "rede": test_redes._rede_ensaio()})
+        self.assertEqual(cod, 200, r)
+        arq = projeto_dados.pasta(pid) / "redes" / "redes.json"
+        ler = lambda: json.loads(arq.read_text("utf-8"))["redes"][0]  # noqa: E731
+        p = Pagina(f"/app/redes.html?projeto={pid}")
+        esperar(lambda: "Ensaio" in p.js("() => document.getElementById('lista-redes').textContent"), msg="a rede não aparece")
+        self.assertEqual(p.js("() => document.getElementById('aba-redes').getAttribute('aria-current')"), "page")
+        p.js("() => document.getElementById('btn-ajustar').click()")
+        esperar(lambda: "σ₀" in p.js("() => document.getElementById('painel').textContent"), msg="sem o resultado do ajuste")
+        p.js("""() => { const s = document.querySelector('select[data-estado="A"]'); s.value = 'ponderado';
+                s.dispatchEvent(new Event('change', { bubbles: true })); }""")
+        esperar(lambda: next(q for q in ler()["pontos"] if q["nome"] == "A")["estado"] == "ponderado",
+                msg="o estado do ponto não ficou gravado")
+        p.js("""() => { const t = document.querySelector('table[data-leituras="S1"]'); const dt = new DataTransfer();
+                dt.setData('text/plain', 'P9\t10.0000\t100.0000\t50.000'); const i = t.querySelector('input');
+                i.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); }""")
+        esperar(lambda: any(l["ponto"] == "P9" and l["d"] == 50.0 and l["hz"] == 10.0
+                            for l in next(e for e in ler()["estacoes"] if e["id"] == "S1")["leituras"]),
+                msg="a leitura colada não ficou gravada")
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_testar_fixos(self):
+        """Testar fixos: o C com 10 cm de erro aparece marcado na tabela; a dica do prisma aparece nas suspeitas."""
+        import redes
+        import test_redes
+        pid = AMB.projeto("ensaio_redes_fixos_pagina", epsg=3763)
+        rede = test_redes._rede_ensaio(test_redes._visadas_p4(), conhecidos=("A", "B", "C", "S1"))
+        next(q for q in rede["pontos"] if q["nome"] == "C")["e"] += 0.10
+        test_redes._leit(rede, "S3", "P4")["hp"] = 2.0
+        cod, r = redes.tratar_post("/api/redes/rede", {"projeto": pid, "rede": rede})
+        redes.tratar_post("/api/redes/ajustar", {"projeto": pid, "id": r["rede"]["id"]})
+        p = Pagina(f"/app/redes.html?projeto={pid}")
+        esperar(lambda: "Ensaio" in p.js("() => document.getElementById('lista-redes').textContent"), msg="a rede não aparece")
+        p.js("() => document.querySelector('#lista-redes [data-id], #lista-redes li, #lista-redes div')?.click()")
+        esperar(lambda: p.js("() => !!document.getElementById('btn-fixos')"), msg="sem o botão Testar fixos")
+        self.assertIn("fecha com prisma", p.js("() => document.getElementById('painel').textContent"))
+        p.js("() => document.getElementById('btn-fixos').click()")
+        esperar(lambda: p.js("() => !!document.getElementById('tabela-fixos')"), msg="sem a tabela do teste dos fixos")
+        linhas = p.js("() => [...document.querySelectorAll('#tabela-fixos tr.mal td:first-child')].map(t => t.textContent)")
+        self.assertEqual(linhas, ["C"])
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_comparar(self):
+        """Comparar…: a tabela e o resumo aparecem (o ficheiro entra pelo caminho, sem a janela de escolher)."""
+        import tempfile
+        import redes
+        import test_redes
+        pid = AMB.projeto("ensaio_redes_comparar_pagina", epsg=3763)
+        cod, r = redes.tratar_post("/api/redes/rede", {"projeto": pid, "rede": test_redes._rede_ensaio()})
+        redes.tratar_post("/api/redes/ajustar", {"projeto": pid, "id": r["rede"]["id"]})
+        f = Path(tempfile.mkdtemp(dir=AMB.tmp)) / "entregues.txt"
+        f.write_text("z1,1200.010,1050.000,51.000\nP3,1450.000,1050.000,54.000\n", "utf-8")
+        p = Pagina(f"/app/redes.html?projeto={pid}")
+        esperar(lambda: p.js("() => !!document.getElementById('btn-comparar')"), msg="sem o botão Comparar")
+        p.js("""(c) => { const f0 = window.fetch; window.fetch = (u, o) => {
+                  if (String(u).includes('/api/redes/comparar')) { const b = JSON.parse(o.body); b.caminho = c; o = Object.assign({}, o, { body: JSON.stringify(b) }); }
+                  return f0(u, o); }; }""", str(f))
+        p.js("() => document.getElementById('btn-comparar').click()")
+        esperar(lambda: p.js("() => !!document.getElementById('tabela-comparar')"), msg="sem a tabela da comparação")
+        texto = p.js("() => document.getElementById('painel').textContent")
+        self.assertIn("pelo mais perto", texto)
+        self.assertIn("2 ponto(s)", p.js("() => document.getElementById('comparar-resumo').textContent"))
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_monografias(self):
+        import redes
+        import test_redes
+        import projeto_dados
+        pid = AMB.projeto("ensaio_redes_mono_pagina", epsg=3763)
+        cod, r = redes.tratar_post("/api/redes/rede", {"projeto": pid, "rede": test_redes._rede_ensaio()})
+        redes.tratar_post("/api/redes/ajustar", {"projeto": pid, "id": r["rede"]["id"]})
+        arq = projeto_dados.pasta(pid) / "redes" / "redes.json"
+        p = Pagina(f"/app/redes.html?projeto={pid}")
+        esperar(lambda: "Ensaio" in p.js("() => document.getElementById('lista-redes').textContent"), msg="a rede não aparece")
+        p.js("() => document.getElementById('btn-monografias').click()")
+        esperar(lambda: p.js("() => !!document.querySelector('#mono-vertices tr[data-v=\"S1\"]')"), msg="sem a lista dos vértices")
+        self.assertIn("sem fotografias", p.js("() => document.getElementById('mono-vertices').textContent"))
+        p.js("""() => { const i = document.querySelector('input[data-mono="titulo"]'); i.value = 'Caderno A28';
+                i.dispatchEvent(new Event('input', { bubbles: true })); }""")
+        esperar(lambda: json.loads(arq.read_text("utf-8")).get("monografias", {}).get("titulo") == "Caderno A28",
+                msg="o título não ficou gravado")
+        p.js("""() => { const c = document.querySelector('#mono-vertices tr[data-v="P1"] input[type=checkbox]'); c.checked = false;
+                c.dispatchEvent(new Event('change', { bubbles: true })); }""")
+        esperar(lambda: "P1" in json.loads(arq.read_text("utf-8"))["monografias"].get("tirar", []), msg="tirar não ficou gravado")
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+
+class GnssPagina(unittest.TestCase):
+    """Separador GNSS (gnss.html): sessão importada, cabeçalho, estações sugeridas e marcar/desmarcar; verificação,
+    opções de processamento e IBGE-PPP. A verificação (rnx2rtkp + efemérides) troca-se por uma série inventada."""
+
+    def setUp(self):
+        import gnss
+        import test_gnss_opcoes as TO
+        self.movimento = False
+
+        def falsa(sessao, pasta, abrir_url=None):
+            mov = (lambda i: (0.0, 0.0) if i < 120 else (80.0, 0.0)) if self.movimento else (lambda i: (0.0, 0.0))
+            r = gnss.gnss_verificar.analisar(TO._serie(360, mov), 10)
+            r["feita"] = "2026-11-12T12:00:00"
+            return r
+        self.orig_verificar = gnss.gnss_verificar.verificar
+        gnss.gnss_verificar.verificar = falsa
+
+    def tearDown(self):
+        import gnss
+        gnss.gnss_verificar.verificar = self.orig_verificar
+
+    def test_verificacao_opcoes(self):
+        import tempfile
+        import test_gnss
+        import gnss
+        import projeto_dados
+        test_gnss._rbmc_ensaio()
+        self.movimento = True
+        pid = AMB.projeto("ensaio_gnss_opcoes_pagina", epsg=31983)
+        rinex = Path(tempfile.mkdtemp(dir=AMB.tmp)) / "base01.rnx"
+        rinex.write_text(test_gnss._rinex3(), "ascii")
+        gnss.tratar_post("/api/gnss/importar", {"projeto": pid, "caminho": str(rinex)})
+        arq = projeto_dados.pasta(pid) / "gnss" / "gnss.json"
+        sessao = lambda: json.loads(arq.read_text("utf-8"))["sessoes"][0]  # noqa: E731
+        p = Pagina(f"/app/gnss.html?projeto={pid}")
+        esperar(lambda: p.js("() => !!document.getElementById('btn-verificar')"), msg="sem o botão Verificar")
+        p.pg.click("#btn-verificar")
+        painel = "() => document.getElementById('painel').textContent"
+        esperar(lambda: "mexeu-se" in p.js(painel), msg="a verificação não aparece")
+        self.assertTrue(p.js("() => !!document.querySelector('svg.grafico')"))
+        self.assertEqual(p.js("() => document.querySelectorAll('[data-periodo]').length"), 2)
+        self.assertIn("Automático", p.js("() => document.querySelector('#opcoes-det summary').textContent"))
+        p.pg.click("[data-periodo]")
+        esperar(lambda: (sessao().get("opcoes") or {}).get("inicio") == "2026-11-12T10:00:00", msg="o período não ficou como janela")
+        esperar(lambda: p.js("() => document.getElementById('opcoes-det').open"), msg="as opções não abriram")
+        self.assertIn("Personalizadas", p.js("() => document.querySelector('#opcoes-det summary').textContent"))
+        p.pg.select_option("#op-ionosfera", "dual-freq")
+        esperar(lambda: sessao()["opcoes"]["ionosfera"] == "dual-freq", msg="a ionosfera não ficou gravada")
+        p.pg.click("#op-sis-auto")
+        esperar(lambda: sessao()["opcoes"]["sistemas"] == ["G"], msg="as constelações não ficaram gravadas")
+        p.pg.click("[data-sis=E]")
+        esperar(lambda: sessao()["opcoes"]["sistemas"] == ["G", "E"], msg="o Galileo não ficou gravado")
+        p.pg.click("#op-ignorar")
+        esperar(lambda: sessao()["opcoes"]["ignorar_movimento"] is True, msg="o \"calcular mesmo assim\" não ficou gravado")
+        p.pg.click("#op-repor")
+        esperar(lambda: sessao()["opcoes"]["ionosfera"] == "auto" and sessao()["opcoes"]["inicio"] is None,
+                msg="repor o automático não resultou")
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_rovers(self):
+        import gnss_coord as C
+        import projeto_dados
+        pid = AMB.projeto("ensaio_gnss_rovers", epsg=31983)
+        pasta = projeto_dados.pasta(pid) / "gnss"
+        pasta.mkdir(parents=True, exist_ok=True)
+        bx = C.geod_para_ecef(-22.45, -46.82, 670.0)
+        lat, lon, h = C.ecef_para_geod(*bx)
+        e, n = C.projetar(lat, lon, 31983)
+        cab = lambda ini, fim: {"inicio": ini, "fim": fim, "lat": lat, "lon": lon, "h": h, "marcador": "A"}  # noqa: E731
+        base = {"id": "b1", "nome": "A", "ficheiro": "brutos/base.24o", "cabecalho": cab("2024-06-04T12:00:00", "2024-06-04T18:00:00"),
+                "estacoes": [], "descargas": [], "base": {"xyz": list(bx), "lat": lat, "lon": lon, "h": h, "e": e, "n": n,
+                "epsg": 31983, "referencial": "SIRGAS2000 (2000,4)", "sigma_enu": [0.003, 0.003, 0.006], "vetores": [],
+                "ajuste": {"residuos": []}}}
+        rover = {"id": "r1", "nome": "04061561", "ficheiro": "brutos/r.24o", "cabecalho": cab("2024-06-04T13:00:00", "2024-06-04T13:10:00"),
+                 "papel": "rover", "base_id": "b1", "estacoes": [], "descargas": [],
+                 "rover": {"dxyz": [100.0, 0.0, 0.0], "cov": [[1e-4, 0, 0], [0, 1e-4, 0], [0, 0, 1e-4]], "q": 1, "ratio": 8.0,
+                           "ns": 9, "solucao": "fase", "comprimento_m": 100.0, "avisos": [], "opcoes": {},
+                           "janela": {"inicio": "2024-06-04T13:00:00", "fim": "2024-06-04T13:10:00", "duracao_s": 600}}}
+        arq = pasta / "gnss.json"
+        arq.write_text(json.dumps({"versao": 1, "sessoes": [base, rover]}), "utf-8")
+        sessoes = lambda: {s["id"]: s for s in json.loads(arq.read_text("utf-8"))["sessoes"]}  # noqa: E731
+        p = Pagina(f"/app/gnss.html?projeto={pid}")
+        painel = "() => document.getElementById('painel').textContent"
+        esperar(lambda: "Pontos (rovers)" in p.js(painel), msg="sem a tabela dos pontos na base")
+        self.assertTrue(p.js("() => !!document.querySelector('.sessao.rover')"))
+        self.assertIn("04061561", p.js("() => document.getElementById('painel').querySelector('[data-ir]').textContent"))
+        p.pg.select_option("#s-coord-rovers", "ppp")
+        esperar(lambda: sessoes()["b1"].get("coord_rovers") == "ppp", msg="a escolha da coordenada não ficou gravada")
+        esperar(lambda: "ainda não tem essa coordenada" in p.js(painel), msg="sem o aviso da coordenada em falta")
+        p.pg.select_option("#s-coord-rovers", "auto")
+        esperar(lambda: sessoes()["b1"].get("coord_rovers") == "auto", msg="o automático não ficou gravado")
+        p.pg.click("[data-ir]")
+        esperar(lambda: "Processar o rover" in p.js(painel), msg="o painel do rover não aparece")
+        self.assertNotIn("Estações de referência", p.js(painel))
+        self.assertIn("fixa", p.js(painel))
+        p.pg.select_option("#s-papel", "base")
+        esperar(lambda: "papel" not in sessoes()["r1"], msg="mudar o papel não ficou gravado")
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_satelites_cortes(self):
+        import tempfile
+        import gnss
+        import projeto_dados
+        import test_gnss_satelites as TS
+        pid = AMB.projeto("ensaio_gnss_satelites_pagina", epsg=31983)
+        f = Path(tempfile.mkdtemp(dir=AMB.tmp)) / "rov.rnx"
+        f.write_text(TS.rinex(salto_em=30), "ascii")
+        sid = gnss.tratar_post("/api/gnss/importar", {"projeto": pid, "caminho": str(f)})[1]["sessao"]["id"]
+        arq = projeto_dados.pasta(pid) / "gnss" / "gnss.json"
+        cortes = lambda: (json.loads(arq.read_text("utf-8"))["sessoes"][0].get("opcoes") or {}).get("cortes") or []  # noqa: E731
+        p = Pagina(f"/app/gnss.html?projeto={pid}")
+        esperar(lambda: p.js("() => !!document.querySelector('#sat-grafico [data-sat=G02]')"), msg="o gráfico dos satélites não aparece")
+        self.assertEqual(p.js("() => document.querySelectorAll('#sat-grafico line[stroke=\"#fff\"]').length"), 1)   # o salto
+        p.pg.click("#sat-grafico [data-sat=G02]")
+        esperar(lambda: cortes() == [{"sat": "G02", "inicio": None, "fim": None}], msg="tirar o G02 não ficou gravado")
+        esperar(lambda: p.js("() => !!document.querySelector('#sat-grafico [data-corte]')"), msg="o corte não se desenha")
+        caixa = p.js("() => { const r = document.getElementById('sat-grafico').getBoundingClientRect(); return [r.x, r.y, r.width]; }")
+        k = caixa[2] / 340
+        y = caixa[1] + (4 + 4) * k                            # linha do G01
+        p.pg.mouse.move(caixa[0] + 100 * k, y)
+        p.pg.mouse.down()
+        p.pg.mouse.move(caixa[0] + 200 * k, y, steps=5)
+        p.pg.mouse.up()
+        esperar(lambda: len(cortes()) == 2, msg="arrastar não criou o corte")
+        c = next(x for x in cortes() if x["sat"] == "G01")
+        self.assertTrue(c["inicio"] < c["fim"])
+        self.assertIn("2 cortes", p.js("() => document.getElementById('painel').textContent"))
+        p.pg.click("#sat-limpar")
+        esperar(lambda: cortes() == [], msg="tirar os cortes não resultou")
+        p.pg.click("#sat-doca")                                # abrir em baixo, maior
+        esperar(lambda: p.js("() => !!document.querySelector('#sat-doca-el:not([hidden]) #sat-grafico [data-sat=G02]')"), msg="a doca não abre")
+        self.assertGreater(p.js("() => document.getElementById('sat-grafico').getBoundingClientRect().width"), 400)
+        p.pg.click("#sat-doca-el [data-sat=G02]")
+        esperar(lambda: cortes() == [{"sat": "G02", "inicio": None, "fim": None}], msg="cortar na doca não ficou gravado")
+        esperar(lambda: p.js("() => !!document.querySelector('#sat-doca-el:not([hidden]) [data-corte]')"), msg="a doca não se redesenha")
+        p.pg.click("#sat-doca-fechar")
+        esperar(lambda: p.js("() => document.getElementById('sat-doca-el').hidden && !!document.querySelector('#painel #sat-grafico')"), msg="fechar a doca não volta ao painel")
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_rtk_e_saidas(self):
+        import gnss
+        import test_gnss_rtk as TR
+        TR.AMB = AMB
+        caso = TR.GnssRtkRotas()
+        pid, pasta, csv = caso._projeto("ensaio_gnss_rtk_pagina")
+        gnss.tratar_post("/api/gnss/rtk/importar", {"projeto": pid, "caminhos": [str(csv)]})
+        p = Pagina(f"/app/gnss.html?projeto={pid}")
+        painel = "() => document.getElementById('painel').textContent"
+        esperar(lambda: "rtk.csv" in p.js("() => document.getElementById('lista-rtk').textContent"), msg="o levantamento RTK não aparece")
+        p.pg.click("#lista-rtk .sessao")
+        esperar(lambda: "Grupo 2" in p.js(painel), msg="o painel do RTK não aparece")
+        self.assertIn("Sem translação", p.js(painel))                  # o grupo da estação a 47 km
+        self.assertEqual(p.js("() => document.querySelectorAll('select[data-grupo]')[1].value"), "b1")
+        p.pg.select_option("select[data-grupo='1']", "")
+        esperar(lambda: p.js("() => (document.getElementById('painel').textContent.match(/Sem translação/g) || []).length") == 2,
+                msg="escolher sem translação não resultou")
+        p.pg.click("#btn-saidas")
+        esperar(lambda: "Pontos finais" in p.js(painel) and "PG6" in p.js(painel), msg="os pontos finais não aparecem")
+        p.pg.click("#sai-pontos")
+        esperar(lambda: "pontos enviados" in p.js("() => document.getElementById('avisos').textContent"), msg="o envio não avisou")
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_gnss(self):
+        import tempfile
+        import test_gnss
+        import gnss
+        import projeto_dados
+        test_gnss._rbmc_ensaio()
+        pid = AMB.projeto("ensaio_gnss_pagina", epsg=31983)
+        rinex = Path(tempfile.mkdtemp(dir=AMB.tmp)) / "base01.rnx"
+        rinex.write_text(test_gnss._rinex3(), "ascii")
+        cod, r = gnss.tratar_post("/api/gnss/importar", {"projeto": pid, "caminho": str(rinex)})
+        self.assertEqual(cod, 200, r)
+        p = Pagina(f"/app/gnss.html?projeto={pid}")
+        esperar(lambda: "BASE01" in p.js("() => document.getElementById('lista-sessoes').textContent"), msg="a sessão não aparece")
+        painel = "() => document.getElementById('painel').textContent"
+        esperar(lambda: "BRAZ" in p.js(painel), msg="sem a estação sugerida")
+        self.assertIn("-15°56'", p.js(painel))
+        self.assertIn("TRIMBLE R10", p.js(painel))
+        self.assertEqual(p.js("() => document.getElementById('aba-gnss').getAttribute('aria-current')"), "page")
+        p.js("() => { const c = document.querySelector('input[data-est=\"RBMC:BRAZ\"]'); c.checked = false; c.dispatchEvent(new Event('change')); }")
+        arq = projeto_dados.pasta(pid) / "gnss" / "gnss.json"
+        esperar(lambda: [e["codigo"] for e in json.loads(arq.read_text("utf-8"))["sessoes"][0]["estacoes"]] == ["XXXX"],
+                msg="desmarcar o BRAZ não ficou gravado")
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+
+    def test_base(self):
+        import tempfile
+        import test_gnss
+        import test_gnss_base
+        import gnss
+        import projeto_dados
+        test_gnss._rbmc_ensaio()
+        pid = AMB.projeto("ensaio_gnss_base_pagina", epsg=31983)
+        rinex = Path(tempfile.mkdtemp(dir=AMB.tmp)) / "base01.rnx"
+        rinex.write_text(test_gnss._rinex3(), "ascii")
+        s = gnss.tratar_post("/api/gnss/importar", {"projeto": pid, "caminho": str(rinex)})[1]["sessao"]
+        arq = projeto_dados.pasta(pid) / "gnss" / "gnss.json"
+        d = json.loads(arq.read_text("utf-8"))
+        d["sessoes"][0]["descargas"] = [{"tipo": "estacao", "rede": "RBMC", "codigo": "BRAZ", "nome": "braz.rnx.gz", "estado": "ok"},
+                                        {"tipo": "efemerides", "nome": "BRDC.rnx.gz", "estado": "ok"}]
+        arq.write_text(json.dumps(d), "utf-8")
+        base = test_gnss_base._base_inventada()
+        orig = gnss.gnss_base.processar
+        gnss.gnss_base.processar = lambda sessao, pasta, epsg=None: base
+        try:
+            p = Pagina(f"/app/gnss.html?projeto={pid}")
+            esperar(lambda: p.js("() => !!document.getElementById('btn-processar') && !document.getElementById('btn-processar').disabled"),
+                    msg="sem o botão Processar a base")
+            p.pg.click("#btn-processar")
+            painel = "() => document.getElementById('painel').textContent"
+            esperar(lambda: "σ₀" in p.js(painel), msg="o resultado não aparece")
+            texto = p.js(painel)
+            for x in ("BRAZ", "XXXX", "flutuante", "0,581", "191234,568"):
+                self.assertIn(x, texto)
+            self.assertTrue(p.js("() => !!document.getElementById('btn-relatorio')"))
+            for campo, valor in (("antes-e", "191234"), ("antes-n", "8235678"), ("antes-h", "1105.5")):
+                p.pg.fill(f"#{campo}", valor)
+                p.pg.dispatch_event(f"#{campo}", "change")
+            esperar(lambda: json.loads(arq.read_text("utf-8"))["sessoes"][0].get("antes") == {"e": 191234.0, "n": 8235678.0, "h": 1105.5},
+                    msg="a posição usada no campo não ficou gravada")
+            self.assertEqual(p.erros, [])
+            p.fechar()
+        finally:
+            gnss.gnss_base.processar = orig
+
+
+    def test_ppp(self):
+        import tempfile
+        import test_gnss
+        import test_gnss_base
+        import gnss
+        import projeto_dados
+        test_gnss._rbmc_ensaio()
+        pid = AMB.projeto("ensaio_gnss_ppp_pagina", epsg=31983)
+        rinex = Path(tempfile.mkdtemp(dir=AMB.tmp)) / "base01.rnx"
+        rinex.write_text(test_gnss._rinex3(), "ascii")
+        gnss.tratar_post("/api/gnss/importar", {"projeto": pid, "caminho": str(rinex)})
+        arq = projeto_dados.pasta(pid) / "gnss" / "gnss.json"
+        d = json.loads(arq.read_text("utf-8"))
+        d["sessoes"][0]["base"] = test_gnss_base._base_inventada()
+        arq.write_text(json.dumps(d), "utf-8")
+        orig = gnss.gnss_ppp.processar
+        gnss.gnss_ppp.processar = lambda sessao, pasta, epsg=None: test_gnss_base._ppp_inventado()
+        try:
+            p = Pagina(f"/app/gnss.html?projeto={pid}")
+            esperar(lambda: p.js("() => !!document.getElementById('btn-ppp') && !document.getElementById('btn-ppp').disabled"),
+                    msg="sem o botão PPP")
+            self.assertTrue(p.js("() => !!document.getElementById('btn-ibge-ppp')"), "sem o atalho IBGE-PPP no Brasil")
+            p.pg.click("#btn-ppp")
+            painel = "() => document.getElementById('painel').textContent"
+            esperar(lambda: "191234,538" in p.js(painel), msg="o resultado do PPP não aparece")
+            texto = p.js(painel)
+            for x in ("PPP", "SIRGAS2000", "rápido", "Triangulação − PPP", "0,050", "191234,568", "Comparação"):
+                self.assertIn(x, texto)
+            for campo, valor in (("ibge-e", "191234.55"), ("ibge-n", "8235678.11"), ("ibge-h", "1105.6")):
+                p.pg.fill(f"#{campo}", valor)
+                p.pg.dispatch_event(f"#{campo}", "change")
+            esperar(lambda: json.loads(arq.read_text("utf-8"))["sessoes"][0].get("ibge") == {"e": 191234.55, "n": 8235678.11, "h": 1105.6},
+                    msg="o IBGE-PPP não ficou gravado")
+            esperar(lambda: "IBGE-PPP" in p.js("() => document.querySelector('#painel section:last-of-type table').textContent"),
+                    msg="o IBGE-PPP não entra na comparação")
+            self.assertTrue(p.js("() => !!document.getElementById('btn-relatorio')"))
+            self.assertEqual(p.erros, [])
+            p.fechar()
+        finally:
+            gnss.gnss_ppp.processar = orig
+
+
+class RegistoPagina(unittest.TestCase):
+    """Separador Registo (registo.html): o Registo que saiu do visualizador e a Trajetória SLAM."""
+
+    def test_separadores(self):
+        pid = AMB.projeto("ensaio_registo_pagina", epsg=3763)
+        p = Pagina(f"/app/registo.html?projeto={pid}")
+        esperar(lambda: p.js("() => !!document.querySelector('#vz-rail [data-aba=trajetoria]')"), msg="sem a barra lateral")
+        vis = "(a) => { const b = document.querySelector(`#vz-rail [data-aba=${a}]`); return !!b && !b.hidden && b.offsetParent !== null; }"
+        self.assertTrue(p.js(vis, "registo"))
+        self.assertTrue(p.js(vis, "trajetoria"))
+        self.assertFalse(p.js(vis, "pontos"))
+        self.assertEqual(p.js("() => document.getElementById('aba-registo').getAttribute('aria-current')"), "page")
+        esperar(lambda: p.js("() => !!document.getElementById('rg-bloco')"), msg="o Registo não apareceu")
+        self.assertIn("Registo", p.js("() => document.getElementById('vz-contexto').textContent"))
+        self.assertEqual(p.erros, [])
+        p.fechar()
+        v = Pagina(f"/app/visualizador.html?projeto={pid}")
+        esperar(lambda: v.js("() => !!document.querySelector('#vz-rail [data-aba=camadas]')"), msg="sem a barra lateral")
+        self.assertFalse(v.js("() => !!document.querySelector('#vz-rail [data-aba=registo]')"))
+        esperar(lambda: v.js("() => !!document.querySelector('a[href*=\"registo.html\"]#vz-abrir-registo')"), msg="sem o link para o Registo")
+        self.assertEqual(v.erros, [])
+        v.fechar()
+
+    def test_disposicao_e_cores(self):
+        """Janela estreita: a barra lateral começa por baixo do cabeçalho (2 linhas); só o painel escolhido aparece;
+        ◐ Cores por nuvem também na Trajetória."""
+        p, pid, arq, obs = self._trajetoria("ensaio_tj_cores")
+        p.pg.set_viewport_size({"width": 1024, "height": 768})
+        time.sleep(0.5)
+        cab, rail = p.js("() => [document.querySelector('header').getBoundingClientRect().bottom, document.getElementById('vz-rail').getBoundingClientRect().top]")
+        self.assertGreaterEqual(rail + 1, cab)
+        visiveis = p.js("() => [...document.querySelectorAll('#pk-painel > *')].filter((x) => x.getBoundingClientRect().height > 0).map((x) => x.id)")
+        self.assertEqual(visiveis, ["painel-trajetoria"])
+        p.pg.click("#tj-cores")
+        self.assertTrue(p.js("() => REGISTO.nuvens().every((pc) => pc.material.activeAttributeName === 'color')"))
+        self.assertIn("rg-ativo", p.js("() => document.getElementById('tj-cores').className"))
+        p.pg.click("#tj-cores")
+        self.assertNotIn("rg-ativo", p.js("() => document.getElementById('tj-cores').className"))
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def _trajetoria(self, pid_nome):
+        from test_trajetoria import nuvem_copc
+        arq, xyz, t, obs, l1 = nuvem_copc(pid_nome + ".copc.laz")
+        pid = AMB.projeto(pid_nome, epsg=3763, nuvens=[arq.name])
+        p = Pagina(f"/app/registo.html?projeto={pid}")
+        esperar(lambda: p.js("() => !!window.TRAJETORIA && !!window.REGISTO && REGISTO.nuvens().length > 0"), 40, "a nuvem não carregou")
+        p.pg.click("#vz-rail [data-aba=trajetoria]")
+        p.js("(n) => TRAJETORIA.leitura(n)", arq.name)
+        esperar(lambda: p.js("() => TRAJETORIA.estado().nuvem"), msg="a leitura não ficou escolhida")
+        return p, pid, arq, obs
+
+    def _marcar_e_calcular(self, p, obs, tipo="tempo"):
+        p.js("() => TRAJETORIA.preparar()")
+        esperar(lambda: (p.js("() => TRAJETORIA.estado().duracao") or 0) > 0, 60, "a leitura não ficou preparada")
+        est = {o["nome"]: o["absoluto"] for o in obs}
+        p.js("(l) => TRAJETORIA.estacao(l)", [{"nome": n, "E": a[0], "N": a[1], "Z": a[2]} for n, a in est.items()])
+        for o in obs:
+            p.js("(o) => TRAJETORIA.marcarEm(o.local, o.nome, o.papel, o.t)", o)
+        self.assertEqual(p.js("() => TRAJETORIA.estado().obs.length"), len(obs))
+        p.pg.select_option("#tj-tipo", tipo)                   # o ensaio deriva no tempo (percurso aberto)
+        p.pg.click("#tj-calcular")
+        esperar(lambda: (p.js("() => TRAJETORIA.estado().modelo?.tipo") or "tempo") == tipo and p.js("() => !!TRAJETORIA.estado().modelo"), 60, "não calculou")
+
+    def test_trajetoria(self):
+        p, pid, arq, obs = self._trajetoria("ensaio_tj_ui")
+        self.assertEqual(p.js("() => document.getElementById('tj-tipo').value"), "espaco")     # leitura nova: pelo espaço
+        self.assertIn("não há outras nuvens", p.js("() => document.getElementById('tj-refs').textContent"))
+        self._marcar_e_calcular(p, obs, "espaco")
+        self.assertEqual(p.js("() => TRAJETORIA.estado().modelo.tipo"), "espaco")
+        self.assertIn("Maior correção (deformação)", p.js("() => document.getElementById('tj-resultado').textContent"))
+        p.pg.select_option("#tj-tipo", "tempo")
+        p.js("() => TRAJETORIA.calcular()")
+        esperar(lambda: p.js("() => TRAJETORIA.estado().modelo.tipo") is None, 30, "não calculou pelo tempo")
+        self.assertLess(p.js("() => TRAJETORIA.estado().modelo.emq_verificacao"), 0.01)
+        self.assertIn("EMQ", p.js("() => document.getElementById('tj-resultado').textContent"))
+        self.assertTrue(p.js("() => !!document.querySelector('#tj-resultado svg')"))
+        p.pg.keyboard.press("Control+z")
+        self.assertEqual(p.js("() => TRAJETORIA.estado().obs.length"), len(obs) - 1)
+        arq_j = AMB.pasta(pid) / "trajetorias.json"
+        esperar(lambda: arq_j.is_file() and len(json.loads(arq_j.read_text("utf-8"))["leituras"][arq.name]["observacoes"]) == len(obs) - 1,
+                msg="a mudança não ficou gravada")
+        p.pg.reload()
+        esperar(lambda: p.js("() => !!window.TRAJETORIA && REGISTO.nuvens().length > 0"), 40)
+        p.js("(n) => TRAJETORIA.leitura(n)", arq.name)
+        esperar(lambda: p.js("() => TRAJETORIA.estado().obs.length") == len(obs) - 1, msg="as observações não voltaram")
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_matriz_registo(self):
+        p, pid, arq, obs = self._trajetoria("ensaio_tj_matriz")
+        r = p.js("(n) => { REGISTO.definirMatriz(n, [1,0,0,10, 0,1,0,0, 0,0,1,0, 0,0,0,1]); return TRAJETORIA.localDe(n, [110, 5, 1]); }", arq.name)
+        for a, b in zip(r, [100, 5, 1]):
+            self.assertAlmostEqual(a, b, places=3)
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_passagens_fracas(self):
+        """Observações antigas (sem n) revêem-se ao abrir a leitura; as de passagens fracas assinalam-se e tiram-se de uma vez."""
+        p, pid, arq, obs = self._trajetoria("ensaio_tj_fracas")
+        est = {o["nome"]: o["absoluto"] for o in obs}
+        p.js("(l) => TRAJETORIA.estacao(l)", [{"nome": n, "E": a[0], "N": a[1], "Z": a[2]} for n, a in est.items()])
+        boa = dict(next(o for o in obs if o["nome"] == "F"))
+        boa["t"] = p.js("""async (a) => (await (await fetch('/api/trajetoria/passagens', {method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({projeto: a[0], nuvem: a[1], ponto: a[2]})})).json()).passagens[0].t""", [pid, arq.name, boa["local"]])
+        p.js("(o) => TRAJETORIA.marcarEm(o.local, o.nome, o.papel, o.t)", boa)
+        p.js("(o) => TRAJETORIA.marcarEm([o.local[0] + 500, o.local[1], o.local[2]], o.nome, o.papel, o.t + 3)", boa)   # sítio sem pontos
+        time.sleep(1.5)                                                     # gravar (0,8 s)
+        p.js("(n) => TRAJETORIA.leitura(n)", arq.name)
+        esperar(lambda: p.js("() => !!document.getElementById('tj-tirar-fracas')"), 30, "as passagens fracas não foram assinaladas")
+        o = p.js("() => TRAJETORIA.estado().obs")
+        self.assertEqual([x["fraca"] for x in o], [False, True], o)
+        self.assertGreater(o[0]["n"], 0)
+        p.pg.click("#tj-tirar-fracas")
+        self.assertEqual(len(p.js("() => TRAJETORIA.estado().obs")), 1)
+        self.assertFalse(p.js("() => !!document.getElementById('tj-tirar-fracas')"))
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_mapa(self):
+        """Janela do mapa: pontos da estação sobre o satélite (cor pelo papel), caminho depois de calcular, clicar escolhe o ponto."""
+        p, pid, arq, obs = self._trajetoria("ensaio_tj_mapa")
+        self._marcar_e_calcular(p, obs)
+        p.pg.click("#tj-mapa")
+        esperar(lambda: p.js("() => { const j = document.getElementById('tj-mapa-janela'); return !!j && !j.hidden; }"), msg="a janela não abriu")
+        esperar(lambda: p.js("() => TRAJETORIA_MAPA.estado().geo"), 20, "sem a referência geográfica do projeto")
+        e = p.js("() => TRAJETORIA_MAPA.estado()")
+        papeis = {q["nome"]: q["papel"] for q in e["pontos"]}
+        self.assertEqual(papeis["A1"], "apoio")
+        self.assertEqual(papeis["V1"], "verificacao")
+        self.assertEqual(set(papeis), {o["nome"] for o in obs})
+        self.assertGreater(e["caminho"], 10)
+        w, h = e["largura"], e["altura"]
+        for q in e["pontos"]:
+            self.assertTrue(0 <= q["sx"] <= w and 0 <= q["sy"] <= h, q)
+        f = next(o for o in obs if o["nome"] == "F")
+        p.js("(o) => TRAJETORIA.marcarEm(o.local, 'F')", f)
+        esperar(lambda: p.js("() => !!document.querySelector('#tj-escolha [data-passagem=\"0\"]')"), msg="sem a escolha da passagem")
+        p.pg.click('#tj-escolha [data-passagem="0"]')
+        esperar(lambda: p.js("() => !!document.getElementById('tj-ponto')"), msg="sem a escolha do ponto")
+        p.js("() => { document.getElementById('tj-ponto').value = 'A1'; }")
+        q = next(q for q in p.js("() => TRAJETORIA_MAPA.estado().pontos") if q["nome"] == "F")
+        caixa = p.pg.locator("#tj-mapa-tela").bounding_box()
+        p.pg.mouse.click(caixa["x"] + q["sx"], caixa["y"] + q["sy"])
+        self.assertEqual(p.js("() => document.getElementById('tj-ponto').value"), "F")
+        p.pg.click("#tj-mapa-fechar")
+        self.assertTrue(p.js("() => document.getElementById('tj-mapa-janela').hidden"))
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_aplicar(self):
+        p, pid, arq, obs = self._trajetoria("ensaio_tj_aplicar")
+        self._marcar_e_calcular(p, obs)
+        p.pg.click("#tj-aplicar")
+        esperar(lambda: "acrescentada" in (p.js("() => document.getElementById('tj-progresso').textContent") or ""), 120, "não aplicou")
+        pj = json.loads((AMB.pasta(pid) / "projeto.json").read_text("utf-8"))
+        self.assertIn("ensaio_tj_aplicar - corrigida.copc.laz", pj["nuvens"])
+        self.assertTrue(p.js("() => !!document.getElementById('tj-relatorio')"))
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+
+class IaPaginas(unittest.TestCase):
+    """Ligação às IAs: as ações pedidas pela IA (POST /api/ia/executar, como o vertice_mcp.py) feitas na página aberta."""
+
+    @classmethod
+    def setUpClass(cls):
+        import modulos
+        modulos.gravar({"ligados": ["sigef", "layout", "ia"]})
+        cls.pid = AMB.projeto_sigef("ensaio_ia_pag")
+        pts = [{"num": str(100 + i), "x": 331000.0 + x, "y": 7537700.0 + y, "z": 850.0, "desc": ""}
+               for i, (x, y) in enumerate([(0, 0), (50, 0), (50, 40), (0, 40)])]
+        (AMB.pasta(cls.pid) / "pontos.json").write_text(json.dumps({"proximoNumero": 5, "pontos": pts}), "utf-8")
+
+    @classmethod
+    def tearDownClass(cls):
+        import modulos
+        modulos.ARQ.unlink(missing_ok=True)
+
+    def ia(self, ferramenta, **args):
+        import ia
+        args.setdefault("projeto", self.pid)
+        req = urllib.request.Request(URL.replace("localhost", "127.0.0.1") + "/api/ia/executar",
+                                     data=json.dumps({"ferramenta": ferramenta, "args": args}).encode(),
+                                     headers={"Content-Type": "application/json", "X-Vertice-Chave": ia.CHAVE})
+        res = {}
+
+        def correr():
+            try:
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    res["ok"] = json.loads(r.read())["resultado"]
+            except urllib.error.HTTPError as e:
+                res["erro"] = json.loads(e.read())["erro"]
+        t = threading.Thread(target=correr, daemon=True)
+        t.start()
+        while t.is_alive():              # o Playwright só trata os diálogos (confirmações) enquanto é chamado
+            self.p.pg.wait_for_timeout(100)
+        if "erro" in res:
+            raise AssertionError(res["erro"])
+        return res["ok"]
+
+    def test_sigef(self):
+        p = self.p = Pagina(f"/app/sigef.html?projeto={self.pid}")
+        try:
+            r = self.ia("sigef_criar_parcela", nome="Lote IA", pontos=["100", "101", "102", "103"])
+            c = r["criada"]
+            self.assertEqual(len(c["vertices"]), 4)
+            self.assertAlmostEqual(c["area_sgl_m2"], 2000, delta=5)
+            self.assertEqual(p.js("() => SIGEF.estado().parcelas.length"), 3)
+            r = self.ia("sigef_confrontante", parcela="lote ia", de="100", ate="102", descritivo="Estrada municipal", limite="la3")
+            self.assertEqual((r["lados"], r["limite"]), (2, "LA3"))
+            self.ia("sigef_vertices", parcela="Lote IA", metodo="PG6", sigma_lat=0.02, sigma_lon=0.02, sigma_h=0.04)
+            self.ia("sigef_preencher_imovel", campos={"comarca": "Ouro Fino"})
+            with self.assertRaises(AssertionError) as e:
+                self.ia("sigef_preencher_imovel", campos={"inventado": "x"})
+            self.assertIn("Campos desconhecidos", str(e.exception))
+            r = self.ia("sigef_imovel")
+            self.assertIn("página aberta", r["origem"])
+            self.assertEqual(r["imovel"]["comarca"], "Ouro Fino")
+            lote = [x for x in r["parcelas"] if x["nome"] == "Lote IA"][0]
+            self.assertEqual([l["confrontante"] for l in lote["lados"]], ["Estrada municipal", "Estrada municipal", None, None])
+            self.assertEqual({v["metodo"] for v in lote["vertices"]}, {"PG6"})
+            # o indicador aparece e nada foi salvo (é o utilizador quem salva)
+            esperar(lambda: p.js("() => document.getElementById('ia-indicador')?.style.display !== 'none'"), msg="indicador")
+            sig = json.loads((AMB.pasta(self.pid) / "sigef.json").read_text("utf-8"))
+            self.assertEqual(len(sig["parcelas"]), 2)
+            # apagar pede confirmação (aceite aqui) e Ctrl+Z repõe
+            self.assertEqual(self.ia("sigef_apagar_parcela", parcela="Lote IA"), {"apagada": "Lote IA"})
+            self.assertEqual(p.js("() => SIGEF.estado().parcelas.length"), 2)
+            p.pg.locator("body").click(position={"x": 5, "y": 5})
+            p.pg.keyboard.press("Control+z")
+            esperar(lambda: p.js("() => SIGEF.estado().parcelas.length") == 3, msg="desfazer")
+            self.assertEqual(p.erros, [])
+        finally:
+            p.fechar()
+
+    def test_gabinete(self):
+        p = self.p = Pagina(f"/app/topo.html?projeto={self.pid}")
+        try:
+            esperar(lambda: p.js("() => !!window.GABINETE_IA"), msg="gabinete")
+            r = self.ia("gabinete_criar_parcela", nome="Lote G", pontos=["100", "101", "102", "103"])
+            self.assertAlmostEqual(r["criada"]["area_m2"], 2000, delta=0.01)
+            self.assertAlmostEqual(r["criada"]["vertices"][0][0], 331000.0, places=2)
+            r = self.ia("gabinete_parcelas")
+            self.assertEqual([x["nome"] for x in r["parcelas"]], ["Lote G"])
+            self.assertTrue(p.js("() => CAD.linhas().some((l) => l.camada === 'PARCELAS' && l.fechada)"))
+            with self.assertRaises(AssertionError) as e:
+                self.ia("gabinete_criar_parcela", pontos=["100", "101", "999"])
+            self.assertIn("999", str(e.exception))
+            self.assertEqual(p.erros, [])
+        finally:
+            p.fechar()
+
+
+class SigefMatricula(unittest.TestCase):
+    """SIGEF → Matrícula: colar a descrição, fecho e área, desenho e criar a parcela com os confrontantes."""
+
+    def test_restituir(self):
+        pid = AMB.projeto("ensaio_matricula", epsg=31983)
+        texto = ("Imóvel com área de 0,50 ha (azimutes UTM)\n"
+                 "P01-P02 90°00'00\" 100,0000m P03-P04 270°00'00\" 100,0000m\n"
+                 "P02-P03 180°00'00\" 50,0000m P04-P01 0°00'00\" 50,0000m\n"
+                 "Coordenadas Planas UTM, do vértice P01: posição X: 300.000,000 e posição Y: 7.500.000,000\n"
+                 "P01-P03 Estrada Municipal\nP03-P01 Matrícula 99 (Fazenda Vizinha)\n")
+        p = Pagina(f"/app/sigef.html?projeto={pid}")
+        try:
+            esperar(lambda: p.js("() => !!document.getElementById('f-matricula')"), msg="botão")
+            p.pg.click("#f-matricula")
+            p.pg.fill("#mat-texto", texto)
+            p.pg.click("#mat-ler")
+            esperar(lambda: p.js("() => SIGEF_MATRICULA.areaSgl() != null"), msg="área do SGL")
+            r = p.js("() => ({ n: SIGEF_MATRICULA.estado().lados.length, erro: SIGEF_MATRICULA.resultado().fecho.erro, area: SIGEF_MATRICULA.resultado().area, ini: SIGEF_MATRICULA.estado().inicio })")
+            self.assertEqual(r["n"], 4)
+            self.assertLess(r["erro"], 1e-6)
+            self.assertAlmostEqual(r["area"], 5000, places=3)
+            self.assertEqual(r["ini"], ["300000", "7500000"])
+            self.assertIn("Registrada", p.pg.inner_text("#mat-res"))
+            # uma distância errada: o fecho acusa e o lado fica marcado
+            p.pg.fill('#mat-tab tr[data-i="0"] input[data-k="dist"]', "100,50")
+            self.assertIn("Confira a distância", p.pg.inner_text("#mat-res"))
+            p.pg.fill('#mat-tab tr[data-i="0"] input[data-k="dist"]', "100,0000")
+            p.pg.click("#mat-criar")
+            esperar(lambda: p.js("() => SIGEF.estado().parcelas.length") == 1, msg="parcela")
+            q = p.js("""() => { const s = SIGEF.estado(), p = s.parcelas[0], c = new Map(s.confrontantes.map((x) => [x.id, x]));
+                return { nome: p.nome, nv: p.vertices.length, confs: Object.values(p.lados).map((l) => c.get(l.conf).descritivo).sort(),
+                         mat: s.confrontantes.map((x) => x.matricula).sort() }; }""")
+            self.assertEqual(q["nv"], 4)
+            self.assertEqual(q["confs"], ["Estrada Municipal", "Estrada Municipal", "Matrícula 99 (Fazenda Vizinha)", "Matrícula 99 (Fazenda Vizinha)"])
+            self.assertEqual(q["mat"], ["", "99"])
+            self.assertFalse(p.js("() => !!document.getElementById('mat-caixa')"))
+            self.assertEqual(p.erros, [])
+        finally:
+            p.fechar()
+
+    @unittest.skipUnless(sys.platform == "win32", "o OCR é o do Windows")
+    def test_ocr(self):
+        """Fase 3: uma tabela desenhada no browser → PNG → OCR do Windows (servidor) → tabela, recorte do original."""
+        import base64
+        import tempfile
+        linhas = [("P01-P02", "90°00'00\"", "100,0000m"), ("P02-P03", "180°00'00\"", "50,0000m"),
+                  ("P03-P04", "270°00'00\"", "100,0000m"), ("P04-P01", "0°00'00\"", "50,0000m")]
+        html = ("<body style='margin:20px;background:#fff;font:28px Times New Roman'><p>com área de 0,50 ha (azimutes UTM)</p><table cellpadding=8>"
+                + "".join(f"<tr><td>{a}</td><td>{b}</td><td>{c}</td></tr>" for a, b, c in linhas) + "</table></body>")
+        pid = AMB.projeto("ensaio_matricula_ocr", epsg=31983)
+        p = Pagina(f"/app/sigef.html?projeto={pid}")
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                img = Path(d) / "tabela.png"
+                q = p.pg.context.new_page()
+                q.set_content(html); q.screenshot(path=str(img), full_page=True); q.close()
+                esperar(lambda: p.js("() => !!document.getElementById('f-matricula')"), msg="botão")
+                p.pg.click("#f-matricula")
+                p.pg.set_input_files("#mat-arq", str(img))
+                esperar(lambda: p.js("() => SIGEF_MATRICULA.estado().lados.length > 0"), tempo=120,
+                        msg="OCR: " + p.js("() => document.querySelector('#aviso, .aviso')?.textContent || ''"))
+            est = p.js("() => SIGEF_MATRICULA.estado()")
+            self.assertEqual([l["de"] for l in est["lados"]], ["P01", "P02", "P03", "P04"])
+            self.assertEqual(est["areaReg"], "5.000,00 m²")
+            certos = sum(1 for l, (_, a, d) in zip(est["lados"], linhas) if l["valor"].replace(" ", "") == a and l["dist"] == d[:-1])
+            self.assertGreaterEqual(certos, 3, est["lados"])
+            p.pg.click('#mat-tab tr[data-i="1"] input[data-k="valor"]')
+            esperar(lambda: p.js("() => document.getElementById('mat-original').style.display !== 'none'"), msg="recorte do original")
+            self.assertEqual(p.erros, [])
+        finally:
+            p.fechar()
+
+    def test_encaixe_lote_e_sistema(self):
+        """Fase 2: lote só com lados e área, encaixe por 2 pares no levantamento e conversão de SAD69."""
+        pid = AMB.projeto("ensaio_matricula2", epsg=31983)
+        p = Pagina(f"/app/sigef.html?projeto={pid}")
+        try:
+            esperar(lambda: p.js("() => !!document.getElementById('f-matricula')"), msg="botão")
+            p.pg.click("#f-matricula")
+            p.pg.select_option("#mat-modo", "lados")
+            for i, d in enumerate(["20", "50", "20", "50"]):
+                p.pg.fill(f'#mat-tab tr[data-i="{i}"] input[data-k="dist"]', d)
+            p.pg.fill("#mat-area", "1000 m²")
+            p.pg.fill("#mat-e", "300000"); p.pg.fill("#mat-n", "7500000")
+            r = p.js("() => SIGEF_MATRICULA.resultado()")
+            self.assertIsNotNone(r, p.pg.inner_text("#mat-res"))
+            self.assertTrue(all(abs(a - 90) < 1e-4 for a in r["angulos"]), r["angulos"])
+            # encaixe: o V1 vai para (300010, 7500010) e o V2 para 20 m a norte dele → a frente roda para norte
+            pts = r["ptsFinal"]
+            p.js(f"""() => {{ const pr = SIGEF_PAGINA; pr.origem(300000, 7500000); pr.enquadrar([[299950, 7499950], [300100, 7500100]]); }}""")
+            p.pg.click("#mat-pares")
+            def clicar(x, y):
+                sx, sy = p.js(f"() => SIGEF_PAGINA.ecra({x}, {y})")
+                p.js(f"() => SIGEF_MATRICULA.cliqueMapa({sx}, {sy})")
+            clicar(*pts[0]); clicar(300010, 7500010)
+            clicar(*p.js("() => SIGEF_MATRICULA.resultado().ptsFinal[1]")); clicar(300010, 7500030)
+            r = p.js("() => SIGEF_MATRICULA.resultado()")
+            self.assertEqual(len(p.js("() => SIGEF_MATRICULA.estado().pares")), 2)
+            self.assertAlmostEqual(r["ptsFinal"][0][0], 300010, places=2); self.assertAlmostEqual(r["ptsFinal"][0][1], 7500010, places=2)
+            self.assertAlmostEqual(r["ptsFinal"][1][0], 300010, places=2); self.assertAlmostEqual(r["ptsFinal"][1][1], 7500030, places=2)
+            self.assertIn("Encaixe", p.pg.inner_text("#mat-res"))
+            p.pg.keyboard.press("Escape")
+            self.assertTrue(p.js("() => !!document.getElementById('mat-caixa')"))
+            # SAD69 / UTM 23S → SIRGAS 2000 / UTM 23S: deslocamento de dezenas de metros, a forma fica
+            p.pg.click("#mat-sem-pares")
+            p.pg.click("details:has(#mat-epsg) > summary")
+            p.pg.select_option("#mat-epsg", "29193")
+            esperar(lambda: p.js("() => !!SIGEF_MATRICULA.resultado()?.ptsFinal"), msg="conversão")
+            q = p.js("() => SIGEF_MATRICULA.resultado().ptsFinal[0]")
+            d = ((q[0] - 300000) ** 2 + (q[1] - 7500000) ** 2) ** 0.5
+            self.assertTrue(20 < d < 100, d)
+            self.assertAlmostEqual(p.js("() => SIGEF_MATRICULA.resultado().areaFinal"), 1000, delta=0.5)
+            # rumos magnéticos: a correção pela declinação do IGRF-14 (≈ −21,4° em 2016) menos a convergência (≈ +0,7°)
+            p.pg.fill("#mat-data", "2016")
+            p.pg.click("#mat-decl")
+            esperar(lambda: p.js("() => SIGEF_MATRICULA.estado().notaMag").startswith("Declinação"), msg="declinação")
+            corr = float(p.js("() => SIGEF_MATRICULA.estado().corr").replace(".", "").replace(",", "."))
+            self.assertTrue(-23 < corr < -21, corr)
+            self.assertEqual(p.erros, [])
+        finally:
+            p.fechar()
+
+
+class SigefNotas(unittest.TestCase):
+    """SIGEF → Nota devolutiva: separar as exigências, o que o projeto tem, rascunho, desfazer e o ofício."""
+
+    def test_nota(self):
+        pid = AMB.projeto_sigef("ensaio_nota_pagina")
+        nota = ("Cartório de Registro de Imóveis de Bueno Brandão\nNOTA DEVOLUTIVA\nProtocolo nº 12.345   Data: 03/11/2026\n"
+                "1) Apresentar a anuência dos confrontantes, com firma reconhecida.\n"
+                "2) Esclarecer a divergência de área entre a matrícula e o memorial.\n"
+                "3) Juntar a ART do responsável técnico.\nBueno Brandão, 3 de novembro de 2026. O Oficial.")
+        p = Pagina(f"/app/sigef.html?projeto={pid}")
+        try:
+            esperar(lambda: p.js("() => !!document.getElementById('f-nota')"), msg="botão")
+            p.pg.click("#f-nota")
+            p.pg.fill("#nt-texto", nota)
+            p.pg.click("#nt-ler")
+            n = p.js("() => SIGEF.estado().notas[0]")
+            self.assertEqual(n["protocolo"], "12.345")
+            self.assertEqual([x["tipo"] for x in n["exigencias"]], ["anuencia", "area", "art"])
+            # anuência: os confrontantes do projeto aparecem
+            self.assertIn("Vizinho de Ensaio", p.pg.inner_text("#nota-caixa"))
+            # área: total medido e rascunho com a área
+            p.pg.click('[data-ex="%s"]' % n["exigencias"][1]["id"])
+            self.assertIn("Total medido", p.pg.inner_text("#nota-caixa"))
+            p.pg.click("#nt-rascunho")
+            self.assertIn("ha", p.js("() => SIGEF.estado().notas[0].exigencias[1].resposta"))
+            # situação → respondida; Ctrl+Z (fora das caixas de texto) volta atrás
+            p.pg.select_option('[data-x="estado"]', "feita")
+            esperar(lambda: p.js("() => SIGEF.estado().notas[0].exigencias[1].estado") == "feita", msg="estado")
+            p.js("() => document.activeElement.blur()")
+            p.pg.keyboard.press("Control+z")
+            esperar(lambda: p.js("() => SIGEF.estado().notas[0].exigencias[1].estado") == "aberta", msg="desfazer")
+            self.assertIn("ha", p.js("() => SIGEF.estado().notas[0].exigencias[1].resposta"))
+            self.assertIn("Total medido", p.pg.inner_text("#nota-caixa"))
+            # ofício: grava o SIGEF e gera os ficheiros
+            p.pg.click("#nt-oficio")
+            esperar(lambda: "resposta_nota" in p.pg.inner_text("#nt-feitos"), tempo=90, msg="ofício")
+            gravado = json.loads((AMB.raiz / "projetos" / pid / "sigef.json").read_text("utf-8"))
+            self.assertEqual(len(gravado["notas"][0]["exigencias"]), 3)
+            self.assertEqual(p.erros, [])
+        finally:
+            p.fechar()
+
+
+class Modulos(unittest.TestCase):
+    """Módulos à escolha: 1.ª vez no Início, esconder separadores e botões, voltar a ligar pelo ⚙."""
+
+    def setUp(self):
+        import modulos
+        self.arq = modulos.ARQ
+        self.arq.unlink(missing_ok=True)
+
+    def tearDown(self):
+        self.arq.unlink(missing_ok=True)
+
+    def test_escolher_e_esconder(self):
+        pid = AMB.projeto("ensaio_modulos")
+        visivel = "(s) => { const e = document.querySelector(s); return !!e && getComputedStyle(e).display !== 'none'; }"
+        # 1.ª vez: o Início pergunta (sem Cancelar); Portugal = tudo menos o SIGEF
+        p = Pagina("/app/inicio.html")
+        p.pg.wait_for_selector("#modulos-dlg", state="visible", timeout=10000)
+        self.assertEqual(p.pg.locator("#modulos-cancelar").count(), 0)
+        p.pg.click("#modulos-dlg [data-atalho=Portugal]")
+        p.pg.click("#modulos-gravar")
+        esperar(lambda: self.arq.is_file(), msg="a escolha não ficou gravada")
+        self.assertEqual(json.loads(self.arq.read_text("utf-8"))["ligados"], ["layout", "fotogrametria", "voos", "gnss", "redes"])
+        self.assertTrue(p.js("() => !!document.getElementById('aba-sigef')"))           # continua lá (o código das páginas não falha)
+        self.assertFalse(p.js(visivel, "#aba-sigef")); self.assertTrue(p.js(visivel, "#aba-layout"))
+        self.assertEqual(p.erros, [])
+        p.fechar()
+        # Gabinete: sem o botão nem as ações do SIGEF; a página do SIGEF aberta pelo endereço mostra o seu separador
+        p = Pagina(f"/app/topo.html?projeto={pid}")
+        esperar(lambda: p.js("() => document.documentElement.classList.contains('sem-sigef') && !!window.CAD"), msg="a escolha não chegou ao Gabinete")
+        self.assertIsNone(p.js("() => window.SIGEF_GABINETE ?? null"))
+        p.js("() => { const d = document.createElement('div'); d.id = 'cad-para-sigef'; d.textContent = 'x'; document.body.appendChild(d); }")
+        self.assertFalse(p.js(visivel, "#cad-para-sigef"))
+        self.assertFalse(p.js(visivel, "#modulos-dlg"))                                  # só o Início pergunta, e só a 1.ª vez
+        # voltar a ligar pelo ⚙ → Módulos… → Tudo
+        p.pg.click(".perfil-btn"); p.pg.click("#perfil-modulos")
+        p.pg.click("#modulos-dlg [data-atalho=Tudo]"); p.pg.click("#modulos-gravar")
+        esperar(lambda: p.js(visivel, "#aba-sigef"), msg="o SIGEF não voltou")
+        self.assertTrue(p.js("() => !!window.SIGEF_GABINETE"))
+        self.assertEqual(json.loads(self.arq.read_text("utf-8"))["ligados"], ["sigef", "layout", "fotogrametria", "voos", "gnss", "redes"])
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_pagina_do_modulo_desligado(self):
+        import modulos
+        modulos.gravar({"ligados": []})
+        p = Pagina("/app/voos.html")
+        esperar(lambda: p.js("() => document.documentElement.classList.contains('sem-voos')"), msg="não aplicou")
+        self.assertTrue(p.js("() => getComputedStyle(document.getElementById('aba-voos')).display !== 'none'"))   # está nela
+        self.assertTrue(p.js("() => getComputedStyle(document.getElementById('aba-sigef')).display === 'none'"))
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+
+JS_LOTES_GABINETE = """async () => {
+  const e = CAD.estado();
+  e.linhas.push({id: 'lret', camada: '0', pts: [[0,0,800],[100,0,800],[100,50,802],[0,50,802]], fechada: true});
+  CAD.repor(e);
+  PARCELAS.daLinha(CAD.linhas().find(l => l.id === 'lret'));
+  ferramenta('cad:desmembrar');
+  S.cam.cx = 50; S.cam.cy = 25; S.cam.esc = 5; desenhar();
+  const cv = document.getElementById('cv'), R = cv.getBoundingClientRect();
+  const clicar = (x, y) => { const [sx, sy] = paraEcra(x, y), o = {bubbles: true, cancelable: true, button: 0, buttons: 1, clientX: R.left + sx, clientY: R.top + sy};
+    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) cv.dispatchEvent(new (t.startsWith('pointer') ? PointerEvent : MouseEvent)(t, o)); };
+  clicar(50, 25);
+  const c = document.getElementById('dv-caixa'), r = c.querySelector('[name=dv-como][value=lotes]'); r.checked = true; r.onchange();
+  clicar(0, 0); clicar(100, 0);
+  c.querySelector('#dv-ln').value = 4; c.querySelector('#dv-ln').oninput(); c.querySelector('#dv-nome').value = 'Lote 1';
+  const res = c.querySelector('#dv-res').innerText;
+  c.querySelector('#dv-ok').click();
+  return {res, ps: PARCELAS.lista().map(p => [p.nome, Math.round(PARCELAS.area(p) * 100) / 100])};
+}"""
+
+JS_LOTES_SIGEF = """async () => {
+  const pr = SIGEF_PAGINA, sig = pr.estado(), p = sig.parcelas.find(q => q.nome === 'Gleba A');
+  pr.selecionar(p.id);
+  const pts = p.vertices.map(id => [sig.vertices[id].e, sig.vertices[id].n]); pr.enquadrar(pts);
+  SIGEF_DIVISAO.desmembrar();
+  const r = document.querySelector('[name=dv-como][value=lotes]'); r.checked = true; r.onchange();
+  const cv = document.getElementById('mapa'), R = cv.getBoundingClientRect();
+  const clicar = (xy) => { const [x, y] = pr.ecra(xy[0], xy[1]); cv.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, cancelable: true, button: 0, clientX: R.left + x, clientY: R.top + y})); };
+  clicar(pts[0]); clicar(pts[1]);                       // frente: o lado de baixo (a → b, 100 m)
+  const c = document.getElementById('div-caixa');
+  c.querySelector('#dv-ln').value = 4; c.querySelector('#dv-ln').oninput(); c.querySelector('#dv-nome').value = 'Lote 1'; c.querySelector('#dv-num').value = '101';
+  const res = c.querySelector('#dv-res').innerText;
+  c.querySelector('#dv-ok').click();
+  return res;
+}"""
+
+
+class PerfisPagina(unittest.TestCase):
+    """⚙ com vários perfis: criar outro, trocar, e o SIGEF passa a usar o código do credenciado do perfil ativo."""
+
+    def test_novo_trocar_e_sigef(self):
+        pid = AMB.projeto_sigef("ensaio_perfis")
+        antes = _post("/api/perfil", {"acao": "ativar", "id": json.loads(urllib.request.urlopen(URL + "/api/perfil").read())["ativo"]})
+        p = Pagina(f"/app/sigef.html?projeto={pid}")
+        p.pg.wait_for_selector("#cr-codigo", timeout=10000)
+        self.assertTrue(p.js("() => document.querySelector('.perfil-ativo').hidden"))      # com um só perfil, nada muda
+        p.pg.click(".perfil-btn")
+        p.pg.wait_for_selector("#perfil-lista")
+        p.pg.click("#perfil-novo")
+        esperar(lambda: p.js("() => document.querySelectorAll('#perfil-lista option').length") == len(antes["perfis"]) + 1, msg="não criou")
+        p.pg.fill("#perfil-dlg [data-g=profissional][data-k=nome]", "Técnico Terceiro")
+        p.pg.fill("#perfil-cred", "TTT")
+        p.pg.click("#perfil-gravar")
+        esperar(lambda: p.js("() => document.querySelector('.perfil-ativo').textContent") == "Técnico Terceiro (TTT)", msg="o nome não apareceu ao lado do ⚙")
+        esperar(lambda: p.js("() => document.getElementById('cr-codigo').value") == "TTT", msg="o SIGEF não mudou de credenciado")
+        # voltar ao perfil de antes pela lista
+        p.pg.click(".perfil-btn")
+        p.pg.select_option("#perfil-lista", antes["ativo"])
+        esperar(lambda: p.js("() => document.getElementById('cr-codigo').value") == antes["perfil"]["credenciado"], msg="não voltou")
+        p.pg.click("#perfil-cancelar")
+        self.assertEqual(p.erros, [])
+        p.fechar()
+        novo = [x["id"] for x in _post("/api/perfil", {"acao": "ativar", "id": antes["ativo"]})["perfis"] if x["id"] != antes["ativo"]]
+        for i in novo:
+            _post("/api/perfil", {"acao": "apagar", "id": i})
+
+
+class Fluxos(unittest.TestCase):
+    def test_gabinete_lotes_grava_e_reabre(self):
+        pid = AMB.projeto("ensaio_gab")
+        p = Pagina(f"/app/topo.html?projeto={pid}")
+        r = p.js(JS_LOTES_GABINETE)
+        self.assertIn("1: 1250,00 m²", r["res"])
+        self.assertEqual(r["ps"], [["Lote 1", 1250], ["Lote 2", 1250], ["Lote 3", 1250], ["Lote 4", 1250]])
+        obra = AMB.pasta(pid) / "obra.json"
+        linhas = esperar(lambda: obra.is_file() and [l for l in json.loads(obra.read_text("utf-8")).get("desenho", {}).get("linhas", []) if l.get("fechada")],
+                         msg="a obra não ficou gravada")
+        esperar(lambda: len([l for l in json.loads(obra.read_text("utf-8"))["desenho"]["linhas"] if l.get("fechada")]) == 4, msg="faltam polilinhas gravadas")
+        time.sleep(1.5)                                   # as parcelas gravam-se com a mesma gravação
+        self.assertEqual(p.erros, [])
+        p.fechar()
+        p = Pagina(f"/app/topo.html?projeto={pid}")
+        nomes = esperar(lambda: p.js("() => window.PARCELAS && PARCELAS.lista().filter(q => q.pts).map(q => q.nome)"), msg="parcelas não voltaram")
+        self.assertEqual(sorted(nomes), ["Lote 1", "Lote 2", "Lote 3", "Lote 4"])
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_sigef_lotes_grava(self):
+        pid = AMB.projeto_sigef("ensaio_sig_lotes")
+        p = Pagina(f"/app/sigef.html?projeto={pid}")
+        esperar(lambda: p.js("() => !!(window.SIGEF_PAGINA && window.SIGEF_DIVISAO && SIGEF_PAGINA.estado().parcelas?.length)"), msg="página SIGEF não carregou")
+        res = p.js(JS_LOTES_SIGEF)
+        import re
+        areas = [float(a.replace(".", "").replace(",", ".")) for a in re.findall(r": ([\d.,]+) m²", res)]
+        self.assertEqual(len(areas), 4, res)
+        self.assertTrue(all(abs(a - areas[0]) < 2 for a in areas) and abs(sum(areas) - 8004) < 5, res)   # 8 000 m² UTM ≈ 8 004 no SGL
+        p.pg.keyboard.press("Control+s")
+        arq = AMB.pasta(pid) / "sigef.json"
+        sig = esperar(lambda: (lambda s: s if any(q["nome"] == "Lote 4" for q in s["parcelas"]) else None)(json.loads(arq.read_text("utf-8"))),
+                      msg="o SIGEF não gravou os lotes")
+        nomes = [q["nome"] for q in sig["parcelas"]]
+        self.assertEqual(nomes, ["Gleba A – situação atual", "Lote 1", "Lote 2", "Lote 3", "Lote 4", "Gleba B"])
+        mae = sig["parcelas"][0]
+        self.assertTrue(mae.get("atual") and len(mae["partes"]) == 4)
+        self.assertEqual([q["numero"] for q in sig["parcelas"][1:5]], ["101", "102", "103", "104"])
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+JS_PREP_CAD = """() => {
+  localStorage.removeItem('cad_opcoes');
+  const e = CAD.estado();
+  const circ = Array.from({length: 72}, (_, k) => { const g = 2 * Math.PI * k / 72; return [50 + 10 * Math.cos(g), 50 + 10 * Math.sin(g), 0]; });
+  e.linhas.push({id: 'lh', camada: '0', pts: [[0, 0, 0], [100, 0, 0]], fechada: false},
+                {id: 'lc', camada: '0', pts: circ, fechada: true, circulo: true});
+  CAD.repor(e);
+  ferramenta('cad');
+  S.cam.cx = 50; S.cam.cy = 20; S.cam.esc = 5; desenhar();
+}"""
+
+
+class CadPrecisao(unittest.TestCase):
+    """Fase 1 do Gabinete tipo CAD: snaps novos, polar, rastreio, entrada dinâmica, DE/M2P, pré-seleção, barra de estado."""
+
+    def test_precisao_no_desenho(self):
+        pid = AMB.projeto("ensaio_cad")
+        p = Pagina(f"/app/topo.html?projeto={pid}")
+        pg = p.pg
+        esperar(lambda: p.js("() => !!(window.CAD && CAD.cursor)"), msg="CAD não carregou")
+        p.js(JS_PREP_CAD)
+
+        def ec(x, y):
+            return p.js("([x, y]) => { const R = document.getElementById('cv').getBoundingClientRect(), [sx, sy] = paraEcra(x, y); return [R.left + sx, R.top + sy]; }", [x, y])
+
+        def mover(x, y, pausa=0.05):
+            pg.mouse.move(*ec(x, y)); time.sleep(pausa)
+            return p.js("() => { const c = CAD.cursor(); return c && {x: c.x, y: c.y, tipo: c.tipo || null, guias: (c.guias || []).length}; }")
+
+        def clicar(x, y):
+            pg.mouse.click(*ec(x, y)); time.sleep(0.1)
+
+        def ultimo():
+            return p.js("() => CAD.ultimoVertice()")
+
+        # centro (com o cursor na volta) e quadrante
+        c = mover(50 + 10 * 0.7071, 50 + 10 * 0.7071)
+        self.assertEqual(c["tipo"], "centro"); self.assertAlmostEqual(c["x"], 50, 6); self.assertAlmostEqual(c["y"], 50, 6)
+        c = mover(60.3, 50.2)
+        self.assertEqual(c["tipo"], "quadrante"); self.assertAlmostEqual(c["x"], 60, 6)
+
+        # polar (F10, 15°): de (0,-20), o cursor quase a 45° agarra-se aos 45°
+        clicar(0, -20)
+        o = ultimo()                                                 # o clique fica no píxel: a origem verdadeira
+        pg.keyboard.press("F10")
+        self.assertEqual(p.js("() => document.querySelector('#cad-estado [data-estado=polar]').getAttribute('aria-pressed')"), "true")
+        c = mover(10, -9.7)
+        self.assertEqual(c["guias"], 1); self.assertAlmostEqual(c["x"] - o[0], c["y"] - o[1], 6)
+
+        # entrada dinâmica: 10 Tab 90 Enter → 10 m para Este
+        mover(12, -15)
+        pg.keyboard.type("10"); pg.keyboard.press("Tab"); pg.keyboard.type("90"); pg.keyboard.press("Enter"); time.sleep(0.2)
+        u = ultimo(); self.assertAlmostEqual(u[0] - o[0], 10, 4); self.assertAlmostEqual(u[1] - o[1], 0, 4)
+        pg.keyboard.press("F10")                                     # polar desligado
+
+        # meio entre 2 pontos: (0,0) e o centro (50,50) → (25,25)
+        p.js("() => COMANDOS.executar('M2P')")
+        clicar(0, 0); clicar(50, 50)
+        u = ultimo(); self.assertAlmostEqual(u[0], 25, 6); self.assertAlmostEqual(u[1], 25, 6)
+
+        # a partir de: base na ponta (100,0), deslocamento @5,5 → (105,5)
+        p.js("() => COMANDOS.executar('DE')")
+        clicar(100, 0)
+        p.js("() => COMANDOS.executar('@5,5')")
+        u = ultimo(); self.assertAlmostEqual(u[0], 105, 6); self.assertAlmostEqual(u[1], 5, 6)
+
+        # rastreio (F11): adquirir a ponta (100,0) parando o cursor; depois a vertical que passa nela
+        pg.keyboard.press("F11")
+        mover(100, 0, pausa=0.8)
+        self.assertEqual(p.js("() => document.querySelector('#cad-estado [data-estado=rastreio]').getAttribute('aria-pressed')"), "true")
+        c = mover(100.4, 30)
+        self.assertEqual(c["guias"], 1); self.assertAlmostEqual(c["x"], 100, 6)
+        # prolongamento da linha a partir da ponta adquirida
+        c = mover(120, 0.4)
+        self.assertEqual(c["tipo"], "prolongamento"); self.assertAlmostEqual(c["y"], 0, 6); self.assertAlmostEqual(c["x"], 120, delta=0.3)
+        pg.keyboard.press("Escape")
+
+        # pré-seleção: duas linhas sobrepostas; Tab passa à segunda e o clique escolhe-a
+        p.js("""() => { const e = CAD.estado(); e.linhas.push({id: 'la', camada: '0', pts: [[0, 30, 0], [40, 30, 0]], fechada: false},
+                                                         {id: 'lb', camada: '0', pts: [[0, 30, 0], [40, 30, 0]], fechada: false});
+                        CAD.repor(e); ferramenta('cad:selecionar'); }""")
+        mover(20, 30.1)
+        self.assertEqual(p.js("() => CAD.preSelecao()?.id"), "la")
+        pg.keyboard.press("Tab")
+        self.assertEqual(p.js("() => CAD.preSelecao()?.id"), "lb")
+        clicar(20, 30.1)
+        self.assertEqual(p.js("() => CAD.selecionados()"), ["lb"])
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+
+JS_PREP_EDICAO = """() => { const e = CAD.estado();
+  const L = (id, pts, f = false, camada = '0') => ({id, camada, pts: pts.map(q => [...q, 0]), fechada: f});
+  e.linhas.push(L('h', [[0, 0], [100, 0]]), L('q', [[20, 20], [30, 20], [30, 30], [20, 30]], true),
+    L('c1', [[0, 60], [0, 90]]), L('c2', [[0, 60], [30, 60]]), L('al', [[0, -20], [50, -20]]), L('dv', [[0, -50], [40, -50]]),
+    L('d1', [[60, -50], [90, -50]]), L('d2', [[90, -50], [60, -50]]), L('cp', [[60, -35], [90, -35]], false, 'VEDACOES'),
+    L('a1', [[120, 40], [130, 40], [130, 45]]), L('ref', [[150, 40], [150, 60]]));
+  e.textos.push({id: 't1', texto: 'ABC', pos: [60, 30, 0], camada: '0', rot: 0, alinhar: 'esquerda'});
+  CAD.repor(e); ferramenta('cad:selecionar'); S.cam.cx = 70; S.cam.cy = 10; S.cam.esc = 4; desenhar(); }"""
+
+
+class CadEdicao(unittest.TestCase):
+    """Fase 2 do Gabinete tipo CAD: esticar, matriz, chanfro, alongar, alinhar, dividir, copiar propriedades,
+    duplicados, seleção rápida, Ctrl+C/Ctrl+V, troço em arco e o grip dos textos."""
+
+    def test_ferramentas_de_edicao(self):
+        pid = AMB.projeto("ensaio_edicao")
+        p = Pagina(f"/app/topo.html?projeto={pid}")
+        pg = p.pg
+        esperar(lambda: p.js("() => !!(window.CAD && CAD.nucleo)"), msg="CAD não carregou")
+        p.js(JS_PREP_EDICAO)
+
+        def ec(x, y):
+            return p.js("([x, y]) => { const R = document.getElementById('cv').getBoundingClientRect(), [sx, sy] = paraEcra(x, y); return [R.left + sx, R.top + sy]; }", [x, y])
+
+        def clicar(x, y, **k):
+            pg.mouse.move(*ec(x, y)); time.sleep(0.05); pg.mouse.click(*ec(x, y), **k); time.sleep(0.1)
+
+        def L(i):
+            return p.js("(i) => CAD.linhas().find(l => l.id === i)?.pts.map(q => q.slice(0, 2).map(v => Math.round(v * 1000) / 1000))", i)
+
+        n = lambda: p.js("() => CAD.linhas().length")
+        ferr = lambda f: p.js("(f) => ferramenta(f)", f)
+        escolher = lambda ids: p.js("(ids) => CAD.nucleo.escolher(ids)", ids)
+
+        ferr("cad:esticar"); clicar(95, -5); clicar(105, 5); clicar(100, 0); p.js("() => COMANDOS.executar('@10,0')")
+        self.assertEqual(L("h"), [[0, 0], [110, 0]])
+        escolher(["q"]); ferr("cad:matriz"); n0 = n(); pg.keyboard.press("Enter"); time.sleep(0.1)
+        self.assertEqual(n() - n0, 5)                                   # 2 × 3 − 1
+        ferr("cad:chanfro"); clicar(0, 63); clicar(3, 60)
+        self.assertEqual(L("c1")[0], [0, 61]); self.assertEqual(L("c2")[0], [1, 60])
+        ferr("cad:alongar"); clicar(48, -20)
+        self.assertEqual(L("al"), [[0, -20], [51, -20]])
+        ferr("cad:dividir"); clicar(20, -50)
+        self.assertEqual(L("dv"), [[0, -50], [10, -50], [20, -50], [30, -50], [40, -50]])
+        escolher([]); n0 = n(); ferr("cad:duplicados"); time.sleep(0.2)
+        self.assertEqual(n0 - n(), 1); self.assertIsNone(L("d2"))
+        ferr("cad:copiarprop"); clicar(75, -35); clicar(20, -50)
+        self.assertEqual(p.js("() => CAD.linhas().find(l => l.id === 'dv').camada"), "VEDACOES")
+        # alinhar: a1 de (120,40)-(130,40) para (150,40)-(150,50) → roda 90°
+        escolher(["a1"]); ferr("cad:alinhar"); clicar(120, 40); clicar(150, 40); clicar(130, 40); clicar(150, 60)
+        self.assertEqual(L("a1"), [[150, 40], [150, 50], [145, 50]])
+        # Ctrl+C e Ctrl+Shift+V (coordenadas originais); Ctrl+V com o ponto base no clique
+        ferr("cad:selecionar"); escolher(["al"]); n0 = n()
+        pg.keyboard.press("Control+c"); pg.keyboard.press("Control+Shift+v"); time.sleep(0.1)
+        self.assertEqual(n() - n0, 1)
+        ferr("cad:selecionar"); escolher(["c2"]); pg.keyboard.press("Control+c"); pg.keyboard.press("Control+v"); time.sleep(0.1)
+        clicar(150, 60)                                                  # base (canto de baixo à esquerda: (1,60)) → (150,60)
+        self.assertEqual(p.js("() => { const i = CAD.selecionados()[0]; return CAD.linhas().find(l => l.id === i).pts[0].slice(0, 2).map(v => Math.round(v * 1000) / 1000); }"), [150, 60])
+        # troço em arco, pelo botão direito
+        ferr("cad:selecionar"); escolher(["h"])
+        pg.mouse.click(*ec(50, 0), button="right"); time.sleep(0.2)
+        pg.get_by_text("Troço em arco", exact=True).click(); time.sleep(0.1); clicar(55, 10)
+        self.assertGreater(len(L("h")), 10)
+        # grip do texto: arrastar o ponto de inserção para a ponta (90,-35) da linha cp
+        ferr("cad:selecionar"); escolher(["t1"]); time.sleep(0.1)
+        pg.mouse.move(*ec(60, 30)); pg.mouse.down(); pg.mouse.move(*ec(80, 0), steps=4); pg.mouse.move(*ec(90, -35), steps=4); pg.mouse.up(); time.sleep(0.1)
+        self.assertEqual(p.js("() => CAD.estado().textos.find(t => t.id === 't1').pos.slice(0, 2)"), [90, -35])
+        # seleção rápida: as linhas fechadas
+        ferr("cad:selrapida"); time.sleep(0.2); pg.select_option("#qs-tipo", "fechada"); pg.click("#qs-ok"); time.sleep(0.1)
+        self.assertEqual(p.js("() => CAD.selecionados().length"), 6)
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+
+JS_PREP_COTAS = """() => { const e = CAD.estado();
+  const L = (id, pts, extra = {}) => ({id, camada: '0', pts: pts.map(q => [...q, 0]), fechada: false, ...extra});
+  const circ = Array.from({length: 72}, (_, i) => [60 + 10 * Math.cos(i * Math.PI / 36), 40 + 10 * Math.sin(i * Math.PI / 36)]);
+  const arco = Array.from({length: 9}, (_, i) => [15 * Math.cos(i * Math.PI / 16), 40 + 15 * Math.sin(i * Math.PI / 16)]);
+  e.linhas.push(L('p', [[0, 0], [20, 0], [50, 0], [100, 0]]), L('cir', circ, {fechada: true, circulo: true}), L('arc', arco));
+  CAD.repor(e); ferramenta('cota:selecionar'); S.cam.cx = 50; S.cam.cy = 20; S.cam.esc = 5; desenhar(); }"""
+
+
+class CotasAnotacao(unittest.TestCase):
+    """Fase 3 do Gabinete tipo CAD: cotas contínuas e de base, raio, diâmetro, chamadas, estilos de cota,
+    cotas associativas e o DXF (setas cheias, alturas por estilo, texto alinhado à direita)."""
+
+    def test_cotas_novas(self):
+        pid = AMB.projeto("ensaio_cotas")
+        p = Pagina(f"/app/topo.html?projeto={pid}")
+        pg = p.pg
+        esperar(lambda: p.js("() => !!(window.CAD && window.COTAS)"), msg="cotas não carregaram")
+        p.js(JS_PREP_COTAS)
+        p.js("() => { window.prompt = () => 'POSTE 12'; }")             # o texto da chamada
+
+        def ec(x, y):
+            return p.js("([x, y]) => { const R = document.getElementById('cv').getBoundingClientRect(), [sx, sy] = paraEcra(x, y); return [R.left + sx, R.top + sy]; }", [x, y])
+
+        def clicar(x, y):
+            pg.mouse.move(*ec(x, y)); time.sleep(0.05); pg.mouse.click(*ec(x, y)); time.sleep(0.1)
+
+        cotas = lambda: p.js("() => COTAS.estado().cotas.map(c => ({tipo: c.tipo, pts: c.pts.map(q => q.slice(0, 2).map(v => Math.round(v * 1000) / 1000)), raio: c.raio, texto: c.texto, estilo: c.estilo, assoc: !!c.assoc, circ: !!c.circ}))")
+        ferr = lambda f: p.js("(f) => ferramenta(f)", f)
+
+        ferr("cota:distancia"); clicar(0, 0); clicar(20, 0); clicar(10, -5)
+        c = cotas(); self.assertEqual(len(c), 1); self.assertEqual(c[0]["pts"][:2], [[0, 0], [20, 0]]); self.assertTrue(c[0]["assoc"])
+        # contínua: continua a última, com o mesmo afastamento
+        ferr("cota:continua"); clicar(50, 0); clicar(100, 0)
+        c = cotas(); self.assertEqual(len(c), 3)
+        self.assertEqual(c[1]["pts"][:2], [[20, 0], [50, 0]]); self.assertEqual(c[2]["pts"][:2], [[50, 0], [100, 0]])
+        self.assertAlmostEqual(c[2]["pts"][2][1], c[0]["pts"][2][1], delta=0.3)
+        # de base: escolher a 1.ª com um clique e medir a partir do ponto dela, mais afastada
+        ferr("cota:base"); clicar(10, c[0]["pts"][2][1]); clicar(50, 0)
+        c = cotas(); self.assertEqual(len(c), 4); self.assertEqual(c[3]["pts"][:2], [[0, 0], [50, 0]])
+        self.assertLess(c[3]["pts"][2][1], c[0]["pts"][2][1] - 1)
+        # associativa: mover o vértice (20,0) da linha leva as cotas atrás
+        p.js("() => { const e = CAD.estado(); e.linhas.find(l => l.id === 'p').pts[1] = [25, 0, 0]; CAD.repor(e); }")
+        c = cotas(); self.assertEqual(c[0]["pts"][1], [25, 0]); self.assertEqual(c[1]["pts"][0], [25, 0])
+        self.assertIn("25", p.js("() => COTAS.texto(COTAS.estado().cotas[0])"))
+        # raio de um círculo e diâmetro de um arco
+        ferr("cota:raio"); clicar(70, 40); clicar(80, 45)
+        ferr("cota:diametro"); clicar(15 * 0.7071, 40 + 15 * 0.7071); clicar(-10, 60)
+        c = cotas(); r, d = c[4], c[5]
+        self.assertEqual(r["tipo"], "raio"); self.assertAlmostEqual(r["raio"], 10, delta=0.05); self.assertTrue(r["circ"])
+        self.assertEqual(d["tipo"], "diametro"); self.assertAlmostEqual(d["raio"], 15, delta=0.01); self.assertEqual(d["pts"][0], [0, 40])
+        self.assertTrue(p.js("() => COTAS.texto(COTAS.estado().cotas[5]).startsWith('Ø 30')"))
+        # o raio acompanha o círculo quando ele se move
+        p.js("() => { const e = CAD.estado(); const l = e.linhas.find(l => l.id === 'cir'); l.pts = l.pts.map(q => [q[0] + 5, q[1], 0]); CAD.repor(e); }")
+        self.assertAlmostEqual(cotas()[4]["pts"][0][0], 65, delta=0.01)
+        # chamada com seta (o texto vem do diálogo)
+        ferr("cota:chamada"); clicar(30, 20); clicar(40, 30)
+        c = cotas(); self.assertEqual(c[6]["tipo"], "chamada"); self.assertEqual(c[6]["texto"], "POSTE 12")
+        # estilo de cota: setas, 3 casas e altura própria; vai para o DXF com triângulos cheios e a altura do estilo
+        p.js("() => { const o = COTAS.opcoes(); o.estilos = {E1: {dec: 3, altura: 3, term: 'seta', cor: '#ff0000'}}; o.estilo = 'E1'; }")
+        ferr("cota:distancia"); clicar(0, 0); clicar(25, 0); clicar(12, 10)
+        c = cotas(); self.assertEqual(c[7]["estilo"], "E1")
+        self.assertTrue(p.js("() => /25,000 m/.test(COTAS.texto(COTAS.estado().cotas[7]))"))
+        dxf = p.js("() => dadosSuperficie().desenho.cotasDxf")
+        self.assertEqual(len(dxf[7]["cheios"]), 2); self.assertEqual(dxf[7]["cor"], "#ff0000")
+        h_padrao, h_e1 = dxf[0]["textos"][0]["h"], dxf[7]["textos"][0]["h"]
+        esc = p.js("() => (typeof REGRAS !== 'undefined' && REGRAS?.config?.escala) || 500")
+        self.assertAlmostEqual(h_e1, 3 * esc / 1000, delta=1e-6); self.assertNotAlmostEqual(h_e1, h_padrao)
+        self.assertEqual(len(dxf[6]["cheios"]), 1)                       # a seta da chamada
+        # DXF: HATCH nas setas, MTEXT com a altura de cada texto e alinhado à direita quando for o caso
+        import ezdxf
+        import geometria_dxf
+        doc = ezdxf.new()
+        dxf[6]["textos"][0]["alinhar"] = "direita"
+        geometria_dxf.acrescentar_cotas(doc, dxf, "COTAS", 500, 2)
+        msp = doc.modelspace()
+        self.assertEqual(len(msp.query("HATCH")), sum(len(x.get("cheios") or []) for x in dxf))
+        alturas = sorted({round(m.dxf.char_height, 3) for m in msp.query("MTEXT")})
+        self.assertEqual(len(alturas), 2)
+        self.assertIn(6, [m.dxf.attachment_point for m in msp.query("MTEXT")])
+        # espessura da camada, escala do tipo de linha e o botão ESP da barra de estado
+        p.js("() => { ferramenta('cad:selecionar'); const s = document.querySelector('[data-esp=\"0\"]'); s.value = '0.5'; s.dispatchEvent(new Event('change'));"
+             " const k = document.getElementById('cad-ltscale'); k.value = '2'; k.dispatchEvent(new Event('change')); }")
+        des = p.js("() => dadosSuperficie().desenho")
+        self.assertEqual(des["camadas"][0]["espessura"], 0.5); self.assertEqual(des["ltscale"], 2)
+        pg.click('#cad-estado [data-estado="esp"]'); time.sleep(0.1)
+        self.assertEqual(pg.get_attribute('#cad-estado [data-estado="esp"]', "aria-pressed"), "true")
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+
+class VistaReferencias(unittest.TestCase):
+    """Fase 4 do Gabinete tipo CAD: zoom janela, zoom anterior, vistas guardadas (gravam no projeto)."""
+
+    def test_zoom_e_vistas(self):
+        pid = AMB.projeto("ensaio_vista")
+        p = Pagina(f"/app/topo.html?projeto={pid}")
+        pg = p.pg
+        esperar(lambda: p.js("() => !!(window.CAD && window.VISTA)"), msg="vista não carregou")
+        p.js("() => { const e = CAD.estado(); e.linhas.push({id: 'q', camada: '0', pts: [[0,0,0],[100,0,0],[100,100,0],[0,100,0]], fechada: true}); CAD.repor(e);"
+             " ferramenta('cad:selecionar'); S.cam.cx = 50; S.cam.cy = 50; S.cam.esc = 2; desenhar(); }")
+        time.sleep(0.8)
+        cam = lambda: p.js("() => [S.cam.cx, S.cam.cy, S.cam.esc]")
+
+        def ec(x, y):
+            return p.js("([x, y]) => { const R = document.getElementById('cv').getBoundingClientRect(), [sx, sy] = paraEcra(x, y); return [R.left + sx, R.top + sy]; }", [x, y])
+        # zoom janela pela linha de comando: dois cliques; a seleção do CAD não muda
+        p.js("() => COMANDOS.executar('ZJ')")
+        pg.mouse.click(*ec(10, 10)); time.sleep(0.05); pg.mouse.click(*ec(30, 20)); time.sleep(0.2)
+        cx, cy, e = cam()
+        self.assertAlmostEqual(cx, 20, delta=0.5); self.assertAlmostEqual(cy, 15, delta=0.5); self.assertGreater(e, 10)
+        self.assertEqual(p.js("() => CAD.selecionados().length"), 0)
+        time.sleep(0.8)
+        # zoom anterior volta à vista de antes
+        p.js("() => COMANDOS.executar('ZA')"); time.sleep(0.1)
+        self.assertEqual([round(v, 3) for v in cam()], [50, 50, 2])
+        # carregar e arrastar também faz janela, pelo botão da fita
+        pg.click("#vista-zoom"); pg.click("#vista-menu [data-a=janela]")
+        pg.mouse.move(*ec(60, 60)); pg.mouse.down(); pg.mouse.move(*ec(70, 70), steps=4); pg.mouse.move(*ec(80, 80), steps=4); pg.mouse.up(); time.sleep(0.2)
+        cx, cy, e = cam(); self.assertAlmostEqual(cx, 70, delta=0.5); self.assertAlmostEqual(cy, 70, delta=0.5)
+        # vistas guardadas: guardar, mexer, voltar; gravam no desenho com coordenadas absolutas
+        p.js("() => VISTA.guardarVista('Canto')")
+        p.js("() => { S.cam.cx = 0; S.cam.cy = 0; S.cam.esc = 1; desenhar(); }")
+        p.js("() => VISTA.abrirVista('canto')")
+        cx, cy, e = cam(); self.assertAlmostEqual(cx, 70, delta=0.5)
+        v = p.js("() => dadosSuperficie().desenho.vistas")
+        self.assertEqual(len(v), 1); self.assertAlmostEqual(v[0]["e"], cx + p.js("() => S.ox"), delta=0.01)
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_referencias(self):
+        import tempfile
+        import ezdxf
+        import numpy as np
+        from osgeo import gdal
+        pasta = Path(tempfile.mkdtemp())
+        pid = AMB.projeto("ensaio_refs")
+        p = Pagina(f"/app/topo.html?projeto={pid}")
+        pg = p.pg
+        esperar(lambda: p.js("() => !!(window.CAD && window.REFERENCIAS)"), msg="referências não carregaram")
+        ox, oy = p.js("() => [S.ox, S.oy]")
+        E0, N0 = ox + 1000, oy + 2000
+        # GeoTIFF 100 × 50 px de 0,5 m, sem sistema (fica tal como está)
+        ds = gdal.GetDriverByName("GTiff").Create(str(pasta / "orto.tif"), 100, 50, 3, gdal.GDT_Byte)
+        ds.SetGeoTransform((E0, 0.5, 0, N0, 0, -0.5))
+        for b in range(3):
+            ds.GetRasterBand(b + 1).WriteArray(np.full((50, 100), 60 * (b + 1), dtype=np.uint8))
+        ds = None
+        # PNG sem georreferência
+        mem = gdal.GetDriverByName("MEM").Create("", 200, 100, 3, gdal.GDT_Byte)
+        gdal.GetDriverByName("PNG").CreateCopy(str(pasta / "planta.png"), mem); mem = None
+        # DXF com uma linha
+        doc = ezdxf.new(); doc.layers.add("MUROS", color=1)
+        doc.modelspace().add_lwpolyline([(E0, N0), (E0 + 40, N0), (E0 + 40, N0 - 20)], dxfattribs={"layer": "MUROS"})
+        doc.modelspace().add_text("CASA", dxfattribs={"layer": "MUROS", "insert": (E0 + 5, N0 - 5), "height": 2})
+        doc.saveas(pasta / "levantamento.dxf")
+
+        r1 = p.js("(c) => REFERENCIAS.juntarCaminho(c).then(r => r.id)", str(pasta / "orto.tif"))
+        p.js("() => { S.cam.cx = 1100; S.cam.cy = 2000; S.cam.esc = W() / 400; desenhar(); }")   # a PNG fica à vista, a 80 % da largura
+        r2 = p.js("(c) => REFERENCIAS.juntarCaminho(c).then(r => r.id)", str(pasta / "planta.png"))
+        r3 = p.js("(c) => REFERENCIAS.juntarCaminho(c).then(r => r.id)", str(pasta / "levantamento.dxf"))
+        refs = {r["id"]: r for r in p.js("() => REFERENCIAS.estado()")}
+        self.assertTrue(refs[r1]["georef"]); self.assertEqual(refs[r1]["M"][:2], [E0, 0.5])
+        self.assertFalse(refs[r2]["georef"])
+        self.assertEqual(p.js("(id) => REFERENCIAS.dados(id).linhas.length", r3), 1)
+        esperar(lambda: p.js("(id) => !!REFERENCIAS.dados(id).img", r1), msg="a imagem não carregou")
+
+        def ec(x, y):
+            return p.js("([x, y]) => { const R = document.getElementById('cv').getBoundingClientRect(), [sx, sy] = paraEcra(x, y); return [R.left + sx, R.top + sy]; }", [x, y])
+        # o snap do CAD apanha o vértice do DXF de referência
+        p.js("() => { ferramenta('cad'); S.cam.cx = 1020; S.cam.cy = 1990; S.cam.esc = 8; desenhar(); }")
+        sx, sy = ec(1040.3, 2000.2)
+        s = p.js("([x, y]) => { const R = document.getElementById('cv').getBoundingClientRect(); const q = CAD.snap(x - R.left, y - R.top); return [q.x, q.y, q.snap]; }", [sx, sy])
+        self.assertAlmostEqual(s[0], 1040, delta=1e-6); self.assertAlmostEqual(s[1], 2000, delta=1e-6); self.assertTrue(s[2])
+        pg.keyboard.press("Escape")
+        # colocar a PNG por 2 pontos: os cantos (0,0) e (200,0) da imagem → (1000,2000) e (1040,2000) (snap no DXF)
+        p.js("() => { ferramenta('cad:selecionar'); desenhar(); }")
+        M = p.js("(id) => REFERENCIAS.estado().find(r => r.id === id).M", r2)
+        ap = lambda px, py: (M[0] + M[1] * px + M[2] * py - ox, M[3] + M[4] * px + M[5] * py - oy)
+        p.js("(id) => REFERENCIAS.comecarColocar(id)", r2)
+        p.js("() => { S.cam.cx = 1100; S.cam.cy = 2000; S.cam.esc = W() / 400; desenhar(); }")
+        for x, y in (ap(0, 0), (1000, 2000), ap(200, 0), (1040, 2000)):
+            pg.mouse.click(*ec(x, y)); time.sleep(0.1)
+        M = p.js("(id) => REFERENCIAS.estado().find(r => r.id === id).M", r2)
+        self.assertAlmostEqual(M[0], E0, delta=0.05); self.assertAlmostEqual(M[3], N0, delta=0.05)
+        self.assertAlmostEqual(M[1], 0.2, delta=0.002); self.assertAlmostEqual(M[4], 0, delta=0.002)
+        self.assertEqual(p.js("() => CAD.linhas().length"), 0)                   # os cliques não desenharam nada
+        # grava no projeto e volta ao abrir a página
+        guard = p.js("() => dadosSuperficie().desenho.referencias")
+        self.assertEqual(len(guard), 3); self.assertEqual(guard[2]["caminho"].lower(), str((pasta / "levantamento.dxf").resolve()).lower())
+        obra = AMB.pasta(pid) / "obra.json"
+        esperar(lambda: obra.is_file() and len(json.loads(obra.read_text("utf-8")).get("desenho", {}).get("referencias", [])) == 3,
+                msg="as referências não ficaram gravadas")
+        time.sleep(1.2)
+        self.assertEqual(p.erros, [])
+        p.fechar()
+        # ao abrir de novo, voltam (e o DXF é lido outra vez do ficheiro)
+        p = Pagina(f"/app/topo.html?projeto={pid}")
+        esperar(lambda: p.js("(id) => window.REFERENCIAS && REFERENCIAS.dados(id)?.linhas?.length === 1", r3), msg="as referências não voltaram")
+        self.assertEqual(len(p.js("() => REFERENCIAS.lista()")), 3)
+        # PDF (com o pypdfium2): fica à vista na escala do papel e escolhe-se a página
+        try:
+            import pypdfium2  # noqa: F401
+            from test_sigef import pdf_minimo
+            pdf_minimo(pasta / "planta.pdf")
+            r4 = p.js("(c) => REFERENCIAS.juntarCaminho(c).then(r => r.id)", str(pasta / "planta.pdf"))
+            esperar(lambda: p.js("(id) => !!REFERENCIAS.dados(id)?.img", r4), msg="o PDF não carregou")
+            self.assertEqual(p.js("(id) => REFERENCIAS.dados(id).paginas", r4), 2)
+            M = p.js("(id) => REFERENCIAS.estado().find(r => r.id === id).M", r4)
+            self.assertGreater(M[1], 0); self.assertLess(M[4 + 1], 0)        # x para a direita, y (linhas) para baixo
+        except ImportError:
+            pass
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_comandos_e_menu_rapido(self):
+        pid = AMB.projeto("ensaio_quad")
+        p = Pagina(f"/app/topo.html?projeto={pid}")
+        pg = p.pg
+        esperar(lambda: p.js("() => !!(window.CAD && window.CAD_QUAD && window.COMANDOS)"), msg="não carregou")
+        p.js("() => { localStorage.removeItem('vertice:atalhos'); const e = CAD.estado(); e.linhas.push({id: 'a', camada: '0', pts: [[0,0,0],[50,0,0]], fechada: false}); CAD.repor(e);"
+             " ferramenta('cad:selecionar'); S.cam.cx = 25; S.cam.cy = 0; S.cam.esc = 8; desenhar(); }")
+        # sugestões enquanto se escreve: "esp" → ESPELHAR (pelo nome); Enter escolhe a sugerida
+        pg.click("#cmd-in"); pg.keyboard.type("esp"); time.sleep(0.1)
+        self.assertTrue(pg.is_visible("#cmd-sug"))
+        self.assertIn("ESPELHAR", pg.inner_text("#cmd-sug"))
+        pg.keyboard.type("e"); time.sleep(0.05)                     # "espe": só Espelhar
+        pg.keyboard.press("Enter"); time.sleep(0.1)
+        self.assertEqual(p.js("() => S.ferr"), "cad:espelhar")
+        pg.keyboard.press("Escape")
+        # atalhos próprios: QQ → ZJ, PP → PL
+        p.js("() => COMANDOS.definirAtalhos({qq: 'zj', pp: 'pl'})")
+        p.js("() => COMANDOS.executar('pp')"); self.assertEqual(p.js("() => S.ferr"), "cad")
+        p.js("() => { ferramenta('cad:selecionar'); COMANDOS.executar('QQ'); }"); self.assertTrue(p.js("() => VISTA.emJanela()"))
+        pg.keyboard.press("Escape")
+        self.assertEqual(p.js("() => COMANDOS.sugestoes('Q')[0].nome"), "QQ")                 # os seus aparecem primeiro
+        # menu rápido: selecionar a linha e parar o cursor em cima dela
+        def ec(x, y):
+            return p.js("([x, y]) => { const R = document.getElementById('cv').getBoundingClientRect(), [sx, sy] = paraEcra(x, y); return [R.left + sx, R.top + sy]; }", [x, y])
+        p.js("() => { ferramenta('cad:selecionar'); CAD.nucleo.escolher(['a']); }")
+        pg.mouse.move(*ec(20, 2)); pg.mouse.move(*ec(25, 0), steps=3); time.sleep(0.8)
+        self.assertTrue(p.js("() => CAD_QUAD.aberto()"))
+        pg.click('#cad-quad [data-f="cad:rodar"]'); time.sleep(0.1)
+        self.assertEqual(p.js("() => S.ferr"), "cad:rodar"); self.assertFalse(p.js("() => CAD_QUAD.aberto()"))
+        self.assertEqual(p.js("() => CAD.selecionados()"), ["a"])
+        # com QUAD desligado não aparece
+        p.js("() => { ferramenta('cad:selecionar'); CAD.nucleo.escolher(['a']); }")
+        pg.click('#cad-estado [data-estado="quad"]')
+        pg.mouse.move(*ec(20, 2)); pg.mouse.move(*ec(25, 0), steps=3); time.sleep(0.8)
+        self.assertFalse(p.js("() => CAD_QUAD.aberto()"))
+        pg.click('#cad-estado [data-estado="quad"]')                  # volta a ligar (fica guardado neste computador)
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_letras_so_com_enter_e_opcoes(self):
+        pid = AMB.projeto("ensaio_cmd_opcoes")
+        p = Pagina(f"/app/topo.html?projeto={pid}")
+        pg = p.pg
+        esperar(lambda: p.js("() => !!(window.CAD && window.COMANDOS)"), msg="não carregou")
+        p.js("() => { COMANDOS.aplicar(true); ferramenta('cad:selecionar'); S.cam.cx = 0; S.cam.cy = 0; S.cam.esc = 8; desenhar(); }")
+
+        def ec(x, y):
+            return p.js("([x, y]) => { const R = document.getElementById('cv').getBoundingClientRect(), [sx, sy] = paraEcra(x, y); return [R.left + sx, R.top + sy]; }", [x, y])
+        # "pl" com o rato no desenho vai para a linha e não arranca nada (o P era o Perfil, o L a Polilinha)
+        pg.mouse.move(*ec(5, 5)); pg.keyboard.type("pl"); time.sleep(0.1)
+        self.assertEqual(p.js("() => S.ferr"), "cad:selecionar")
+        self.assertEqual(pg.input_value("#cmd-in"), "pl")
+        pg.keyboard.press("Enter"); time.sleep(0.1)
+        self.assertEqual(p.js("() => S.ferr"), "cad")
+        self.assertEqual(p.js("() => document.activeElement.id"), "")                  # a linha larga o teclado
+        # opções da polilinha depois do 1.º vértice; "C" + Enter fecha (sem Enter não fecha)
+        for x, y in ((0, 0), (20, 0), (20, 15)):
+            pg.mouse.click(*ec(x, y)); time.sleep(0.05)
+        esperar(lambda: "Fechar" in pg.inner_text("#cmd-opcoes"), msg="sem as opções da polilinha")
+        self.assertIn("Arcos", pg.inner_text("#cmd-opcoes")); self.assertIn("Desfazer", pg.inner_text("#cmd-opcoes"))
+        pg.mouse.move(*ec(10, 10)); pg.keyboard.type("c"); time.sleep(0.1)
+        self.assertFalse(p.js("() => CAD.linhas().some(l => l.fechada)"))
+        pg.keyboard.press("Enter"); time.sleep(0.1)
+        self.assertTrue(p.js("() => CAD.linhas().some(l => l.fechada && l.pts.length === 3)"))
+        # Offset [Distância <…>]: clicar na opção pergunta o valor; Esc desiste sem largar o comando
+        p.js("() => ferramenta('cad:offset')"); time.sleep(0.1)
+        self.assertIn("Distância", pg.inner_text("#cmd-opcoes"))
+        pg.click("#cmd-opcoes [data-op='0']")
+        self.assertIn("Distância do offset", pg.inner_text("#cmd-pedido"))
+        pg.keyboard.type("2,5"); pg.keyboard.press("Enter"); time.sleep(0.1)
+        self.assertEqual(p.js("() => CAD.opcaoComando('offset')"), 2.5)
+        self.assertEqual(p.js("() => document.querySelector('#cad-off')?.value"), "2.5")   # o painel acompanha
+        pg.mouse.move(*ec(5, 5)); pg.keyboard.type("d"); pg.keyboard.press("Enter"); time.sleep(0.05)
+        pg.keyboard.press("Escape"); time.sleep(0.05)
+        self.assertEqual(p.js("() => S.ferr"), "cad:offset")
+        # Espelhar [Apagar original <Não>] alterna
+        p.js("() => { ferramenta('cad:espelhar'); CAD.definirOpcaoComando('espelharApagar', false); }"); time.sleep(0.1)
+        pg.mouse.move(*ec(5, 5)); pg.keyboard.type("a"); pg.keyboard.press("Enter"); time.sleep(0.1)
+        self.assertTrue(p.js("() => CAD.opcaoComando('espelharApagar')"))
+        self.assertIn("Sim", pg.inner_text("#cmd-opcoes"))
+        # com a linha escondida, ficam os atalhos de uma tecla
+        p.js("() => { COMANDOS.aplicar(false); ferramenta('cad:selecionar'); }")
+        pg.mouse.move(*ec(5, 5)); pg.keyboard.press("l"); time.sleep(0.1)
+        self.assertEqual(p.js("() => S.ferr"), "cad")
+        p.js("() => COMANDOS.aplicar(true)")
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_ordem_das_sugestoes(self):
+        p = Pagina(f"/app/topo.html?projeto={AMB.projeto('ensaio_sug')}")
+        esperar(lambda: p.js("() => !!window.COMANDOS?.sugestoes"), msg="não carregou")
+        nomes = p.js("() => COMANDOS.sugestoes('co').map(c => c.nome)")
+        self.assertEqual(nomes[0], "CO")                                          # o exato primeiro
+        self.assertLess(nomes.index("COPY"), nomes.index("B"))                    # "começa por" antes de "o nome contém"
+        p.fechar()
+
+
+def projeto_voos(eixo=((-8.4300, 41.5500), (-8.4250, 41.5520), (-8.4200, 41.5530)), area=None):
+    """Projeto de voos numa pasta temporária, com um bloco e dois voos: v1 com eixo e v2 sem eixo (e a1, uma área, se
+    se der o anel)."""
+    import tempfile
+    import voos
+    mae = Path(tempfile.mkdtemp(dir=AMB.tmp))
+    _, r = voos.criar_projeto({"nome": "Ensaio voos", "codigo": "TST", "pasta_mae": str(mae)})
+    p = r["projeto"]
+    p["blocos"] = [{"id": "b1", "numero": 1, "nome": "Braga", "pedidos": [], "voos": [
+        {"id": "v1", "numero": 1, "distrito": "Braga", "concelho": "Braga", "descricao": "Ensaio", "estado": "planeado",
+         "notas": "", "linha": [list(c) for c in eixo]},
+        {"id": "v2", "numero": 2, "distrito": "", "concelho": "", "descricao": "Sem eixo", "estado": "planeado", "notas": "", "linha": []}]}]
+    if area:
+        p["blocos"][0]["voos"].append({"id": "a1", "numero": 3, "tipo": "area", "distrito": "", "concelho": "", "descricao": "Área",
+                                       "estado": "planeado", "notas": "", "linha": [list(c) for c in area]})
+    cod, g = voos.gravar_projeto({"pasta": r["pasta"], "projeto": p})
+    assert cod == 200, g
+    return Path(r["pasta"])
+
+
+class PlaneadorVoos(unittest.TestCase):
+    """Planeador de Voos: sub-separadores Preparação | Plano de voo e o plano de cada voo."""
+
+    def abrir(self):
+        from urllib.parse import quote
+        self.pasta = projeto_voos()
+        p = Pagina("/app/voos.html?pasta=" + quote(str(self.pasta)))
+        esperar(lambda: p.js("() => !!window.VOOS?.projeto()"), msg="o projeto não abriu")
+        return p
+
+    def test_sub_separadores(self):
+        p = self.abrir()
+        self.assertIn("Planeador de Voos", p.js("() => document.getElementById('aba-voos').textContent"))
+        self.assertFalse(p.js("() => document.getElementById('modo-voos').hidden"))
+        p.pg.click("#modo-voos [data-modo=plano]")
+        self.assertTrue(p.js("() => document.getElementById('lado-esq').hidden"))
+        self.assertFalse(p.js("() => document.getElementById('plano-voos').hidden"))
+        self.assertTrue(p.js("() => document.getElementById('f-desenhar').hidden"))
+        p.pg.click("#modo-voos [data-modo=preparacao]")
+        self.assertFalse(p.js("() => document.getElementById('lado-esq').hidden"))
+        self.assertTrue(p.js("() => document.getElementById('plano-voos').hidden"))
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_linha_executada(self):
+        p = self.abrir()
+        self.assertIn("0/2 voados", p.js("() => document.querySelector('#arvore .cab').textContent"))
+        p.pg.click("[data-nova-executada=b1]")
+        self.assertEqual(p.js("() => VOOS.E.desenho?.tipo"), "executada")
+        # um traço curto a atravessar o eixo do v1 (o v2 não tem eixo)
+        p.js("() => { VOOS.E.desenho.pts = [[-8.4275, 41.549], [-8.4275, 41.553]]; VOOS.terminarDesenho(); }")
+        esperar(lambda: p.js("() => document.getElementById('dlg-voados').open"), msg="o diálogo dos voados não abriu")
+        self.assertIn("01.01", p.js("() => document.getElementById('voados-lista').textContent"))
+        self.assertNotIn("01.02", p.js("() => document.getElementById('voados-lista').textContent"))
+        p.pg.click("#voados-marcar")
+        b = p.js("() => VOOS.projeto().blocos[0]")
+        self.assertEqual(b["voos"][0]["estado"], "voado")
+        self.assertEqual(b["voos"][1]["estado"], "planeado")
+        self.assertEqual(len(b["executadas"]), 1)
+        self.assertIn("1/2 voados", p.js("() => document.querySelector('#arvore .cab').textContent"))
+        self.assertIn("Linha executada", p.js("() => document.getElementById('lado-dir').textContent"))
+        p.js("() => VOOS.gravar()")
+        esperar(lambda: not p.js("() => VOOS.sujo()"), msg="não gravou")
+        dados = json.loads((self.pasta / "vertice_voos.json").read_text("utf-8"))
+        self.assertEqual(len(dados["blocos"][0]["executadas"]), 1)
+        self.assertEqual(dados["blocos"][0]["voos"][0]["estado"], "voado")
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_linhas_eletricas(self):
+        from urllib.parse import quote
+        self.pasta = projeto_voos()
+        (self.pasta / "linhas_eletricas_osm.json").write_text(json.dumps({
+            "tipo": "vertice_voos_energia", "versao": 1, "data": "2026-12-13T20:00:00", "fonte": "OpenStreetMap (ODbL)",
+            "caixas": [], "linhas": [{"id": 11, "classe": "MAT", "kv": 400, "nome": "Ensaio", "operador": "REN", "ref": "",
+                                      "coords": [[-8.426, 41.545], [-8.426, 41.560]]}],
+            "apoios": [{"tipo": "torre", "lon": -8.426, "lat": 41.545, "altura": ""}]}), "utf-8")
+        p = Pagina("/app/voos.html?pasta=" + quote(str(self.pasta)))
+        esperar(lambda: p.js("() => !!window.VOOS?.projeto()"), msg="o projeto não abriu")
+        self.assertTrue(p.js("() => document.getElementById('c-energia').checked"))
+        esperar(lambda: "1 linhas, 1 apoios" in p.js("() => document.getElementById('dados-base')?.textContent || ''"), msg="sem as linhas nos dados de base")
+        self.assertEqual(p.js("() => document.getElementById('energia-descarregar').textContent"), "Atualizar")
+        p.js("() => VOOS.selecionar({tipo: 'voo', id: 'v1'})")
+        esperar(lambda: "Linhas elétricas (OSM)" in p.js("() => document.getElementById('lado-dir').textContent"), msg="sem a secção no voo")
+        txt = p.js("() => document.getElementById('lado-dir').textContent")
+        self.assertIn("cruza", txt)
+        self.assertIn("linha(s) de alta tensão no corredor", txt)
+        p.js("() => VOOS.selecionar({tipo: 'linha', id: 11})")
+        txt = p.js("() => document.getElementById('lado-dir').textContent")
+        self.assertIn("Muito alta tensão", txt)
+        self.assertIn("400 kV", txt)
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_ligar_projeto(self):
+        pid = AMB.projeto("ensaio_voos_ligado", epsg=3763)
+        p = self.abrir()
+        esperar(lambda: p.js(f"() => !!document.querySelector('#def-ligacao option[value=\"{pid}\"]')"), msg="sem a lista de projetos")
+        p.pg.click("#def-plano > summary")
+        p.pg.select_option("#def-ligacao", pid)
+        self.assertTrue(p.js("() => document.getElementById('def-sistema').disabled"))
+        p.pg.click("#btn-gravar")
+        esperar(lambda: json.loads((self.pasta / "vertice_voos.json").read_text("utf-8")).get("ligacao") == {"projeto": pid},
+                msg="a ligação não ficou gravada")
+        p.pg.select_option("#def-ligacao", "")
+        p.pg.select_option("#def-sistema", "outro")
+        p.pg.fill("#def-epsg", "32629")
+        p.pg.press("#def-epsg", "Tab")
+        self.assertEqual(p.js("() => VOOS.projeto().sistema"), 32629)
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def _cliques(self, p, desvios):
+        caixa = p.pg.locator("#mapa").bounding_box()
+        cx, cy = caixa["x"] + caixa["width"] / 2, caixa["y"] + caixa["height"] / 2
+        for dx, dy in desvios:
+            p.pg.mouse.click(cx + dx, cy + dy)
+
+    def test_desenhar_area(self):
+        p = self.abrir()
+        p.pg.click("#f-poligono")
+        self._cliques(p, [(-80, -60), (80, -60), (90, 70), (-70, 60)])
+        p.pg.keyboard.press("Enter")
+        v = p.js("() => VOOS.voo()?.voo")
+        self.assertEqual(v["tipo"], "area")
+        self.assertEqual(len(v["linha"]), 4)
+        self.assertIn(" ha", p.js("() => document.getElementById('arvore').textContent"))
+        self.assertIn("Perímetro", p.js("() => document.getElementById('lado-dir').textContent"))
+        p.pg.keyboard.press("Control+z")
+        self.assertEqual(p.js("() => VOOS.projeto().blocos[0].voos.length"), 2)
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_retangulo(self):
+        p = self.abrir()
+        p.pg.click("#f-retangulo")
+        self._cliques(p, [(-100, 0), (100, -30), (60, 80)])
+        v = p.js("() => VOOS.voo()?.voo")
+        self.assertEqual(v["tipo"], "area")
+        self.assertEqual(len(v["linha"]), 4)
+        lados = p.js("() => { const l = VOOS.voo().voo.linha; return [0, 1, 2, 3].map(i => VOOS.dist(l[i], l[(i + 1) % 4])); }")
+        self.assertAlmostEqual(lados[0], lados[2], delta=1)
+        self.assertAlmostEqual(lados[1], lados[3], delta=1)
+        self.assertGreater(lados[1], 1)
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def _no_ecra(self, p, lon, lat):
+        """Coordenadas na página de um ponto do mapa."""
+        caixa = p.pg.locator("#mapa").bounding_box()
+        x, y = p.js(f"() => VOOS.ecra({lon}, {lat})")
+        return caixa["x"] + x, caixa["y"] + y
+
+    def test_dividir_area(self):
+        p = self._abrir_area()
+        p.js("() => { VOOS.selecionar({tipo: 'voo', id: 'a1'}); VOOS.enquadrar(VOOS.voo().voo.linha); }")
+        p.pg.wait_for_timeout(100)
+        antes = p.js("() => VOOS.projeto().blocos[0].voos.length")
+        p.pg.click("#f-dividir")
+        p.pg.mouse.click(*self._no_ecra(p, -8.429, 41.5505))           # reta vertical em lon -8,429 (prolonga-se)
+        p.pg.mouse.click(*self._no_ecra(p, -8.429, 41.5525))
+        voos = p.js("() => VOOS.projeto().blocos[0].voos")
+        self.assertEqual(len(voos), antes + 1)
+        a1, novo = voos[2], voos[-1]
+        self.assertEqual((novo["tipo"], novo["numero"], novo["descricao"]), ("area", 4, "Área (2)"))
+        lons = lambda v: [c[0] for c in v["linha"]]
+        self.assertAlmostEqual(min(lons(a1)), -8.429, places=4)          # a1 fica com o maior pedaço (a leste)
+        self.assertAlmostEqual(max(lons(novo)), -8.429, places=4)
+        self.assertFalse(p.js("() => document.getElementById('f-dividir').classList.contains('ativo')"))
+        p.pg.keyboard.press("Control+z")
+        self.assertEqual(p.js("() => VOOS.projeto().blocos[0].voos.length"), antes)
+        self.assertEqual(len(p.js("() => VOOS.voo().voo.linha")), 4)
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_dividir_eixo_e_sem_selecao(self):
+        p = self.abrir()
+        p.js("() => VOOS.selecionar(null)")
+        p.pg.keyboard.press("x")
+        self.assertIn("Selecione primeiro", p.js("() => document.getElementById('avisos').textContent"))
+        p.js("() => { VOOS.selecionar({tipo: 'voo', id: 'v1'}); VOOS.enquadrar(VOOS.voo().voo.linha); }")
+        p.pg.wait_for_timeout(100)
+        p.pg.keyboard.press("x")
+        p.pg.mouse.click(*self._no_ecra(p, -8.4250, 41.5535))
+        p.pg.mouse.click(*self._no_ecra(p, -8.4251, 41.5515))
+        voos = p.js("() => VOOS.projeto().blocos[0].voos")
+        self.assertEqual(len(voos), 3)
+        v1, novo = voos[0], voos[-1]
+        self.assertEqual(v1["linha"][-1], novo["linha"][0])              # os troços tocam-se
+        self.assertEqual(v1["linha"][0], [-8.43, 41.55])
+        self.assertEqual(novo["linha"][-1], [-8.42, 41.553])
+        self.assertEqual(novo["descricao"], "Ensaio (2)")
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_encaixe(self):
+        p = self._abrir_area()
+        p.js("() => { VOOS.selecionar(null); VOOS.enquadrar(VOOS.projeto().blocos[0].voos[2].linha); }")
+        p.pg.wait_for_timeout(100)
+        x, y = self._no_ecra(p, -8.426, 41.553)                          # canto NE da área a1
+        p.pg.click("#f-poligono")
+        p.pg.mouse.move(x + 5, y - 4)
+        p.pg.mouse.click(x + 5, y - 4)
+        self.assertEqual(p.js("() => VOOS.E.desenho.pts[0]"), [-8.426, 41.553])
+        p.pg.keyboard.down("Alt")                                        # com Alt não encaixa
+        p.pg.mouse.click(x + 5, y + 60)
+        p.pg.keyboard.up("Alt")
+        ponto = p.js("() => VOOS.E.desenho.pts[1]")
+        self.assertNotEqual(ponto[0], -8.426)
+        p.pg.keyboard.press("Escape")
+        p.pg.uncheck("#c-encaixe")                                       # desligado: não encaixa
+        p.pg.click("#f-poligono")
+        p.pg.mouse.click(x + 5, y - 4)
+        self.assertNotEqual(p.js("() => VOOS.E.desenho.pts[0]"), [-8.426, 41.553])
+        p.pg.keyboard.press("Escape")
+        p.pg.check("#c-encaixe")
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_zonas_brasil(self):
+        import shutil
+        from urllib.parse import quote
+        import test_voos
+        dados = AMB.app / "voos_dados"
+        dados.mkdir(exist_ok=True)
+        (dados / "geozonas_br.json").write_text(json.dumps(test_voos.DADOS_BR), "utf-8")
+        import voos_limites
+        m = test_voos.MALHA_BR
+        voos_limites.gravar_br(m["municipios"], m["ufs"], m["nomes"], m["estados"], dados / "limites_br.gpkg")
+        try:
+            lon, lat = test_voos.AD_LON, test_voos.AD_LAT
+            self.pasta = projeto_voos(eixo=[test_voos._desvio(lon, lat, 0, 2500), test_voos._desvio(lon, lat, 0, 3200)])
+            p = Pagina("/app/voos.html?pasta=" + quote(str(self.pasta)))
+            esperar(lambda: p.js("() => !!window.VOOS?.projeto()"), msg="o projeto não abriu")
+            esperar(lambda: p.js("() => !!document.querySelector('select[data-proj=pais] option[value=BR]')"), msg="sem a lista de países")
+            p.pg.select_option("select[data-proj=pais]", "BR")
+            self.assertEqual(p.js("() => VOOS.projeto().pais"), "BR")
+            esperar(lambda: "DECEA" in p.js("() => document.getElementById('dados-base').textContent"), msg="sem a fonte do Brasil")
+            esperar(lambda: "3 aeródromos" in p.js("() => document.getElementById('dados-base').textContent"), msg="as zonas do Brasil não chegaram")
+            esperar(lambda: "Limites (IBGE): Malha municipal do IBGE" in p.js("() => document.getElementById('dados-base').textContent"), msg="sem os limites do IBGE")
+            self.assertTrue(p.js("() => !!document.getElementById('limites-descarregar')"))
+            p.js("() => { VOOS.selecionar({tipo: 'voo', id: 'v1'}); VOOS.enquadrar(VOOS.voo().voo.linha); }")
+            esperar(lambda: "FRZ" in p.js("() => document.getElementById('lado-dir').textContent"), 20, "as FRZ não aparecem no voo")
+            self.assertIn("UTM 23S", p.js("() => document.getElementById('lado-dir').innerHTML"))
+            self.assertNotIn("CAOP", p.js("() => document.getElementById('lado-dir').textContent"))
+            esperar(lambda: "Brasília" in p.js("() => document.getElementById('lado-dir').textContent"), msg="sem o município do voo")
+            dir_ = p.js("() => document.getElementById('lado-dir').innerHTML")
+            self.assertIn("Municípios</h2>", dir_)
+            self.assertIn(">UF<input", dir_)
+            # o mapa traz os municípios do Brasil (não os da CAOP)
+            esperar(lambda: p.js("() => fetch('/api/voos/caop?pais=BR&nivel=municipios&bbox=-48,-15.9,-47.85,-15.75').then(r => r.json()).then(j => j.feicoes.length)") == 1)
+            # com a altura do plano (80 m): entra na ZEA C (61 m) e passa por baixo da D (91 m)
+            p.js("() => { const v = VOOS.voo().voo; VOOS.mudar(() => { v.plano = { parametros: { altura: 80 }, descolagem: null, gcps: [], exportado_em: null }; }); VOOS.selecionar({tipo: 'voo', id: 'v1'}); }")
+            texto = p.js("() => document.getElementById('lado-dir').textContent")
+            self.assertIn("passa o limite de 1 zona(s)", texto)
+            self.assertIn("o voo passa por baixo", texto)
+            self.assertIn("acima de 200 ft", texto)
+            p.pg.click("#btn-gravar")
+            esperar(lambda: json.loads((self.pasta / "vertice_voos.json").read_text("utf-8")).get("pais") == "BR", msg="o país não ficou gravado")
+            self.assertFalse(list(self.pasta.glob("*/*autorizações.csv")) or (self.pasta / "Autorizações por concelho.csv").exists())
+            self.assertEqual(p.erros, [])
+            p.fechar()
+        finally:
+            shutil.rmtree(dados, ignore_errors=True)
+
+    def test_plano_area(self):
+        from urllib.parse import quote
+        anel = [(-8.430, 41.550), (-8.426, 41.550), (-8.426, 41.553), (-8.430, 41.553)]
+        self.pasta = projeto_voos(area=anel)
+        p = Pagina("/app/voos.html?pasta=" + quote(str(self.pasta)))
+        esperar(lambda: p.js("() => !!window.VOOS?.projeto()"), msg="o projeto não abriu")
+        p.pg.click("#modo-voos [data-modo=plano]")
+        p.pg.select_option("#vp-voo", "a1")
+        esperar(lambda: p.js("() => VOOS_PLANO.resultado()?.ok ? VOOS_PLANO.resultado().area_ha : 0"), 20, "o plano da área não calculou")
+        self.assertTrue(p.js("() => !document.getElementById('vp-dir').closest('label').hidden"))
+        self.assertTrue(p.js("() => document.getElementById('vp-larg').closest('label').hidden"))
+        self.assertIn("ha", p.js("() => document.getElementById('vp-stat').textContent"))
+        p.pg.fill("#vp-dir", "30")
+        p.pg.press("#vp-dir", "Tab")
+        self.assertEqual(p.js("() => VOOS.voo().voo.plano.parametros.direcao"), 30)
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_voos_do_cad(self):
+        pid = AMB.projeto("ensaio_voos_formas", epsg=3763)
+        obra = {"desenho": {"camadas": [], "linhas": [
+            {"id": "l1", "camada": "LIMITE", "fechada": True, "pts": [[-24000, 209000], [-23800, 209000], [-23800, 209150]]},
+            {"id": "l2", "camada": "EIXO", "pts": [[-24000, 208900], [-23500, 208950]]}]}}
+        (AMB.raiz / "projetos" / pid / "obra.json").write_text(json.dumps(obra), "utf-8")
+        p = self.abrir()
+        p.js(f"() => {{ VOOS.projeto().ligacao = {{ projeto: '{pid}' }}; }}")
+        p.pg.click("[data-bloco=b1] .nome")
+        p.pg.click("[data-acao=formas-cad]")
+        esperar(lambda: p.js("() => document.getElementById('dlg-formas').open"), msg="o diálogo das formas não abriu")
+        self.assertEqual(p.js("() => document.querySelectorAll('#formas-lista input').length"), 2)
+        p.pg.click("#formas-criar")
+        voos = p.js("() => VOOS.projeto().blocos[0].voos.map(v => [v.tipo || 'corredor', v.numero])")
+        self.assertEqual(len(voos), 4)
+        self.assertIn(["area", 3], voos)
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_importar_planos(self):
+        from urllib.parse import quote
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import test_voos
+        test_voos.AMB = AMB
+        pid = test_voos.projeto_com_planos("ensaio_voos_importar")
+        self.pasta = projeto_voos()
+        p = Pagina(f"/app/voos.html?pasta={quote(str(self.pasta))}&importar_planos={pid}")
+        bloco = "() => VOOS.projeto()?.blocos.find(b => b.nome === 'Importados da Fotogrametria')"
+        esperar(lambda: p.js(f"() => ({bloco})()?.voos.length === 2"), 15, "os planos não foram importados")
+        self.assertEqual(p.js("() => VOOS.projeto().ligacao"), {"projeto": pid})
+        self.assertEqual(p.js(f"() => ({bloco})().voos.find(v => v.descricao === 'Pedreira').plano.gcps.length"), 2)
+        self.assertNotIn("importar_planos", p.js("() => location.search"))
+        p.js("() => { document.getElementById('def-plano').open = true; }")
+        p.pg.click("#def-importar-planos")
+        esperar(lambda: p.js(f"() => ({bloco})().voos.length === 4"), 15, "a segunda importação não acrescentou")
+        self.assertIn("já existia", p.js("() => document.getElementById('avisos').textContent"))
+        self.assertEqual(p.js("() => VOOS.projeto().blocos.length"), 2)
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_fotogrametria_leva_ao_planeador(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import test_voos
+        test_voos.AMB = AMB
+        pid = test_voos.projeto_com_planos("ensaio_foto_planeador")
+        p = Pagina(f"/app/fotogrametria.html?projeto={pid}")
+        levar = "document.getElementById('pl-levar-planos')"
+        esperar(lambda: p.js(f"() => !!{levar} && !{levar}.hidden"), 15, "sem o botão para levar os planos")
+        self.assertIn(f"importar_planos={pid}", p.js(f"() => {levar}.getAttribute('href')"))
+        self.assertFalse(p.js("() => document.getElementById('pl-antigo').open"))
+        p.js("() => document.documentElement.classList.add('sem-voos')")
+        esperar(lambda: p.js("() => document.getElementById('pl-antigo').open"), msg="sem o módulo Voos, o Planear antigo devia ficar aberto")
+        self.assertEqual(p.js("() => getComputedStyle(document.getElementById('pl-para-planeador')).display"), "none")
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_plano_de_um_voo(self):
+        p = self.abrir()
+        p.pg.click("#modo-voos [data-modo=plano]")
+        p.pg.select_option("#vp-voo", "v1")
+        fotos = lambda: p.js("() => VOOS_PLANO.resultado()?.ok ? VOOS_PLANO.resultado().fotos : 0")
+        n1 = esperar(fotos, 20, "o plano não calculou")
+        self.assertIn("missão", p.js("() => document.getElementById('vp-stat').textContent"))
+        p.pg.click("#vp-modo [data-v=gsd]")
+        p.pg.fill("#vp-gsd", "3")
+        p.pg.press("#vp-gsd", "Tab")
+        esperar(lambda: 0 < fotos() < n1, 20, "com GSD 3 devia ter menos fotos")
+        self.assertEqual(p.js("() => VOOS.voo().voo.plano.parametros.gsd_cm"), 3)
+        # ponto de apoio no mapa e desfazer
+        p.pg.click("#vp-f-gcp")
+        caixa = p.pg.locator("#mapa").bounding_box()
+        p.pg.mouse.click(caixa["x"] + caixa["width"] / 2, caixa["y"] + caixa["height"] / 2)
+        self.assertEqual(p.js("() => VOOS.voo().voo.plano.gcps.map(g => g.nome)"), ["PA1"])
+        p.pg.keyboard.press("Escape")
+        p.pg.keyboard.press("Control+z")
+        self.assertEqual(p.js("() => VOOS.voo().voo.plano.gcps.length"), 0)
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def _abrir_area(self):
+        from urllib.parse import quote
+        anel = [(-8.430, 41.550), (-8.426, 41.550), (-8.426, 41.553), (-8.430, 41.553)]
+        self.pasta = projeto_voos(area=anel)
+        p = Pagina("/app/voos.html?pasta=" + quote(str(self.pasta)))
+        esperar(lambda: p.js("() => !!window.VOOS?.projeto()"), msg="o projeto não abriu")
+        return p
+
+    def _partir(self, p, n=2):
+        p.js("() => VOOS.selecionar({tipo: 'voo', id: 'a1'})")
+        p.pg.click("#lado-dir [data-acao=partir]")
+        p.pg.check("#partir-modo-numero")
+        p.pg.fill("#partir-valor", str(n))
+        p.pg.click("#partir-calcular")
+        esperar(lambda: p.js("() => document.querySelectorAll('#partir-lista [data-prev]').length") == n, 30,
+                "a pré-visualização não chegou")
+        p.pg.click("#partir-criar")
+
+    def test_partir(self):
+        p = self._abrir_area()
+        self._partir(p)
+        a1 = "VOOS.projeto().blocos[0].voos.find(v => v.id === 'a1')"
+        self.assertEqual(p.js(f"() => {a1}.partes.lista.length"), 2)
+        self.assertEqual(p.js(f"() => {a1}.partes.modo"), "numero")
+        self.assertIn("01.03.01", p.js("() => document.getElementById('arvore').textContent"))
+        self.assertIn("Partes (2)", p.js("() => document.getElementById('lado-dir').textContent"))
+        p.pg.click("#arvore [data-parte]")
+        self.assertEqual(p.js("() => VOOS.voo().pai.id"), "a1")
+        self.assertIn("Parte 01", p.js("() => document.getElementById('lado-dir').textContent"))
+        self.assertIn("Parte 01", p.js("() => VOOS.nomeVoo(VOOS.voo().bloco, VOOS.voo().voo)"))
+        p.pg.keyboard.press("Control+z")
+        self.assertIsNone(p.js(f"() => {a1}.partes ?? null"))
+        self.assertIsNone(p.js("() => VOOS.voo()"))
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_partes_desatualizadas(self):
+        p = self._abrir_area()
+        self._partir(p)
+        dir_ = "() => document.getElementById('lado-dir').textContent"
+        self.assertNotIn("desatualizadas", p.js(dir_))
+        p.js("() => { const v = VOOS.voo().voo; VOOS.mudar(() => { v.linha[0][0] -= 0.0005; }); }")
+        esperar(lambda: "desatualizadas" in p.js(dir_), msg="sem o aviso de partes desatualizadas")
+        self.assertTrue(p.js("() => !!document.querySelector('#lado-dir [data-acao=partir]')"))
+        p.pg.click("#lado-dir [data-acao=desfazer-partes]")
+        self.assertIsNone(p.js("() => VOOS.voo().voo.partes ?? null"))
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_plano_parte(self):
+        p = self._abrir_area()
+        self._partir(p)
+        fotos = lambda: p.js("() => VOOS_PLANO.resultado()?.ok ? VOOS_PLANO.resultado().fotos : 0")
+        p.pg.click("#modo-voos [data-modo=plano]")
+        p.pg.select_option("#vp-voo", "a1")
+        inteiro = esperar(fotos, 30, "o plano do voo inteiro não calculou")
+        parte = p.js("() => VOOS.projeto().blocos[0].voos.find(v => v.id === 'a1').partes.lista[0].id")
+        self.assertIn("↳", p.js(f"() => document.querySelector('#vp-voo option[value=\"{parte}\"]').textContent"))
+        p.pg.select_option("#vp-voo", parte)
+        self.assertEqual(p.js("() => VOOS.voo().pai.id"), "a1")
+        esperar(lambda: 0 < fotos() < inteiro, 30, "a parte devia ter menos fotos do que o voo inteiro")
+        self.assertIn("Parte 01", p.js("() => document.getElementById('plano-voos').textContent"))
+        esperar(lambda: p.js("() => !document.getElementById('vp-exportar').disabled"), 20, "não ficou pronto a exportar")
+        p.pg.click("#vp-exportar")
+        np = "01.03.01_TST - Área - Parte 01"
+        sub = self.pasta / "01 - Braga" / "01.03_TST - Área" / np
+        esperar(lambda: (sub / f"{np} - plano.kml").is_file(), 30, "não exportou para a subpasta da parte")
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_sem_eixo(self):
+        p = self.abrir()
+        pedidos = []
+        p.pg.on("request", lambda q: "/api/voos/plano/calcular" in q.url and pedidos.append(q.url))
+        p.pg.click("#modo-voos [data-modo=plano]")
+        p.pg.select_option("#vp-voo", "v2")
+        esperar(lambda: "Desenhe primeiro o eixo" in (p.js("() => document.getElementById('plano-voos').textContent") or ""), msg="sem a mensagem")
+        time.sleep(0.8)
+        self.assertEqual(pedidos, [])
+        p.fechar()
+
+    def test_exportar(self):
+        p = self.abrir()
+        p.pg.click("#modo-voos [data-modo=plano]")
+        p.pg.select_option("#vp-voo", "v1")
+        esperar(lambda: p.js("() => !document.getElementById('vp-exportar').disabled"), 20, "não ficou pronto a exportar")
+        p.pg.click("#vp-exportar")
+        nv = "01.01_TST - Braga - Braga - Ensaio"
+        pv = self.pasta / "01 - Braga" / nv
+        esperar(lambda: (pv / f"{nv} - plano.kml").is_file(), 30, "não exportou")
+        self.assertTrue(any(f.suffix == ".kmz" for f in pv.iterdir()))
+        esperar(lambda: p.js("() => !!VOOS.voo().voo.plano?.exportado_em"), msg="sem a data da exportação")
+        self.assertEqual(p.erros, [])
+        p.fechar()

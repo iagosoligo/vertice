@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<script src="/api/idioma.js"></script><script src="/app/idioma.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Layout · Vértice</title>
+<link rel="icon" href="/app/vertice.svg">
+<link rel="stylesheet" href="/app/estilo.css">
+<style>
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 250px minmax(0, 1fr) 290px; }
+  .lado { background: var(--fundo); overflow-y: auto; min-height: 0; }
+  .lado.esq { border-right: 1px solid var(--linha); }
+  .lado.dir { border-left: 1px solid var(--linha); }
+  .lado section { padding: 12px 14px; border-bottom: 1px solid var(--linha-suave); }
+  .lado h2 { font-size: var(--t-m); font-weight: 600; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+  .lado h2 .folga { flex: 1; }
+  .tenue { color: var(--tenue); font-size: var(--t-xs); }
+  .campo { display: block; font-size: var(--t-xs); color: var(--suave); margin: 8px 0 0; }
+  .campo > input, .campo > select, .campo > textarea { display: block; width: 100%; margin-top: 3px; }
+  .linha-campos { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+  .botoes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  button.mini { padding: 3px 8px; font-size: var(--t-xs); }
+  textarea { resize: vertical; min-height: 54px; font: inherit; }
+  #lista-layouts .item { display: flex; gap: 6px; align-items: center; padding: 5px 6px; border-radius: var(--raio); cursor: pointer; font-size: var(--t-s); }
+  #lista-layouts .item:hover { background: var(--elevado); }
+  #lista-layouts .item.atual { background: var(--destaque-suave); outline: 1px solid var(--destaque-linha); }
+  #lista-layouts .item .nome { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #ferramentas { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  #ferramentas button.ativo { background: var(--destaque); color: var(--sobre-destaque); border-color: var(--destaque); }
+  #centro { position: relative; background: #3b4148; overflow: hidden; }
+  #folha { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: default; user-select: none; }
+  #folha.colocar { cursor: crosshair; }
+  #folha.arrastar { cursor: grabbing; }
+  #info { position: absolute; left: 10px; bottom: 8px; color: #d7dbdf; font-size: var(--t-xs); background: rgba(20,23,27,.75); padding: 3px 8px; border-radius: var(--raio); pointer-events: none; }
+  #vazio { position: absolute; inset: 0; display: grid; place-items: center; color: var(--suave); text-align: center; }
+  #avisos { position: fixed; right: 16px; bottom: 16px; display: grid; gap: 6px; z-index: 30; max-width: 420px; }
+  #avisos > div { background: var(--superficie); border: 1px solid var(--linha); border-left: 3px solid var(--info); padding: 8px 12px; border-radius: var(--raio); font-size: var(--t-s); box-shadow: var(--sombra); }
+  #avisos > div.erro { border-left-color: var(--erro); }
+  #avisos > div.ok { border-left-color: var(--ok); }
+  dialog { border: 1px solid var(--linha); border-radius: var(--raio-painel); background: var(--superficie); color: var(--texto); padding: 18px 20px; width: min(420px, 92vw); box-shadow: var(--sombra); }
+  dialog::backdrop { background: rgba(10, 12, 14, .6); }
+  dialog h2 { margin: 0 0 6px; font: 600 var(--t-l)/1.2 var(--letra-titulo); }
+  .atalhos { font-size: var(--t-xs); color: var(--tenue); line-height: 1.6; }
+  .atalhos kbd { font: inherit; color: var(--suave); border: 1px solid var(--linha); border-radius: 3px; padding: 0 4px; }
+</style>
+</head>
+<body>
+<header class="barra">
+  <a class="marca" href="/app/inicio.html"><img src="/app/vertice_simbolo.svg" alt="" width="22" height="22">Vértice</a>
+  <nav class="abas" aria-label="Separadores"><!-- os separadores vêm do barra.js, iguais em todas as páginas --></nav>
+  <span class="contexto" id="contexto"></span>
+  <div class="acoes">
+    <span id="estado-gravar" class="tenue"></span>
+    <button id="btn-desfazer" class="fantasma" title="Desfazer (Ctrl+Z)" disabled>↶</button>
+    <button id="btn-refazer" class="fantasma" title="Refazer (Ctrl+Y)" disabled>↷</button>
+    <button id="btn-gravar" class="principal" title="Gravar o layout (Ctrl+S)" disabled>Gravar</button>
+  </div>
+</header>
+<script src="/app/barra.js"></script>
+<main>
+  <aside class="lado esq">
+    <section>
+      <h2>Layouts<span class="folga"></span><button class="mini" id="b-novo">＋ Novo</button></h2>
+      <div id="lista-layouts"></div>
+    </section>
+    <section id="sec-folha" hidden>
+      <h2>Folha</h2>
+      <label class="campo">Nome<input type="text" id="f-nome"></label>
+      <div class="linha-campos">
+        <label class="campo">Tamanho<select id="f-folha"><option>A4</option><option>A3</option><option>A2</option><option>A1</option><option>A0</option></select></label>
+        <label class="campo">Orientação<select id="f-orient"><option value="paisagem">Ao baixo</option><option value="retrato">Ao alto</option></select></label>
+      </div>
+      <div class="botoes"><button class="mini" id="b-duplicar-lay">Duplicar</button><button class="mini perigo" id="b-apagar-lay">Apagar</button></div>
+    </section>
+    <section id="sec-ferr" hidden>
+      <h2>Acrescentar</h2>
+      <div id="ferramentas">
+        <button data-ferr="selecionar" class="ativo" title="Escolher, mover e escalar (Esc)">Selecionar</button>
+        <button data-ferr="texto" title="Clique onde fica o texto (T)">Texto</button>
+        <button data-ferr="retangulo" title="Arraste o retângulo (R)">Retângulo</button>
+        <button data-ferr="linha" title="Clique os pontos; Enter ou duplo clique acaba (L)">Linha</button>
+        <button data-ferr="imagem" title="Escolher uma imagem (PNG ou JPEG)">Imagem</button>
+        <button data-ferr="vista-gabinete" title="Uma janela para o desenho CAD do Gabinete (sempre o atual)">Vista do Gabinete</button>
+        <button data-ferr="vista-sigef" title="Uma janela para o desenho do SIGEF: parcelas, vértices, confrontantes, servidões (sempre o atual)">Vista do SIGEF</button>
+      </div>
+      <label class="campo" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="c-grelha" checked style="width:auto;margin:0"> Mover em passos de 0,5 mm (Alt = livre)</label>
+    </section>
+    <section id="sec-saidas" hidden>
+      <h2>Saídas</h2>
+      <div class="botoes"><button class="mini principal" id="b-pdf">PDF</button><button class="mini" id="b-dxf" title="Folha em mm, 1:1, para acabar no CAD">DXF</button><button class="mini" id="b-pasta">Abrir pasta</button></div>
+      <p class="tenue">Na pasta das saídas do projeto, em Layouts.</p>
+      <div id="sec-planta" hidden>
+        <label class="campo">Escala do desenho da planta<select id="f-esc-planta"></select></label>
+        <div class="botoes"><button class="mini" id="b-atualizar-planta" title="Refaz a planta com os dados de agora do SIGEF e mantém o que se editou aqui">Atualizar da planta do SIGEF</button></div>
+        <p class="tenue">Mantém os blocos movidos ou escalados, os textos mudados e o que se apagou ou acrescentou.</p>
+      </div>
+    </section>
+    <section>
+      <div class="atalhos">
+        <kbd>Clique</kbd> escolhe (o grupo todo); <kbd>Alt</kbd>+clique só a peça; <kbd>Shift</kbd>+clique junta.
+        Arrastar move; os cantos escalam. <kbd>Setas</kbd> 0,5 mm (<kbd>Shift</kbd> 5 mm). <kbd>Ctrl+D</kbd> duplica,
+        <kbd>Delete</kbd> apaga, <kbd>Ctrl+G</kbd> agrupa, <kbd>Ctrl+Shift+G</kbd> desagrupa. Roda do rato: zoom;
+        botão do meio ou <kbd>Espaço</kbd>+arrastar: mover a vista; <kbd>F</kbd> ajusta a folha.
+      </div>
+    </section>
+  </aside>
+  <div id="centro">
+    <svg id="folha" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div id="vazio">Escolha um layout à esquerda ou crie um novo.<br>Na página SIGEF, "Planta em layout" cria o layout da planta para editar aqui.</div>
+    <div id="info"></div>
+  </div>
+  <aside class="lado dir" id="painel"></aside>
+</main>
+<div id="avisos"></div>
+<script src="/app/layout.js"></script>
+<script src="/app/sobre.js"></script>
+</body>
+</html>

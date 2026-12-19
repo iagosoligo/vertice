@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vértice — topografia livre, do campo ao desenho</title>
+<meta name="description" content="Programa livre e gratuito de topografia: GNSS (PPP e triangulação), estação total, nuvens de pontos, superfícies, volumes, estradas, SIGEF e exportação para CAD.">
+<link rel="icon" href="vertice_simbolo.svg">
+<style>
+  :root { --fundo:#1c2126; --fundo-2:#20262b; --sup:#242a30; --linha:#3a434b; --texto:#e6e8ea; --suave:#9aa3ab;
+          --ouro:#f2c200; --ouro-h:#ffd22e; --letra:"Segoe UI Variable Text","Segoe UI",system-ui,Roboto,Arial,sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--fundo); color:var(--texto); font:16px/1.6 var(--letra); }
+  a { color:var(--ouro); }
+  .largura { max-width:1080px; margin:0 auto; padding:0 24px; }
+  header { position:sticky; top:0; z-index:5; background:rgba(28,33,38,.92); backdrop-filter:blur(8px); border-bottom:1px solid var(--linha); }
+  header .largura { display:flex; align-items:center; gap:24px; height:60px; }
+  header img { height:30px; }
+  header nav { margin-left:auto; display:flex; gap:22px; }
+  header nav a { color:var(--suave); text-decoration:none; font-size:15px; }
+  header nav a:hover { color:var(--texto); }
+  .heroi { position:relative; overflow:hidden; padding:96px 0 84px; border-bottom:1px solid var(--linha); }
+  .heroi::before { content:""; position:absolute; inset:0; background:url(relevo.svg) center/cover no-repeat; opacity:.13; }
+  .heroi .largura { position:relative; }
+  .heroi h1 { font-size:clamp(34px,5vw,54px); line-height:1.1; margin:0 0 18px; letter-spacing:-.02em; max-width:760px; }
+  .heroi h1 em { color:var(--ouro); font-style:normal; }
+  .heroi p { font-size:19px; color:var(--suave); max-width:640px; margin:0 0 34px; }
+  .botao { display:inline-flex; align-items:center; gap:10px; background:var(--ouro); color:#1c2126; font-weight:650;
+           padding:14px 26px; border-radius:8px; text-decoration:none; font-size:17px; }
+  .botao:hover { background:var(--ouro-h); }
+  .botao.sec { background:transparent; color:var(--texto); border:1px solid var(--linha); }
+  .botao.sec:hover { border-color:var(--ouro); }
+  .botoes { display:flex; flex-wrap:wrap; gap:14px; align-items:center; }
+  .nota { font-size:13.5px; color:var(--suave); margin-top:14px; }
+  .aviso { margin:44px auto 0; max-width:1080px; background:rgba(242,194,0,.1); border:1px solid rgba(242,194,0,.45);
+           border-radius:10px; padding:16px 20px; display:flex; gap:14px; align-items:flex-start; }
+  .aviso b { color:var(--ouro); }
+  section { padding:72px 0; border-bottom:1px solid var(--linha); }
+  section h2 { font-size:30px; margin:0 0 10px; letter-spacing:-.01em; }
+  section > .largura > p.intro { color:var(--suave); max-width:680px; margin:0 0 38px; }
+  .grelha { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:18px; }
+  .cartao { background:var(--sup); border:1px solid var(--linha); border-radius:10px; padding:22px; }
+  .cartao h3 { margin:0 0 8px; font-size:18px; display:flex; gap:10px; align-items:center; }
+  .cartao h3 span { color:var(--ouro); font-size:20px; }
+  .cartao p { margin:0; color:var(--suave); font-size:15px; }
+  .galeria { margin-top:44px; }
+  .galeria .palco { position:relative; aspect-ratio:16/9; border:1px solid var(--linha); border-radius:10px; overflow:hidden; background:#111518; }
+  .galeria figure { position:absolute; inset:0; margin:0; opacity:0; transition:opacity .8s; }
+  .galeria figure.ativa { opacity:1; }
+  .galeria img { width:100%; height:100%; object-fit:cover; object-position:top; display:block; }
+  .galeria figure.inteira img { object-fit:contain; background:#fff; }
+  .galeria .legenda { display:flex; gap:16px; align-items:flex-start; justify-content:space-between; margin-top:14px; min-height:52px; }
+  .galeria .legenda b { color:var(--texto); } .galeria .legenda p { margin:0; color:var(--suave); font-size:15px; max-width:820px; }
+  .galeria .pontos { display:flex; gap:8px; flex:none; padding-top:6px; }
+  .galeria .pontos button { width:11px; height:11px; border-radius:50%; border:0; background:var(--linha); cursor:pointer; padding:0; }
+  .galeria .pontos button.ativa { background:var(--ouro); }
+  .galeria .seta { position:absolute; top:50%; transform:translateY(-50%); width:42px; height:42px; border-radius:50%; border:0;
+                   background:rgba(28,33,38,.75); color:var(--texto); font-size:22px; cursor:pointer; opacity:0; transition:opacity .2s; }
+  .galeria .palco:hover .seta { opacity:1; } .galeria .seta.ant { left:14px; } .galeria .seta.seg { right:14px; }
+  .estado { display:grid; gap:4px; }
+  .estado .linha { display:grid; grid-template-columns:minmax(180px,260px) 104px 1fr; gap:18px; align-items:center;
+                   padding:12px 0; border-bottom:1px solid var(--linha); }
+  .estado .linha:last-child { border-bottom:0; }
+  .estado .nome { font-weight:600; }
+  .estado .carga { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; height:14px; }
+  .estado .carga i { border-radius:3px; background:var(--fundo-2); border:1px solid var(--linha); }
+  .estado .n1 i:nth-child(-n+1) { background:#e0564f; border-color:#e0564f; }
+  .estado .n2 i:nth-child(-n+2) { background:#4b9be8; border-color:#4b9be8; }
+  .estado .n3 i { background:#5cc46b; border-color:#5cc46b; }
+  .estado .desc { color:var(--suave); font-size:15px; }
+  .estado .desc b { color:var(--texto); font-weight:600; }
+  .chaves { display:flex; flex-wrap:wrap; gap:10px 26px; margin:0 0 26px; color:var(--suave); font-size:14px; }
+  .chaves span { display:flex; gap:9px; align-items:center; }
+  .chaves .carga { width:60px; height:11px; }
+  @media (max-width:700px) { .estado .linha { grid-template-columns:1fr 90px; } .estado .desc { grid-column:1 / -1; } }
+  .passos { counter-reset:p; display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:18px; }
+  .passos div { counter-increment:p; padding-left:52px; position:relative; }
+  .passos div::before { content:counter(p); position:absolute; left:0; top:0; width:36px; height:36px; border-radius:50%;
+                        background:var(--ouro); color:#1c2126; font-weight:700; display:grid; place-items:center; }
+  .passos b { display:block; margin-bottom:4px; }
+  .passos p { margin:0; color:var(--suave); font-size:15px; }
+  .versoes article { border-left:3px solid var(--ouro); padding:4px 0 4px 18px; margin-bottom:26px; }
+  .versoes h3 { margin:0; font-size:18px; } .versoes time { color:var(--suave); font-size:14px; }
+  .versoes ul { margin:8px 0 0; padding-left:20px; color:var(--suave); }
+  form { display:grid; gap:14px; max-width:620px; }
+  label { display:grid; gap:6px; font-size:14px; color:var(--suave); }
+  input, select, textarea { background:var(--fundo-2); border:1px solid var(--linha); color:var(--texto); border-radius:6px;
+                            padding:10px 12px; font:15px var(--letra); }
+  input:focus, select:focus, textarea:focus { outline:2px solid var(--ouro); outline-offset:-1px; }
+  textarea { min-height:120px; resize:vertical; }
+  footer { padding:40px 0; color:var(--suave); font-size:14px; }
+  footer .largura { display:flex; flex-wrap:wrap; gap:16px 30px; justify-content:space-between; }
+  @media (max-width:700px) { header nav { display:none; } .heroi { padding:64px 0 56px; } }
+</style>
+</head>
+<body>
+<header><div class="largura">
+  <img src="vertice.svg" alt="Vértice">
+  <nav><a href="#funcoes">O que faz</a><a href="#comecar">Começar</a><a href="#estado">Estado</a><a href="#novidades">Novidades</a><a href="#contacto">Sugestões e erros</a></nav>
+</div></header>
+
+<div class="heroi"><div class="largura">
+  <h1>Topografia <em>livre</em>, do campo ao desenho.</h1>
+  <p>Um programa gratuito e aberto, feito por um topógrafo para colegas: GNSS, estação total, nuvens de pontos,
+     superfícies, projeto e SIGEF, com saída para o seu CAD.</p>
+  <div class="botoes">
+    <a class="botao" href="#descarregar">⬇ Descarregar para Windows</a>
+    <a class="botao sec" href="#funcoes">Ver o que faz</a>
+  </div>
+  <div class="nota">Versão 0.8.3 · Windows 10 e 11 · em português (PT e BR), inglês e espanhol · licença AGPL-3.0</div>
+</div></div>
+
+<div class="largura"><div class="aviso">
+  <span>📡</span>
+  <div><b>IBGE-PPP fora do ar?</b> O Vértice processa as suas bases GNSS por PPP com os produtos do IGS e por
+  triangulação com a RBMC, e entrega em SIRGAS2000. Use-o para não parar o trabalho; quando o IBGE voltar, compare
+  os dois resultados no próprio programa. <i>O PPP do Vértice não é o serviço oficial do IBGE.</i></div>
+</div></div>
+
+<section id="funcoes"><div class="largura">
+  <h2>O que faz</h2>
+  <p class="intro">Tudo o que um levantamento pede, num só programa, sem licenças nem assinaturas.</p>
+  <div class="grelha">
+    <div class="cartao"><h3><span>📡</span>GNSS estático</h3><p>RINEX, estações RBMC/ReNEP, base por triangulação ou PPP, rovers, RTK corrigido, satélites × tempo com cortes e relatório.</p></div>
+    <div class="cartao"><h3><span>📐</span>Redes de estação total</h3><p>Ajustamento de poligonais por mínimos quadrados, cadernetas, fixos e ponderados, monografias em PDF.</p></div>
+    <div class="cartao"><h3><span>☁️</span>Nuvens de pontos</h3><p>Drone e LiDAR SLAM: registo, correção da trajetória, classificação e superfícies.</p></div>
+    <div class="cartao"><h3><span>⛰️</span>Superfícies e volumes</h3><p>Modelos do terreno, curvas de nível, perfis, secções e volumes de aterro e escavação.</p></div>
+    <div class="cartao"><h3><span>🛣️</span>Projeto</h3><p>Estradas, rotundas, ligações, drenagem e ajustes de pormenor, com implantação.</p></div>
+    <div class="cartao"><h3><span>🗺️</span>SIGEF / INCRA</h3><p>Imóveis rurais, vértices com métodos e precisões, códigos do credenciado e ficheiros para o SIGEF.</p></div>
+    <div class="cartao"><h3><span>✈️</span>Planos de voo</h3><p>Voos por blocos, com as zonas de restrição de Portugal e do Brasil (DECEA).</p></div>
+    <div class="cartao"><h3><span>📤</span>Saídas</h3><p>DXF para o ZWCAD/AutoCAD, CSV, KML, LandXML e relatórios em HTML/PDF.</p></div>
+  </div>
+  <div class="galeria" id="galeria">
+    <div class="palco"><button class="seta ant" aria-label="Anterior">‹</button><button class="seta seg" aria-label="Seguinte">›</button></div>
+    <div class="legenda"><p></p><div class="pontos"></div></div>
+  </div>
+</div></section>
+
+<section id="comecar"><div class="largura" id="descarregar">
+  <h2>Começar</h2>
+  <p class="intro">Três passos e está a trabalhar.</p>
+  <div class="passos">
+    <div><b>Descarregue o instalador</b><p>Um único ficheiro para Windows. Há também uma versão portátil, sem instalar.</p></div>
+    <div><b>Instale</b><p>Se o Windows avisar “O Windows protegeu o seu PC”, clique em <i>Mais informações → Executar assim mesmo</i>.</p></div>
+    <div><b>Crie um projeto</b><p>Importe os seus pontos ou o RINEX e siga o manual incluído no programa (botão “?”).</p></div>
+  </div>
+  <div class="botoes" style="margin-top:36px">
+    <a class="botao" href="#">⬇ Instalador 0.8.3</a>
+    <a class="botao sec" href="#">Versão portátil (zip)</a>
+  </div>
+</div></section>
+
+<section id="estado"><div class="largura">
+  <h2>Estado de cada ferramenta</h2>
+  <p class="intro">Com franqueza: o que já foi usado em trabalhos reais e o que ainda está a ser posto à prova.</p>
+  <div class="chaves">
+    <span><span class="carga"><i></i><i></i><i></i></span> Planeado</span>
+    <span><span class="carga n1"><i></i><i></i><i></i></span> Em desenvolvimento (ainda não disponível)</span>
+    <span><span class="carga n2"><i></i><i></i><i></i></span> Pronto, a validar em trabalhos reais</span>
+    <span><span class="carga n3"><i></i><i></i><i></i></span> Pronto e validado</span>
+  </div>
+  <div class="estado" id="lista-estado"></div>
+</div></section>
+
+<section id="novidades"><div class="largura versoes">
+  <h2>Novidades</h2>
+  <p class="intro">O que muda em cada versão, em poucas palavras.</p>
+  <article><h3>Em preparação</h3><time>dezembro de 2026</time>
+    <ul><li>GNSS: gráfico satélites × tempo, com cortes de satélites e de períodos.</li>
+        <li>GNSS: escolha do modelo de velocidades (VEMOS2009, o do IBGE-PPP).</li>
+        <li>GNSS: pontos RTK corrigidos pela base e envio para o SIGEF.</li></ul></article>
+  <article><h3>Versão 0.8.3</h3><time>dezembro de 2026</time>
+    <ul><li>Separadores GNSS, Redes e Planeador de Voos.</li><li>Programa em quatro línguas.</li></ul></article>
+</div></section>
+
+<section id="contacto"><div class="largura">
+  <h2>Sugestões e erros</h2>
+  <p class="intro">Encontrou um erro ou falta-lhe alguma coisa? Diga-nos — não precisa de conta em lado nenhum.</p>
+  <form onsubmit="event.preventDefault(); alert('Rascunho: o formulário ainda não envia.');">
+    <label>O seu nome<input name="nome" required></label>
+    <label>Email (para lhe respondermos)<input name="email" type="email"></label>
+    <label>É sobre…<select name="tipo"><option>Um erro</option><option>Uma ideia ou pedido</option><option>Uma dúvida</option></select></label>
+    <label>Conte o que aconteceu (que separador, o que fez, o que esperava)<textarea name="mensagem" required></textarea></label>
+    <div><button class="botao" type="submit">Enviar</button></div>
+  </form>
+</div></section>
+
+<script>
+/* Galeria: as capturas alternam sozinhas a cada 6 s (pára ao passar o rato). "inteira": mostra a imagem toda (folhas). */
+const CAPTURAS = [
+  { img: "img/visualizador.webp", titulo: "Visualizador de nuvens", texto: "Nuvem de drone e de LiDAR SLAM do mesmo parque, juntas e georreferenciadas. Marca pontos com código diretamente na nuvem, com a origem de cada leitura." },
+  { img: "img/sigef.webp", titulo: "SIGEF", texto: "Imóvel rural sobre o satélite, com as parcelas certificadas do INCRA à volta, confrontantes, matrículas e os códigos dos vértices do credenciado." },
+  { img: "img/planta.webp", titulo: "Planta georreferenciada", texto: "A planta sai pronta: memorial descritivo, planta de situação, confrontantes para assinar, legenda e carimbo.", inteira: true },
+  { img: "img/voos.webp", titulo: "Planeador de voos", texto: "Plano de voo por blocos com as zonas de restrição do DECEA e as linhas elétricas; calcula o GSD, as fotos, o tempo e exporta para o DJI Fly." },
+  { img: "img/drenagem.webp", titulo: "Drenagem", texto: "Coletores, caixas e bocas de lobo sobre as curvas de nível, com o perfil longitudinal em baixo: inclinações, soleiras e profundidades." },
+];
+/* Estado das ferramentas: nivel 0 = planeado, 1 = em desenvolvimento, 2 = pronto a validar, 3 = pronto e validado. */
+const ESTADO = [
+  { nome: "Visualizador de nuvens", nivel: 3, texto: "Nuvens de drone e SLAM, marcação de pontos com códigos, cortes e camadas." },
+  { nome: "Pontos, superfícies e volumes", nivel: 2, texto: "Modelos do terreno, curvas, perfis, secções e volumes." },
+  { nome: "Desenho CAD e saídas", nivel: 2, texto: "Desenho com camadas da Biblioteca; DXF, CSV, KML e LandXML." },
+  { nome: "Estradas, rotundas e ligações", nivel: 2, texto: "Traçado, perfil, secções tipo e implantação." },
+  { nome: "Drenagem e ajustes", nivel: 2, texto: "Coletores, sarjetas, bocas de lobo e ajustes de pormenor." },
+  { nome: "Registo de nuvens (SLAM)", nivel: 2, texto: "Posição automática, ICP, ajuste em bloco e correção da trajetória pelos pontos da estação." },
+  { nome: "SIGEF", nivel: 2, texto: "Imóveis, vértices, desmembramentos, plantas, memoriais e notas devolutivas." },
+  { nome: "GNSS — base (PPP e triangulação)", nivel: 2, texto: "<b>A validar contra o IBGE-PPP:</b> a 2–8 cm nos primeiros ensaios." },
+  { nome: "GNSS — rovers e RTK", nivel: 2, texto: "Rovers contra a base, pontos RTK corrigidos e envio para o SIGEF." },
+  { nome: "Redes de estação total", nivel: 2, texto: "Ajustamento MMQ de poligonais e monografias em PDF." },
+  { nome: "Planeador de voos", nivel: 2, texto: "Blocos, zonas de Portugal e do Brasil, exportação para o drone." },
+  { nome: "Fotogrametria", nivel: 1, texto: "Em desenvolvimento." },
+  { nome: "Manual do utilizador", nivel: 1, texto: "Ajuda por separador já no programa; o manual completo está a ser escrito." },
+  { nome: "Classificação de nuvens", nivel: 0, texto: "Solo, vegetação e edifícios automáticos." },
+  { nome: "Linhas automáticas", nivel: 0, texto: "Bordos, muros e lancis tirados da nuvem." },
+];
+(function () {
+  const g = document.getElementById("galeria"), palco = g.querySelector(".palco"), leg = g.querySelector(".legenda p"), pts = g.querySelector(".pontos");
+  CAPTURAS.forEach((c, i) => {
+    const f = document.createElement("figure"); if (c.inteira) f.className = "inteira";
+    f.innerHTML = `<img src="${c.img}" alt="${c.titulo}" loading="${i ? "lazy" : "eager"}">`; palco.insertBefore(f, palco.firstChild);
+    const b = document.createElement("button"); b.setAttribute("aria-label", c.titulo); b.onclick = () => ir(i, true); pts.appendChild(b);
+  });
+  const figs = [...palco.querySelectorAll("figure")].reverse(), bots = [...pts.children];
+  let atual = 0, parado = false, relogio;
+  function ir(i, manual) {
+    atual = (i + CAPTURAS.length) % CAPTURAS.length;
+    figs.forEach((f, k) => f.classList.toggle("ativa", k === atual)); bots.forEach((b, k) => b.classList.toggle("ativa", k === atual));
+    leg.innerHTML = `<b>${CAPTURAS[atual].titulo}.</b> ${CAPTURAS[atual].texto}`;
+    if (manual) { clearInterval(relogio); relogio = setInterval(() => parado || ir(atual + 1), 6000); }
+  }
+  g.querySelector(".ant").onclick = () => ir(atual - 1, true); g.querySelector(".seg").onclick = () => ir(atual + 1, true);
+  palco.onmouseenter = () => (parado = true); palco.onmouseleave = () => (parado = false);
+  ir(0, true);
+  document.getElementById("lista-estado").innerHTML = ESTADO.map((e) =>
+    `<div class="linha"><span class="nome">${e.nome}</span><span class="carga n${e.nivel}" title="${["Planeado", "Em desenvolvimento", "Pronto, a validar", "Pronto e validado"][e.nivel]}"><i></i><i></i><i></i></span><span class="desc">${e.texto}</span></div>`).join("");
+})();
+</script>
+
+<footer><div class="largura">
+  <span>Vértice — software livre (AGPL-3.0), feito em Viana do Castelo.</span>
+  <span><a href="#">Código-fonte</a> · <a href="#">Manual</a> · <a href="#">Licença</a></span>
+</div></footer>
+</body>
+</html>

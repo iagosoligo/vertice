@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+	<meta charset="utf-8">
+	<script src="/api/idioma.js"></script><script src="/app/idioma.js"></script>
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+	<title>Vértice</title>
+	<link rel="icon" href="/app/vertice.svg">
+
+	<link rel="stylesheet" type="text/css" href="../potree/build/potree/potree.css">
+	<link rel="stylesheet" type="text/css" href="../potree/libs/jquery-ui/jquery-ui.min.css">
+	<link rel="stylesheet" type="text/css" href="../potree/libs/openlayers3/ol.css">
+	<link rel="stylesheet" type="text/css" href="../potree/libs/spectrum/spectrum.css">
+	<link rel="stylesheet" type="text/css" href="../potree/libs/jstree/themes/mixed/style.css">
+	<link rel="stylesheet" href="/app/estilo.css">
+	<link rel="stylesheet" href="/app/janelas.css">
+	<style>
+	/* ---- Visualizador: barra de cima + nuvem + painel lateral com ícones ---- */
+	:root { --lado-painel: 330px; --lado-rail: 68px; }
+	html, body { height: 100%; margin: 0; overflow: hidden; }
+	body > .barra { position: fixed; top: 0; left: 0; right: 0; z-index: 10005; }
+	.potree_container { position: absolute !important; left: 0 !important; top: var(--altura-barra) !important;
+		right: calc(var(--lado-painel) + var(--lado-rail)) !important; bottom: 0 !important; width: auto !important; height: auto !important; }
+	body:has(#vz-rail[data-recolhido]) .potree_container { right: var(--lado-rail) !important; }
+
+	/* o painel do picker passa a ser o painel lateral, encostado à direita */
+	#pk-painel {
+		top: var(--altura-barra) !important; right: var(--lado-rail) !important; bottom: 0 !important;
+		width: var(--lado-painel) !important; max-height: none !important; padding: 0 !important;
+		border: 0 !important; border-left: 1px solid var(--linha) !important; border-radius: 0 !important;
+		background: var(--fundo) !important; font: 13px/1.45 var(--letra) !important; z-index: 10004 !important;
+	}
+	body:has(#vz-rail[data-recolhido]) #pk-painel { display: none; }
+	#pk-painel > .pk-voltar, #pk-painel .pk-cabecalho { display: none !important; }
+	#pk-painel > [role=tabpanel] { padding: 0 0 20px; }
+	#pk-painel .titulo-painel {
+		position: sticky; top: 0; z-index: 2; background: var(--fundo); margin: 0;
+		padding: 14px 16px 10px; border-bottom: 1px solid var(--linha-suave);
+		font: 600 var(--t-l)/1.2 var(--letra-titulo); color: var(--texto);
+	}
+	#pk-painel .vz-seccao { padding: 12px 16px 14px; border-bottom: 1px solid var(--linha-suave); }
+	#pk-painel .vz-seccao:last-child { border-bottom: 0; }
+	/* os blocos de cada ferramenta: o mesmo espaço e títulos iguais */
+	#pk-painel [role=tabpanel] > div[id$="-bloco"], #pk-painel [role=tabpanel] > details[id$="-bloco"] {
+		border: 0 !important; border-bottom: 1px solid var(--linha-suave) !important; margin: 0 !important;
+		padding: 12px 16px 14px !important;
+	}
+	#pk-painel .ct-titulo, #pk-painel .af-titulo, #pk-painel .hz-titulo, #pk-painel .cx-titulo,
+	#pk-painel .cm-titulo, #pk-painel #cr-bloco > summary, #pk-painel .pj-titulo strong {
+		color: var(--texto) !important; font-size: 14px !important; font-weight: 600; margin: 0 0 8px !important;
+	}
+	#pk-painel #cr-bloco > summary { margin: 0 !important; cursor: pointer; }
+	#pk-painel #cr-bloco[open] > summary { margin-bottom: 8px !important; }
+	#pk-painel button { font: inherit; }
+	#pk-painel input[type=text], #pk-painel input[type=number], #pk-painel select {
+		background: var(--campo); border-color: var(--linha); color: var(--texto); }
+	#pk-desc { font-size: 18px !important; padding: 8px 10px !important; }
+	#pk-codigos { grid-template-columns: repeat(3, 1fr) !important; }
+	#pk-codigos button { padding: 6px 2px !important; }
+	#pk-lista { max-height: none !important; }
+	#pk-painel .vz-exportar { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: end; margin-top: 4px; }
+	#pk-painel .vz-exportar label { margin-top: 0; }
+	#pk-exportar { padding: 7px 12px; border-radius: 4px; cursor: pointer; }
+	#pk-limpar { margin-top: 16px !important; background: transparent !important; }
+
+	/* barra de ícones */
+	#vz-rail { position: fixed; top: var(--altura-barra); right: 0; bottom: 0; z-index: 10004; width: var(--lado-rail); }
+	/* ligar o pick fica sempre à vista, na barra de cima */
+	.barra #pk-modo { padding: 6px 14px; font-size: 13px; min-width: 120px; }
+	.barra .vz-proximo { color: var(--suave); font-size: 13px; }
+	.barra .vz-proximo strong { color: var(--texto); }
+	/* as janelas de perfil, afinar e corte horizontal ficam abaixo da barra */
+	#ct-janela, #af-janela, #hz-janela { font-family: var(--letra); }
+	#potree_quick_buttons { top: 10px !important; }
+	/* o menu do Potree com as cores do programa */
+	#sidebar_root { background: var(--fundo-2) !important; color: var(--texto); font-family: var(--letra);
+		border-right: 1px solid var(--linha); }
+	#potree_menu.accordion > h3 { background: var(--superficie) !important; color: var(--texto) !important;
+		border: 0 !important; border-bottom: 1px solid var(--linha) !important; font-family: var(--letra); }
+	#potree_menu.accordion > h3:hover { background: var(--elevado) !important; }
+	#potree_menu .ui-state-active { background: var(--destaque) !important; border-color: var(--destaque) !important; color: var(--sobre-destaque) !important; }
+	#potree_menu .ui-slider-handle { background: var(--destaque) !important; border-color: var(--destaque) !important; border-radius: 50%; }
+	#potree_menu button { font-size: 13px; }
+	</style>
+</head>
+
+<body>
+	<header class="barra">
+		<a class="marca" href="/app/inicio.html"><img src="/app/vertice_simbolo.svg" alt="" width="22" height="22">Vértice</a>
+		<nav class="abas" aria-label="Separadores"><!-- os separadores vêm do barra.js, iguais em todas as páginas --></nav>
+		<span class="contexto" id="vz-contexto">Visualizador</span>
+		<div class="acoes">
+			<span class="vz-proximo" id="vz-proximo"></span>
+			<span id="vz-pick-sitio"></span>
+		</div>
+	</header>
+<script src="/app/barra.js"></script>
+	<script src="../potree/libs/jquery/jquery-3.1.1.min.js"></script>
+	<script src="../potree/libs/spectrum/spectrum.js"></script>
+	<script src="../potree/libs/jquery-ui/jquery-ui.min.js"></script>
+	<script src="../potree/libs/other/BinaryHeap.js"></script>
+	<script src="../potree/libs/tween/tween.min.js"></script>
+	<script src="../potree/libs/d3/d3.js"></script>
+	<script src="../potree/libs/proj4/proj4.js"></script>
+	<script src="../potree/libs/openlayers3/ol.js"></script>
+	<script src="../potree/libs/i18next/i18next.js"></script>
+	<script src="../potree/libs/jstree/jstree.js"></script>
+	<script src="../potree/libs/copc/index.js"></script>
+	<script src="../potree/build/potree/potree.js"></script>
+	<script src="../potree/libs/plasio/js/laslaz.js"></script>
+
+	<div class="potree_container" style="position: absolute; width: 100%; height: 100%; left: 0px; top: 0px;">
+		<div id="potree_render_area" style="background-image: url('../potree/build/potree/resources/images/background.jpg');"></div>
+		<div id="potree_sidebar_container"></div>
+	</div>
+
+
+	<div class="rail" id="vz-rail" role="tablist" aria-orientation="vertical" aria-label="Painéis" data-subabas="visualizador" data-recolher="#vz-rail">
+		<button role="tab" data-aba="pontos" title="Pickar pontos"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="1.2"/></svg><span>Pick</span></button>
+		<button role="tab" data-aba="lista" title="Pontos: visualização, lista, procura, seleção, edição e exportação"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg><span>Pontos</span></button>
+		<button role="tab" data-aba="grupos" id="vz-tab-grupos" title="Grupos de pontos: criar, editar, mostrar e selecionar"><svg viewBox="0 0 24 24"><circle cx="7" cy="8" r="3"/><circle cx="17" cy="8" r="3"/><circle cx="12" cy="17" r="3"/><path d="M9.5 10l1.5 4.5M14.5 10L13 14.5M10 8h4"/></svg><span>Grupos</span></button>
+		<button role="tab" data-aba="camadas" title="Nuvens, classes, vista, keypoints e grupos"><svg viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5z"/><path d="M2 12.5l10 5 10-5"/><path d="M2 17l10 5 10-5"/></svg><span>Camadas</span></button>
+		<button role="tab" data-aba="cortes" title="Perfil, corte horizontal e caixa 3D"><svg viewBox="0 0 24 24"><path d="M3 17c3 0 4-6 9-6s6 6 9 6"/><path d="M12 3v18" stroke-dasharray="2 2.5"/></svg><span>Cortes</span></button>
+		<button role="tab" data-aba="solo" title="Afinar e corrigir a classificação do solo"><svg viewBox="0 0 24 24"><path d="M2 16c4-3 7 1 10-2s6-1 10-3"/><path d="M2 20h20"/><path d="M7 11V6M7 6l-2 2M7 6l2 2M16 9V4"/></svg><span>Solo</span></button>
+	</div>
+	<!-- painéis vazios: o script de baixo põe lá os blocos que o picker e as ferramentas criam -->
+	<template id="vz-paineis">
+		<div role="tabpanel" data-aba="pontos" data-de="visualizador"><h2 class="titulo-painel">Pick</h2></div>
+		<div role="tabpanel" data-aba="lista" data-de="visualizador"><h2 class="titulo-painel">Pontos</h2></div>
+		<div role="tabpanel" data-aba="grupos" data-de="visualizador"><h2 class="titulo-painel">Grupos de pontos</h2></div>
+		<div role="tabpanel" data-aba="camadas" data-de="visualizador"><h2 class="titulo-painel">Camadas e vista</h2></div>
+		<div role="tabpanel" data-aba="cortes" data-de="visualizador"><h2 class="titulo-painel">Cortes</h2></div>
+		<div role="tabpanel" data-aba="solo" data-de="visualizador"><h2 class="titulo-painel">Solo</h2></div>
+		<div role="tabpanel" data-aba="registo" data-de="visualizador"><h2 class="titulo-painel">Registo e georreferenciação</h2></div>
+	</template>
+
+	<script type="module">
+		// Só cria o visualizador. Quem carrega as nuvens é o projeto.js,
+		// tanto para uma nuvem (?nuvem=...) como para um projeto (?projeto=...).
+		window.viewer = new Potree.Viewer(document.getElementById("potree_render_area"));
+
+		viewer.setEDLEnabled(true);
+		viewer.setFOV(60);
+		viewer.setPointBudget(3_000_000);
+		viewer.loadSettingsFromURL();
+
+		viewer.loadGUI(() => {
+			viewer.setLanguage(window.IDIOMA?.atual === "es" ? "es" : "en");   // o Potree não tem português: fica o inglês
+			$("#menu_appearance").next().show();
+		});
+	</script>
+
+	<script src="codigos.js"></script>
+	<script src="picker.js"></script>
+	<script src="projeto.js"></script>
+	<script src="camadas.js"></script>
+	<script src="exportar_keypoints.js"></script>
+	<script src="correcao.js"></script>
+	<script src="corte.js"></script>
+	<script src="afinamento.js"></script>
+	<script src="horizontal.js"></script>
+	<script src="caixa.js"></script>
+	<script src="zona_keypoints.js"></script>
+	<script src="visualizador_paineis.js"></script>
+	<script src="grupos_gestor.js"></script>
+	<script src="visualizador_grupos.js"></script>
+<script src="/app/sobre.js"></script>
+<script src="/app/saidas.js"></script>
+</body>
+</html>

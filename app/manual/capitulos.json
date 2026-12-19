@@ -1,0 +1,14 @@
+[
+ {"id": "inicio", "titulo": "Início", "paginas": ["inicio.html"]},
+ {"id": "gabinete", "titulo": "Gabinete", "paginas": ["topo.html"]},
+ {"id": "sigef", "titulo": "SIGEF", "paginas": ["sigef.html"]},
+ {"id": "gnss", "titulo": "GNSS", "paginas": ["gnss.html"]},
+ {"id": "redes", "titulo": "Redes", "paginas": ["redes.html"]},
+ {"id": "voos", "titulo": "Planeador de Voos", "paginas": ["voos.html"]},
+ {"id": "projeto", "titulo": "Projeto", "paginas": ["projeto.html"]},
+ {"id": "visualizador", "titulo": "Visualizador", "paginas": ["visualizador.html"]},
+ {"id": "registo", "titulo": "Registo", "paginas": ["registo.html"]},
+ {"id": "fotogrametria", "titulo": "Fotogrametria", "paginas": ["fotogrametria.html"]},
+ {"id": "biblioteca", "titulo": "Biblioteca", "paginas": ["regras.html"]},
+ {"id": "layout", "titulo": "Layout", "paginas": ["layout.html"]}
+]

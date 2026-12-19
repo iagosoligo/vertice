@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<script src="/api/idioma.js"></script><script src="/app/idioma.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Redes · Vértice</title>
+<link rel="icon" href="/app/vertice.svg">
+<link rel="stylesheet" href="/app/estilo.css">
+<style>
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 250px minmax(0, 1fr) 420px; }
+  .lado { background: var(--fundo); overflow-y: auto; min-height: 0; }
+  #esq { border-right: 1px solid var(--linha); display: flex; flex-direction: column; }
+  #painel { padding-bottom: 40px; }
+  .lado section, #painel section { padding: 12px 14px 14px; border-bottom: 1px solid var(--linha-suave); }
+  h2 { font-size: var(--t-m); font-weight: 600; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+  h2 .folga { flex: 1; }
+  h3 { font-size: var(--t-s); font-weight: 600; margin: 10px 0 4px; display: flex; gap: 8px; align-items: center; }
+  .suave { color: var(--suave); font-size: var(--t-s); }
+  .tenue { color: var(--tenue); font-size: var(--t-xs); }
+  .botoes { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  #lista-redes { padding: 6px 8px; }
+  .item { padding: 7px 9px; border-radius: var(--raio); cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+  .item:hover { background: var(--elevado); }
+  .item.atual { background: var(--elevado); box-shadow: inset 3px 0 0 var(--destaque); }
+  .grelha { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 10px; }
+  .grelha label { font-size: var(--t-xs); color: var(--suave); }
+  .grelha label input, .grelha label select { display: block; width: 100%; margin-top: 2px; }
+  table.t { width: 100%; border-collapse: collapse; font-size: var(--t-s); }
+  table.t th { text-align: left; color: var(--suave); font-weight: 500; padding: 2px 4px; white-space: nowrap; }
+  table.t td { padding: 1px 2px; border-bottom: 1px solid var(--linha-suave); }
+  table.t td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  table.t input { width: 100%; min-width: 50px; padding: 2px 4px; }
+  table.t input[type=checkbox] { width: auto; min-width: 0; }
+  table.t tr.desligada input { color: var(--tenue); }
+  .estacao { border: 1px solid var(--linha-suave); border-radius: var(--raio); padding: 6px 8px; margin: 8px 0; }
+  .estacao .cab { display: flex; gap: 8px; align-items: center; font-size: var(--t-s); }
+  .estacao .cab input { width: 110px; }
+  .mal { color: var(--erro); font-weight: 600; }
+  .bom { color: var(--ok); }
+  .alerta { margin: 6px 0; padding: 6px 9px; border-left: 3px solid #ffb347; background: rgba(255, 179, 71, .08); font-size: var(--t-s); }
+  .congelado { font-size: var(--t-xs); color: #5fb4ff; }
+  #vista { border-left: 1px solid var(--linha); position: relative; background: #12161a; min-height: 0; }
+  #esquema { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #legenda { position: absolute; left: 10px; bottom: 8px; font-size: var(--t-xs); color: var(--suave); }
+  .logos { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .logos span { display: inline-flex; gap: 4px; align-items: center; padding: 2px 6px; border: 1px solid var(--linha-suave); border-radius: var(--raio); font-size: var(--t-xs); }
+  textarea[data-mono] { width: 100%; min-height: 60px; font: inherit; }
+  #avisos { position: fixed; z-index: 20; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; max-width: 420px; }
+  #avisos > div { background: var(--elevado); border: 1px solid var(--linha); border-left: 3px solid var(--info); border-radius: var(--raio); padding: 8px 12px; font-size: var(--t-s); }
+  #avisos > div.erro { border-left-color: var(--erro); }
+  #avisos > div.ok { border-left-color: var(--ok); }
+</style>
+</head>
+<body>
+<header class="barra">
+  <a class="marca" href="/app/inicio.html"><img src="/app/vertice_simbolo.svg" alt="" width="22" height="22">Vértice</a>
+  <nav class="abas" aria-label="Separadores"><!-- os separadores vêm do barra.js, iguais em todas as páginas --></nav>
+  <span class="contexto" id="contexto"></span>
+  <div class="acoes"></div>
+</header>
+<script src="/app/barra.js"></script>
+
+<main>
+  <aside id="esq" class="lado">
+    <section>
+      <h2>Redes</h2>
+      <div class="botoes" style="margin-top:0">
+        <button id="btn-nova" class="principal" title="Rede nova, para introduzir as observações à mão">Nova rede</button>
+        <button id="btn-fbk" title="Caderneta (field book) do Civil 3D: pontos conhecidos, estações e leituras">Importar caderneta (.fbk)…</button>
+        <button id="btn-monografias" title="Caderno de monografias dos vértices (PDF, uma página por vértice)">Monografias…</button>
+      </div>
+      <p class="tenue">Ajustamento de poligonais e redes de estação total por mínimos quadrados: estação livre, ré e vante,
+        irradiações, duplo caminhamento e pontos GNSS (fixos ou ponderados).</p>
+    </section>
+    <div id="lista-redes"></div>
+  </aside>
+  <div id="painel" class="lado"></div>
+  <div id="vista"><canvas id="esquema"></canvas><div id="legenda"></div></div>
+</main>
+
+<div id="avisos"></div>
+<script src="/app/redes.js"></script>
+<script src="/app/sobre.js"></script>
+</body>
+</html>

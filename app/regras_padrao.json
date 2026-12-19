@@ -1,0 +1,182 @@
+{
+  "config": {
+    "escala": 500,
+    "altura_texto_mm": 1.5,
+    "tamanho_x_mm": 1.0,
+    "decimais_cota": 2,
+    "anotacoes_em_z0": true,
+    "estilo_texto": "Arial"
+  },
+  "regra_geral": {
+    "nome": "Geral",
+    "camada": "TOP_Pontos levantados",
+    "simbolo": {
+      "tipo": "x"
+    },
+    "etiqueta": {
+      "campos": [
+        "numero",
+        "cota",
+        "descricao"
+      ],
+      "cor": 7
+    }
+  },
+  "regras": [
+    {
+      "nome": "Poste EDP",
+      "codigos": [
+        "EDP"
+      ],
+      "camada": "TOP_Poste de electricidade",
+      "simbolo": {
+        "tipo": "bloco",
+        "bloco": "EDP",
+        "cor": 6
+      },
+      "etiqueta": null
+    },
+    {
+      "nome": "Muro",
+      "codigos": [
+        "M"
+      ],
+      "camada": "TOP_Muro",
+      "simbolo": {
+        "tipo": "x"
+      },
+      "etiqueta": null
+    },
+    {
+      "nome": "Terreno natural",
+      "codigos": [
+        "TN"
+      ],
+      "camada": "TOP_Cotas",
+      "simbolo": {
+        "tipo": "x"
+      },
+      "etiqueta": {
+        "campos": [
+          "cota"
+        ],
+        "cor": 5
+      }
+    },
+    {
+      "nome": "Soleira",
+      "codigos": [
+        "SOL"
+      ],
+      "camada": "TOP_Soleira",
+      "simbolo": {
+        "tipo": "x"
+      },
+      "etiqueta": {
+        "campos": [
+          "cota"
+        ],
+        "cor": 3
+      }
+    },
+    {
+      "nome": "Caixa",
+      "codigos": [
+        "CX"
+      ],
+      "camada": "TOP_Caixas",
+      "simbolo": {
+        "tipo": "x+bloco",
+        "bloco": "CX",
+        "cor": 4
+      },
+      "etiqueta": null
+    },
+    {
+      "nome": "Keypoints da nuvem",
+      "codigos": [
+        "KP"
+      ],
+      "camada": "TOP_Keypoints",
+      "simbolo": {
+        "tipo": "nenhum"
+      },
+      "etiqueta": null
+    }
+  ],
+  "blocos": {
+    "EDP": {
+      "unidades": "papel_mm",
+      "descricao": "Circulo pequeno com seta a 45 graus",
+      "elementos": [
+        {
+          "tipo": "circulo",
+          "centro": [
+            0,
+            0
+          ],
+          "raio": 0.75
+        },
+        {
+          "tipo": "linha",
+          "de": [
+            0.53,
+            0.53
+          ],
+          "ate": [
+            1.77,
+            1.77
+          ]
+        },
+        {
+          "tipo": "linha",
+          "de": [
+            1.77,
+            1.77
+          ],
+          "ate": [
+            1.27,
+            1.63
+          ]
+        },
+        {
+          "tipo": "linha",
+          "de": [
+            1.77,
+            1.77
+          ],
+          "ate": [
+            1.63,
+            1.27
+          ]
+        }
+      ]
+    },
+    "CX": {
+      "unidades": "reais_m",
+      "descricao": "Circulo de 0.50 m de diametro",
+      "elementos": [
+        {
+          "tipo": "circulo",
+          "centro": [
+            0,
+            0
+          ],
+          "raio": 0.25
+        }
+      ]
+    }
+  },
+  "superficie": {
+    "exportar_triangulos": true,
+    "camada_triangulos": "TOP_Superficie",
+    "cor_triangulos": 9,
+    "camada_mestras": "TOP_Curvas mestras",
+    "cor_mestras": 1,
+    "camada_secundarias": "TOP_Curvas secundarias",
+    "cor_secundarias": 3,
+    "camada_etiquetas_curvas": "TOP_Curvas cotas",
+    "cor_etiquetas_curvas": 1,
+    "altura_texto_curvas_mm": 1.5
+  }
+}

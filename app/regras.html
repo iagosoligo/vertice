@@ -1,0 +1,1055 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<script src="/api/idioma.js"></script><script src="/app/idioma.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biblioteca · Vértice</title>
+<link rel="icon" href="/app/vertice.svg">
+<link rel="stylesheet" href="/app/estilo.css">
+<style>
+  :root {
+    --verde: #f2c200;        /* destaque do programa */
+    --verde-claro: rgba(242, 194, 0, 0.14);
+    --tinta: #e6e8ea;
+    --suave: #9aa3ab;
+    --painel: #1c2126;
+    --linha: #3a434b;
+    --branco: #242a30;
+    --cad: #12161a;
+    --aviso: #f2c200;
+    --aviso-fundo: rgba(242, 194, 0, 0.10);
+    --perigo: #ff8a8a;
+  }
+  [hidden] { display: none !important; }
+  .cartoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 10px; }
+  .cartao { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 1px solid var(--linha); border-radius: 6px;
+            background: var(--branco); font-size: 13px; color: var(--suave); }
+  .cartao canvas { width: 100%; height: auto; border-radius: 4px; }
+  .cartao strong { color: var(--tinta); font-size: 14px; word-break: break-all; }
+  .cartao button { margin-top: 4px; }
+  .cartao.escolha { cursor: pointer; }
+  .cartao .linha-esc { display: flex; align-items: center; gap: 6px; }
+  .alerta { color: var(--perigo); font-weight: 400; }
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; grid-template-rows: auto auto 1fr; }
+
+  /* faixa de separadores da biblioteca */
+  .faixa { display: flex; align-items: center; gap: 16px; padding: 0 12px 0 8px; background: var(--fundo-2);
+           border-bottom: 1px solid var(--linha); flex-wrap: wrap; }
+  .faixa .modos { display: flex; gap: 2px; align-self: stretch; }
+  .faixa .modos button { background: transparent; border: 0; border-radius: 0; color: var(--suave); font-weight: 600;
+           padding: 10px 14px 11px; position: relative; }
+  .faixa .modos button:hover:not(:disabled) { background: transparent; color: var(--texto); }
+  .faixa .modos button:active:not(:disabled) { transform: none; }
+  .faixa .modos button::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 3px;
+           border-radius: 3px 3px 0 0; }
+  .faixa .modos button[aria-pressed=true] { color: var(--texto); }
+  .faixa .modos button[aria-pressed=true]::after { background: var(--destaque); }
+  .faixa .acoes { margin-left: auto; display: flex; gap: 8px; align-items: center; padding: 6px 0; }
+  #estado:not(:empty) { padding: 3px 10px; border-radius: 999px; background: var(--superficie); }
+
+  main { display: grid; grid-template-columns: 300px 1fr 360px; min-height: 0; }
+  @media (max-width: 1100px) { main { grid-template-columns: 260px 1fr; } #lado-direito { grid-column: 1 / -1; } }
+  @media (max-width: 720px) { main { grid-template-columns: 1fr; } }
+  /* cada modo mostra só o que lhe interessa: Blocos usa a largura toda; Desenho fica com a pré-visualização */
+  body[data-modo="blocos"] #lista, body[data-modo="blocos"] #lado-direito, body[data-modo="config"] #lista { display: none; }
+  body[data-modo="blocos"] main { grid-template-columns: 1fr; }
+  body[data-modo="config"] main { grid-template-columns: 1fr 360px; }
+  body[data-modo="camadas"] #lista, body[data-modo="camadas"] #lado-direito { display: none; }
+  body[data-modo="camadas"] main { grid-template-columns: 1fr; }
+  .tab-cam { width: 100%; border-collapse: collapse; margin: 8px 0 12px; font-size: 13px; }
+  .tab-cam th { text-align: left; font-weight: 500; color: var(--suave); padding: 4px 6px; border-bottom: 1px solid var(--linha); }
+  .tab-cam td { padding: 4px 6px; border-bottom: 1px solid var(--linha); vertical-align: middle; }
+  .tab-cam input[type=text] { width: 100%; min-width: 0; } .tab-cam input[type=color] { width: 30px; height: 24px; padding: 0; border: 1px solid #3a434b; background: none; }
+  .tab-cam td.uso { color: var(--suave); font-size: 12px; max-width: 260px; } .tab-cam button:disabled { opacity: .3; cursor: not-allowed; } .tab-cam .tracejada-amostra { display: inline-block; width: 46px; border-top: 2px dashed currentColor; vertical-align: middle; }
+  .tab-cam .continua-amostra { display: inline-block; width: 46px; border-top: 2px solid currentColor; vertical-align: middle; }
+
+  /* lista de regras */
+  #lista { border-right: 1px solid var(--linha); background: var(--branco); display: flex; flex-direction: column; min-height: 0; }
+  #lista .topo { padding: 12px 14px 8px; display: flex; align-items: center; gap: 8px; }
+  #lista .topo h2 { font-size: 14px; font-weight: 600; margin: 0; }
+  #lista .topo small { color: var(--suave); }
+  #lista ol { list-style: none; margin: 0; padding: 0 8px 8px; overflow-y: auto; flex: 1; counter-reset: r; }
+  #lista li {
+    display: grid; grid-template-columns: 22px 14px 1fr auto; align-items: center; gap: 8px;
+    padding: 7px 8px; border-radius: 4px; cursor: pointer; border: 1px solid transparent;
+  }
+  #lista li::before { counter-increment: r; content: counter(r); color: var(--suave); font-size: 13px; text-align: right; }
+  #lista li.geral::before { content: "—"; }
+  #lista li:hover { background: var(--painel); }
+  #lista li.ativa { background: var(--verde-claro); border-color: var(--destaque-linha); box-shadow: inset 3px 0 0 var(--verde); }
+  #lista li .amostra { width: 12px; height: 12px; border-radius: 2px; border: 1px solid #0003; }
+  #lista li .nome { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #lista li .cods { color: var(--suave); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 90px; }
+  #lista li.geral { margin-top: 6px; border-top: 1px dashed var(--linha); border-radius: 0 0 4px 4px; }
+  #lista .rodape { padding: 10px 14px; border-top: 1px solid var(--linha); display: flex; gap: 6px; flex-wrap: wrap; }
+  #lista .ajuda { padding: 0 14px 12px; color: var(--suave); font-size: 13px; }
+
+  /* editor */
+  #editor { overflow-y: auto; padding: 20px 26px 40px; min-width: 0; }
+  #editor h2 { font: 600 var(--t-xl)/1.25 var(--letra-titulo); margin: 0 0 4px; }
+  #editor .sub { color: var(--suave); margin: 0 0 18px; max-width: 62ch; }
+  fieldset { border: 0; padding: 0; margin: 0 0 22px; }
+  legend { font-weight: 600; font-size: 15px; margin-bottom: 10px; padding: 0; }
+  .grelha { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 18px; }
+  label { display: block; font-size: 13px; color: var(--suave); margin-bottom: 4px; }
+  input[type=text], input[type=number], select {
+    width: 100%; font: inherit; color: var(--tinta); padding: 6px 8px;
+    border: 1px solid var(--linha); border-radius: 4px; background: var(--cad);
+  }
+  input:focus, select:focus { border-color: var(--verde); outline: none; box-shadow: 0 0 0 2px var(--verde-claro); }
+  .nota { font-size: 13px; color: var(--suave); margin-top: 4px; }
+  .cores { display: flex; gap: 4px; flex-wrap: wrap; }
+  .cores button {
+    width: 28px; height: 28px; padding: 0; border-radius: 3px; border: 2px solid transparent;
+    position: relative; font-size: 10px; color: #000a;
+  }
+  .cores button[aria-pressed=true] { border-color: var(--tinta); box-shadow: 0 0 0 2px var(--branco) inset; }
+  .cores button.bylayer { width: auto; padding: 0 8px; background: var(--branco); border: 1px solid var(--linha); color: var(--tinta); font-size: 12px; }
+  .cores button.bylayer[aria-pressed=true] { border: 2px solid var(--tinta); }
+  .campos { display: flex; flex-direction: column; gap: 6px; max-width: 360px; }
+  .campo { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: var(--branco); border: 1px solid var(--linha); border-radius: 4px; }
+  .campo label { margin: 0; color: var(--tinta); font-size: 14px; flex: 1; display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .campo button { padding: 2px 8px; font-size: 13px; }
+  .interruptor { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .interruptor label { margin: 0; color: var(--tinta); font-size: 14px; }
+  .aviso { background: var(--aviso-fundo); color: var(--aviso); padding: 8px 12px; border-radius: 4px; font-size: 14px; margin-bottom: 16px; max-width: 70ch; }
+  .aviso:empty { display: none; }
+  .acoes-regra { display: flex; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--linha); padding-top: 16px; }
+
+  /* lado direito: pré-visualização e teste */
+  #lado-direito { border-left: 1px solid var(--linha); background: var(--branco); overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 20px; }
+  #lado-direito h3 { font-size: 15px; margin: 0 0 8px; }
+  .previa { background: var(--cad); border-radius: 4px; overflow: hidden; }
+  .previa canvas { display: block; width: 100%; height: auto; aspect-ratio: 680 / 480; }
+  .previa .legenda { color: #9AA6B2; font-size: 12px; padding: 6px 10px; border-top: 1px solid #ffffff14; }
+  #resultado-teste { margin-top: 8px; padding: 10px 12px; border-radius: 4px; background: var(--painel); font-size: 14px; }
+  #resultado-teste strong { color: var(--verde); }
+  #conflitos ul { margin: 0; padding-left: 18px; font-size: 14px; color: var(--aviso); }
+  #conflitos p { margin: 0; font-size: 14px; color: var(--suave); }
+  #estado { font-size: 13px; color: var(--suave); }
+  input[type=file] { display: none; }
+  @media (prefers-reduced-motion: no-preference) { #lista li { transition: background .12s; } }
+  /* biblioteca de códigos */
+  textarea { width: 100%; font: inherit; color: var(--tinta); padding: 6px 8px; border: 1px solid var(--linha);
+    border-radius: 4px; background: var(--cad); resize: vertical; }
+  textarea:focus { border-color: var(--verde); outline: none; box-shadow: 0 0 0 2px var(--verde-claro); }
+  #lista li .cods kbd { display: inline-block; min-width: 16px; margin-right: 6px; padding: 0 4px; border: 1px solid var(--verde);
+    border-radius: 3px; color: var(--verde); font: 600 12px/16px "Segoe UI", sans-serif; text-align: center; }
+  .caixa-estilo { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--linha); border-radius: 6px; background: var(--branco); }
+  .partilha { margin: 10px 0 0; font-size: 13px; color: var(--aviso); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; max-width: 70ch; }
+  .partilha button { font-size: 13px; padding: 3px 10px; }
+  .estilos { display: flex; flex-direction: column; gap: 6px; }
+  .estilo { border: 1px solid var(--linha); border-radius: 6px; background: var(--branco); padding: 8px 10px; }
+  .estilo.aberto { border-color: var(--verde); }
+  .estilo-cab { display: grid; grid-template-columns: minmax(160px, 1.2fr) 1.4fr 1.4fr auto; gap: 10px; align-items: center; }
+  .estilo-cab .nota { margin: 0; overflow: hidden; text-overflow: ellipsis; }
+  .estilo-cab .botoes { display: flex; gap: 6px; }
+  .estilo-cab .botoes button { font-size: 13px; padding: 3px 10px; }
+  .estilo .caixa-estilo { background: var(--painel); }
+  @media (max-width: 1300px) { .estilo-cab { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<header class="barra">
+  <a class="marca" href="/app/inicio.html"><img src="/app/vertice_simbolo.svg" alt="" width="22" height="22">Vértice</a>
+  <nav class="abas" aria-label="Separadores"><!-- os separadores vêm do barra.js, iguais em todas as páginas --></nav>
+</header>
+<script src="/app/barra.js"></script>
+<div class="faixa">
+  <div class="modos" aria-label="Biblioteca">
+    <button id="btn-codigos" aria-pressed="true" title="O que cada código de ponto faz: camada, símbolo, etiqueta, atalho no picker">Códigos de pontos</button>
+    <button id="btn-estilos" aria-pressed="false" title="Estilos de ponto e de etiqueta com nome, usados pelos códigos e pelos grupos">Estilos</button>
+    <button id="btn-blocos" aria-pressed="false" title="Blocos partilhados: importados de DXF ou guardados a partir do CAD; servem de símbolo de ponto e no CAD">Blocos</button>
+    <button id="btn-camadas" aria-pressed="false" title="Camadas padrão: nome, cor e tipo de linha, usadas no DXF e propostas no CAD, nos códigos, grupos e cotas">Camadas</button>
+    <button id="btn-config" aria-pressed="false" title="Escala e alturas de texto: valem para pontos, parcelas, perfis e o desenho CAD">Desenho</button>
+  </div>
+  <div class="acoes">
+    <span id="estado">A carregar a biblioteca…</span>
+    <button id="btn-repor" class="fantasma">Repor padrão</button>
+    <button class="primario" id="btn-guardar">Guardar</button>
+  </div>
+</div>
+
+<main>
+  <nav id="lista" aria-label="Códigos">
+    <div class="topo"><h2>Códigos</h2><small>o primeiro que encaixa ganha</small></div>
+    <ol id="ol-regras"></ol>
+    <div class="ajuda">Pontos com códigos que não estão aqui usam o geral. A tecla amarela é o atalho no picker.</div>
+    <div class="rodape">
+      <button id="btn-nova">Novo código</button>
+      <button id="btn-subir" title="Subir na ordem" aria-label="Subir código">▲</button>
+      <button id="btn-descer" title="Descer na ordem" aria-label="Descer código">▼</button>
+    </div>
+  </nav>
+
+  <section id="editor" aria-live="polite"></section>
+
+  <aside id="lado-direito">
+    <div>
+      <h3>Pré-visualização</h3>
+      <div class="previa">
+        <canvas id="cv" width="680" height="480" aria-label="Pré-visualização do símbolo e etiqueta"></canvas>
+        <div class="legenda" id="legenda-previa"></div>
+      </div>
+    </div>
+    <div>
+      <h3>Testar uma descrição</h3>
+      <input type="text" id="teste" placeholder="ex.: EDP 23, sol porta, ARV pinheiro" value="EDP 23">
+      <div id="resultado-teste"></div>
+    </div>
+    <div id="conflitos">
+      <h3>Verificação</h3>
+      <div id="conflitos-corpo"></div>
+    </div>
+  </aside>
+</main>
+
+<script>
+/* ============================================================
+   Códigos · biblioteca única (atalhos do picker + estilos do DXF)
+   Gravada em projetos\biblioteca.topo.json (ver biblioteca.py)
+   ============================================================ */
+const PADRAO = {
+  versao: 2,
+  config: { escala: 500, altura_texto_mm: 1.5, tamanho_x_mm: 1.0, decimais_cota: 2, anotacoes_em_z0: true, estilo_texto: "Arial" },
+  blocos: {},
+  estilos_ponto: { "X": { tipo: "x" } },
+  estilos_etiqueta: { "Cota · branco": { campos: ["cota"], cor: 7 } },
+  codigos: [{ nome: IDIOMA.t("Terreno natural"), codigos: ["TN"], camada: "TOP_Cotas", estilo_ponto: "X", estilo_etiqueta: "Cota · branco", atalho: { tecla: "1", codigo: "TN" } }],
+  geral: { nome: IDIOMA.t("Geral"), camada: "TOP_Pontos levantados", estilo_ponto: "X", estilo_etiqueta: "Cota · branco" }
+};
+const ACI = { 1:"#FF0000", 2:"#FFFF00", 3:"#00FF00", 4:"#00FFFF", 5:"#0000FF", 6:"#FF00FF", 7:"#FFFFFF", 8:"#808080", 9:"#C0C0C0" };
+const NOMES_COR = { 1: IDIOMA.t("vermelho"), 2: IDIOMA.t("amarelo"), 3: IDIOMA.t("verde"), 4: IDIOMA.t("ciano"), 5: IDIOMA.t("azul"), 6: IDIOMA.t("magenta"), 7: IDIOMA.t("branco"), 8: IDIOMA.t("cinza escuro"), 9: IDIOMA.t("cinza claro"), 256: IDIOMA.t("PorCamada") };
+const CAMPOS = { numero: IDIOMA.t("Número do ponto"), cota: IDIOMA.t("Cota"), descricao: IDIOMA.t("Descrição completa"), codigo: IDIOMA.t("Só o código"), origem: IDIOMA.t("Origem do ponto") };
+const ORIGENS_PADRAO = ["Drone", "SLAM", "LiDAR estático", "GNSS", "Estação total", "Keypoints", "CSV"];
+const TIPOS_SIMBOLO = { "x": IDIOMA.t("X (point do AutoCAD)"), "cruz": IDIOMA.t("Cruz (+)"), "circulo": IDIOMA.t("Círculo"), "bloco": IDIOMA.t("Bloco"), "x+bloco": IDIOMA.t("X + bloco"), "nenhum": IDIOMA.t("Sem símbolo") };
+
+
+const TECLAS = ["1","2","3","4","5","6","7","8","9","0"];
+
+let dados = structuredClone(PADRAO);
+let sel = 0;              // índice em dados.codigos; dados.codigos.length = geral
+let modo = "codigo";      // "codigo" | "estilos" | "config" | "blocos"
+let alterado = false;
+let estiloAberto = null;  // no modo estilos: "p:nome" ou "e:nome"
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+function aciHex(n) {
+  if (ACI[n]) return ACI[n];
+  if (n >= 250 && n <= 255) { const g = [51, 91, 132, 173, 214, 255][n - 250]; return `rgb(${g},${g},${g})`; }
+  if (n < 10 || n > 249) return ACI[7];
+  const h = Math.floor((n - 10) / 10) * 15, k = (n - 10) % 10;
+  const v = [1, 1, .65, .65, .5, .5, .3, .3, .15, .15][k], sat = k % 2 ? .5 : 1;
+  const f = (m) => { const kk = (m + h / 60) % 6; return Math.round(255 * (v - v * sat * Math.max(0, Math.min(kk, 4 - kk, 1)))); };
+  return `rgb(${f(5)},${f(3)},${f(1)})`;
+}
+
+const corHex = c => aciHex(c);
+
+function itemAtual() { return sel >= dados.codigos.length ? dados.geral : dados.codigos[sel]; }
+function ehGeral() { return sel >= dados.codigos.length; }
+function todos() { return [...dados.codigos, dados.geral]; }
+function marcar() { alterado = true; $("#estado").textContent = IDIOMA.t("Alterações por guardar"); }
+const temWild = p => /[*?]/.test(p);
+
+/* ------------------------------------------------------------ estilos */
+function estiloPonto(c) { return dados.estilos_ponto[c.estilo_ponto] || { tipo: "x" }; }
+function estiloEtiqueta(c) { return c.estilo_etiqueta ? dados.estilos_etiqueta[c.estilo_etiqueta] || null : null; }
+function usos(tipo, nome) {
+  const k = tipo === "p" ? "estilo_ponto" : "estilo_etiqueta";
+  return todos().filter(c => c[k] === nome);
+}
+function mapaEstilos(tipo) { return tipo === "p" ? dados.estilos_ponto : dados.estilos_etiqueta; }
+function nomeLivre(tipo, base) {
+  const m = mapaEstilos(tipo); let n = base, k = 2;
+  while (m[n]) n = `${base} (${k++})`;
+  return n;
+}
+function novoEstilo(tipo, base, conteudo) {
+  const n = nomeLivre(tipo, base);
+  mapaEstilos(tipo)[n] = conteudo;
+  return n;
+}
+function renomearEstilo(tipo, antigo, novo) {
+  novo = novo.trim();
+  const m = mapaEstilos(tipo);
+  if (!novo || novo === antigo) return false;
+  if (m[novo]) { alert(IDIOMA.t("Já existe um estilo chamado “{novo}”.", { novo })); return false; }
+  const k = tipo === "p" ? "estilo_ponto" : "estilo_etiqueta";
+  const novoMapa = {};
+  for (const [n, v] of Object.entries(m)) novoMapa[n === antigo ? novo : n] = v;   // mantém a ordem
+  if (tipo === "p") dados.estilos_ponto = novoMapa; else dados.estilos_etiqueta = novoMapa;
+  for (const c of todos()) if (c[k] === antigo) c[k] = novo;
+  if (estiloAberto === `${tipo}:${antigo}`) estiloAberto = `${tipo}:${novo}`;
+  return true;
+}
+function resumoPonto(s) {
+  if (!s) return "—";
+  const t = TIPOS_SIMBOLO[s.tipo] || s.tipo;
+  return s.tipo.includes("bloco") ? `${t} ${s.bloco || "?"}, ${NOMES_COR[s.cor ?? 256] || IDIOMA.t("cor {n}", { n: s.cor })}` : t;
+}
+function resumoEtiqueta(e) {
+  if (!e) return IDIOMA.t("Sem etiqueta");
+  return `${e.campos.map(c => CAMPOS[c]).join(" / ") || IDIOMA.t("sem campos")}, ${NOMES_COR[e.cor ?? 256] || IDIOMA.t("cor {n}", { n: e.cor })}`;
+}
+
+/* ------------------------------------------------------------ correspondência (igual ao topo.py) */
+function wildcardParaRegex(p) {
+  let r = "";
+  for (const ch of p.toUpperCase()) {
+    if (ch === "*") r += ".*";
+    else if (ch === "?") r += ".";
+    else r += ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp("^" + r + "$");
+}
+const MODOS_COTA = [["exato", IDIOMA.t("Exata (ponto clicado)")], ["solo", IDIOMA.t("Mediana do solo")], ["baixo", IDIOMA.t("Mais baixa")], ["alto", IDIOMA.t("Mais alta")]];
+function cotaPick(c) { const p = c.cota_pick || {}; return { modo: p.modo || "exato", raio: +p.raio || 0.15 }; }
+function codigoDe(desc) { const p = String(desc).trim().split(/\s+/); return p[0] ? p[0].toUpperCase() : ""; }
+function escolher(desc) {
+  const cod = codigoDe(desc);
+  for (let i = 0; i < dados.codigos.length; i++)
+    for (const p of dados.codigos[i].codigos)
+      if (p && wildcardParaRegex(p).test(cod)) return { item: dados.codigos[i], indice: i, padrao: p };
+  return { item: dados.geral, indice: dados.codigos.length, padrao: null };
+}
+
+/* ------------------------------------------------------------ lista */
+function corAmostra(c) {
+  const s = estiloPonto(c), e = estiloEtiqueta(c);
+  if (s.tipo && s.tipo.includes("bloco") && s.cor && s.cor !== 256) return corHex(s.cor);
+  if (e && e.cor && e.cor !== 256) return corHex(e.cor);
+  return corHex(7);
+}
+function desenharLista() {
+  const ol = $("#ol-regras");
+  ol.innerHTML = todos().map((c, i) => {
+    const geral = i === dados.codigos.length, t = c.atalho?.tecla;
+    return `<li class="${geral ? "geral" : ""} ${i === sel && modo === "codigo" ? "ativa" : ""}" data-i="${i}" tabindex="0" role="button" aria-current="${i === sel}">
+      <span class="amostra" style="background:${corAmostra(c)}"></span>
+      <span class="nome">${esc(c.nome || "(sem nome)")}</span>
+      <span class="cods">${t ? `<kbd title="${IDIOMA.t("Tecla {t} no picker", { t })}">${t}</kbd>` : ""}${geral ? "restantes" : esc((c.codigos || []).join(", "))}</span></li>`;
+  }).join("");
+  ol.querySelectorAll("li").forEach(li => {
+    const ir = () => { sel = +li.dataset.i; modo = "codigo"; tudo(); };
+    li.onclick = ir;
+    li.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ir(); } };
+  });
+  $("#btn-subir").disabled = modo !== "codigo" || ehGeral() || sel === 0;
+  $("#btn-descer").disabled = modo !== "codigo" || ehGeral() || sel >= dados.codigos.length - 1;
+  for (const [id, m] of [["#btn-codigos","codigo"],["#btn-estilos","estilos"],["#btn-blocos","blocos"],["#btn-camadas","camadas"],["#btn-config","config"]])
+    $(id).setAttribute("aria-pressed", modo === m);
+}
+
+/* ------------------------------------------------------------ peças do editor */
+function seletorCores(id, atual, permitirPorCamada = true) {
+  const opcoes = [1,2,3,4,5,6,7,8,9];
+  let h = `<div class="cores" role="group" id="${id}">`;
+  for (const c of opcoes)
+    h += `<button type="button" data-cor="${c}" aria-pressed="${atual === c}" title="${c} · ${NOMES_COR[c]}" aria-label="${IDIOMA.t("Cor {c}, {c2}", { c, c2: NOMES_COR[c] })}" style="background:${ACI[c]}"></button>`;
+  if (permitirPorCamada) h += `<button type="button" class="bylayer" data-cor="256" aria-pressed="${atual === 256 || atual == null}">${IDIOMA.t("PorCamada")}</button>`;
+  return h + "</div>";
+}
+function ligarCores(id, aoMudar) {
+  document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => { aoMudar(+b.dataset.cor); marcar(); tudo(); });
+}
+function camadasExistentes() { return [...new Set([...(dados.camadas || []).map(c => c.nome), ...todos().map(c => c.camada)].filter(Boolean))]; }
+function ordemCampos(etq) {
+  const base = etq._ordem || [...etq.campos, ...Object.keys(CAMPOS).filter(c => !etq.campos.includes(c))];
+  return [...base.filter(c => CAMPOS[c]), ...Object.keys(CAMPOS).filter(c => !base.includes(c))];
+}
+
+// editor do conteúdo de um estilo de ponto (px = prefixo dos ids)
+function htmlEditorPonto(px, s) {
+  const blocos = Object.keys(dados.blocos || {}), temBloco = s.tipo.includes("bloco");
+  return `<div class="grelha">
+      <div><label for="${px}-tipo">${IDIOMA.t("Tipo")}</label><select id="${px}-tipo">
+        ${Object.entries(TIPOS_SIMBOLO).map(([k,v]) => `<option value="${k}" ${s.tipo===k?"selected":""}>${v}</option>`).join("")}
+      </select></div>
+      ${temBloco ? `<div><label for="${px}-bloco">${IDIOMA.t("Bloco")}</label><select id="${px}-bloco">
+        ${blocos.length ? blocos.map(b => `<option value="${esc(b)}" ${s.bloco===b?"selected":""}>${esc(b)} · ${esc(dados.blocos[b].descricao||"")}</option>`).join("")
+                        : `<option value="">${IDIOMA.t("(ainda não há blocos)")}</option>`}
+      </select></div>` : ""}
+    </div>
+    ${temBloco ? `<div style="margin-top:12px"><label>${IDIOMA.t("Cor do bloco")}</label>${seletorCores(px + "-cor", s.cor ?? 256)}</div>` : ""}
+    ${s.tipo.includes("x") ? `<div class="nota" style="margin-top:8px">${IDIOMA.t("O X usa a cor da camada e o tamanho definido na configuração do desenho.")}</div>` : ""}`;
+}
+function ligarEditorPonto(px, s) {
+  const blocos = Object.keys(dados.blocos || {});
+  $(`#${px}-tipo`).onchange = e => {
+    s.tipo = e.target.value;
+    if (s.tipo.includes("bloco") && !s.bloco) s.bloco = blocos[0];
+    marcar(); tudo();
+  };
+  if (s.tipo.includes("bloco")) {
+    $(`#${px}-bloco`).onchange = e => { s.bloco = e.target.value; marcar(); tudo(); };
+    ligarCores(`${px}-cor`, c => s.cor = c);
+  }
+}
+function htmlEditorEtiqueta(px, etq) {
+  return `<label>${IDIOMA.t("Campos, pela ordem em que aparecem de cima para baixo")}</label>
+    <div class="campos" id="${px}-campos">${ordemCampos(etq).map((c, i) => `
+      <div class="campo">
+        <label><input type="checkbox" data-campo="${c}" ${etq.campos.includes(c)?"checked":""}>${CAMPOS[c]}</label>
+        <button type="button" data-sobe="${c}" ${i===0?"disabled":""} aria-label="${IDIOMA.t("Subir {c}", { c: CAMPOS[c] })}">▲</button>
+      </div>`).join("")}
+    </div>
+    <div style="margin-top:12px"><label>${IDIOMA.t("Cor do texto")}</label>${seletorCores(px + "-cor", etq.cor ?? 256)}</div>`;
+}
+function ligarEditorEtiqueta(px, etq) {
+  const caixa = $(`#${px}-campos`);
+  caixa.querySelectorAll("[data-campo]").forEach(cb => cb.onchange = () => {
+    etq.campos = ordemCampos(etq).filter(c => caixa.querySelector(`[data-campo="${c}"]`).checked);
+    marcar(); tudo();
+  });
+  caixa.querySelectorAll("[data-sobe]").forEach(b => b.onclick = () => {
+    const ordem = ordemCampos(etq), c = b.dataset.sobe, i = ordem.indexOf(c);
+    [ordem[i-1], ordem[i]] = [ordem[i], ordem[i-1]];
+    etq._ordem = ordem;
+    etq.campos = ordem.filter(x => etq.campos.includes(x));
+    marcar(); tudo();
+  });
+  ligarCores(`${px}-cor`, c => etq.cor = c);
+}
+function notaPartilha(tipo, nome, item) {
+  const outros = usos(tipo, nome).filter(c => c !== item).map(c => c.nome);
+  if (!outros.length) return `<p class="nota">${IDIOMA.t("Só este código usa o estilo “{nome}”.", { nome: esc(nome) })}</p>`;
+  return `<p class="partilha">${outros.length === 1 ? IDIOMA.t("Partilhado com {lista}. Mudar aqui muda também esse código.", { lista: esc(outros.join(", ")) })
+    : IDIOMA.t("Partilhado com {lista}. Mudar aqui muda também esses códigos.", { lista: esc(outros.join(", ")) })}
+    <button type="button" id="sep-${tipo}">${IDIOMA.t("Separar (cópia só para este)")}</button></p>`;
+}
+
+/* ------------------------------------------------------------ editor de um código */
+function desenharEditor() {
+  const ed = $("#editor");
+  if (modo === "config") return desenharConfig(ed);
+  if (modo === "camadas") return desenharCamadas(ed);
+  if (modo === "blocos") return desenharBlocos(ed);
+  if (modo === "estilos") return desenharEstilos(ed);
+  const c = itemAtual(), geral = ehGeral();
+  if (!dados.estilos_ponto[c.estilo_ponto]) c.estilo_ponto = Object.keys(dados.estilos_ponto)[0];
+  const s = estiloPonto(c), etq = estiloEtiqueta(c);
+  const fixos = (c.codigos || []).filter(p => !temWild(p));
+  const donoTecla = t => dados.codigos.find(o => o !== c && o.atalho?.tecla === t);
+
+  ed.innerHTML = `
+    <h2>${esc(c.nome || IDIOMA.t("(sem nome)"))}</h2>
+    <p class="sub">${geral
+      ? IDIOMA.t("Aplicado aos pontos que nenhum código apanha e aos pontos onde se força o estilo geral.")
+      : IDIOMA.t("Os pontos cuja primeira palavra da descrição encaixa num destes códigos ficam com esta camada e estes estilos.")}</p>
+    <div class="aviso" id="aviso-regra"></div>
+
+    <fieldset>
+      <legend>${IDIOMA.t("Identificação")}</legend>
+      <div class="grelha">
+        <div><label for="f-nome">${IDIOMA.t("Nome")}</label><input type="text" id="f-nome" value="${esc(c.nome)}"></div>
+        ${geral ? "" : `<div><label for="f-cod">${IDIOMA.t("Códigos")}</label><input type="text" id="f-cod" value="${esc((c.codigos||[]).join(", "))}">
+          <div class="nota">${IDIOMA.t("Separados por vírgula. Aceita * e ?, por exemplo AR* ou POSTE?.")}</div></div>`}
+        <div><label for="f-camada">${IDIOMA.t("Camada")}</label><input type="text" id="f-camada" list="dl-camadas" value="${esc(c.camada)}">
+          <datalist id="dl-camadas">${camadasExistentes().map(x => `<option value="${esc(x)}">`).join("")}</datalist></div>
+      </div>
+    </fieldset>
+
+    ${geral ? "" : `<fieldset>
+      <legend>${IDIOMA.t("Atalho no picker")}</legend>
+      <div class="grelha">
+        <div><label for="f-tecla">${IDIOMA.t("Tecla")}</label><select id="f-tecla">
+          <option value="">${IDIOMA.t("Sem atalho")}</option>
+          ${TECLAS.map(t => { const d = donoTecla(t);
+            return `<option value="${t}" ${c.atalho?.tecla===t?"selected":""}>${t}${d ? " · agora em " + esc(d.nome) : ""}</option>`; }).join("")}
+        </select></div>
+        ${c.atalho ? `<div><label for="f-tcod">${IDIOMA.t("Código que a tecla escreve")}</label><select id="f-tcod">
+          ${fixos.length ? fixos.map(p => `<option ${c.atalho.codigo===p?"selected":""}>${esc(p)}</option>`).join("")
+                         : `<option value="">${IDIOMA.t("(acrescente um código sem * nem ?)")}</option>`}
+        </select></div>` : ""}
+      </div>
+      <div class="nota">${IDIOMA.t("No visualizador, a tecla escolhida põe este código na descrição do ponto. Se a tecla já estiver noutro código, passa para este.")}</div>
+    </fieldset>`}
+
+    <fieldset>
+      <legend>${IDIOMA.t("Cota no pick")}</legend>
+      <div class="grelha">
+        <div><label for="f-cmodo">${IDIOMA.t("Como se calcula a cota")}</label><select id="f-cmodo">
+          ${MODOS_COTA.map(([v, t]) => `<option value="${v}" ${cotaPick(c).modo===v?"selected":""}>${t}</option>`).join("")}
+        </select></div>
+        <div><label for="f-craio">${IDIOMA.t("Raio à volta do clique (m)")}</label><input type="text" inputmode="decimal" id="f-craio"
+          value="${String(cotaPick(c).raio).replace(".", ",")}" ${cotaPick(c).modo==="exato"?"disabled":""}></div>
+      </div>
+      <div class="nota">No visualizador, a cota do ponto sai dos pontos da nuvem que caem neste raio horizontal (só das camadas e classes ligadas).
+        Mediana do solo: pontos de classe 2, ideal para terreno sob vegetação. Mais baixa / mais alta: o ponto mais baixo (ou alto) que tenha
+        pelo menos mais 2 pontos a menos de 5 cm na vertical, para ignorar pontos soltos de ruído; serve para pé de talude, topo de muro, beiral…
+        O X e o Y são os do clique. Shift+clique no visualizador usa sempre a cota exata.</div>
+    </fieldset>
+
+    <fieldset>
+      <legend>${IDIOMA.t("Estilo do ponto")}</legend>
+      <div class="grelha"><div><label for="f-ep">${IDIOMA.t("Estilo")}</label><select id="f-ep">
+        ${Object.keys(dados.estilos_ponto).map(n => `<option value="${esc(n)}" ${c.estilo_ponto===n?"selected":""}>${esc(n)}</option>`).join("")}
+        <option value="__novo">${IDIOMA.t("Novo estilo…")}</option>
+      </select></div></div>
+      ${notaPartilha("p", c.estilo_ponto, c)}
+      <div class="caixa-estilo">${htmlEditorPonto("ep", s)}</div>
+    </fieldset>
+
+    <fieldset>
+      <legend>${IDIOMA.t("Estilo da etiqueta")}</legend>
+      <div class="grelha"><div><label for="f-ee">${IDIOMA.t("Estilo")}</label><select id="f-ee">
+        <option value="" ${!c.estilo_etiqueta?"selected":""}>${IDIOMA.t("Sem etiqueta")}</option>
+        ${Object.keys(dados.estilos_etiqueta).map(n => `<option value="${esc(n)}" ${c.estilo_etiqueta===n?"selected":""}>${esc(n)}</option>`).join("")}
+        <option value="__novo">${IDIOMA.t("Novo estilo…")}</option>
+      </select></div></div>
+      ${etq ? notaPartilha("e", c.estilo_etiqueta, c) + `<div class="caixa-estilo">${htmlEditorEtiqueta("ee", etq)}</div>` : ""}
+    </fieldset>
+
+    <div class="acoes-regra">
+      ${geral ? "" : `<button id="btn-dup">${IDIOMA.t("Duplicar código")}</button><button class="perigo" id="btn-apagar">${IDIOMA.t("Apagar código")}</button>`}
+    </div>`;
+
+  // ligações
+  $("#f-cmodo").onchange = e => { c.cota_pick = { ...cotaPick(c), modo: e.target.value }; $("#f-craio").disabled = e.target.value === "exato"; marcar(); };
+  $("#f-craio").onchange = e => {
+    const r = Math.min(2, Math.max(0.02, parseFloat(String(e.target.value).replace(",", ".")) || 0.15));
+    e.target.value = String(r).replace(".", ","); c.cota_pick = { ...cotaPick(c), raio: r }; marcar();
+  };
+  $("#f-nome").oninput = e => { c.nome = e.target.value; marcar(); desenharLista(); ed.querySelector("h2").textContent = c.nome || IDIOMA.t("(sem nome)"); };
+  $("#f-camada").oninput = e => { c.camada = e.target.value; marcar(); desenharPrevia(); verificar(); };
+  if (!geral) {
+    $("#f-cod").oninput = e => { c.codigos = e.target.value.split(",").map(x => x.trim().toUpperCase()).filter(Boolean); marcar(); desenharLista(); verificar(); testar(); };
+    $("#f-cod").onchange = () => {   // ao sair do campo, acerta o código do atalho
+      if (c.atalho && !c.codigos.includes(c.atalho.codigo)) c.atalho.codigo = c.codigos.find(p => !temWild(p)) || "";
+      tudo();
+    };
+    $("#f-tecla").onchange = e => {
+      const t = e.target.value;
+      if (!t) c.atalho = null;
+      else {
+        const d = donoTecla(t); if (d) d.atalho = null;
+        c.atalho = { tecla: t, codigo: c.atalho?.codigo || fixos[0] || "" };
+      }
+      marcar(); tudo();
+    };
+    if (c.atalho) $("#f-tcod").onchange = e => { c.atalho.codigo = e.target.value; marcar(); verificar(); };
+    $("#btn-dup").onclick = () => {
+      const k = structuredClone(c); k.nome = IDIOMA.t("{nome} (cópia)", { nome: k.nome }); k.codigos = []; k.atalho = null;
+      dados.codigos.splice(sel + 1, 0, k); sel++; marcar(); tudo();
+    };
+    $("#btn-apagar").onclick = () => {
+      if (!confirm(IDIOMA.t("Apagar o código \"{nome}\"? Os pontos com estes códigos passam para o seguinte que encaixe, ou para o geral.", { nome: c.nome }))) return;
+      dados.codigos.splice(sel, 1); sel = Math.max(0, Math.min(sel, dados.codigos.length - 1)); marcar(); tudo();
+    };
+  }
+  $("#f-ep").onchange = e => {
+    c.estilo_ponto = e.target.value === "__novo" ? novoEstilo("p", IDIOMA.t("Novo estilo de ponto"), structuredClone(s)) : e.target.value;
+    marcar(); tudo();
+  };
+  $("#f-ee").onchange = e => {
+    const v = e.target.value;
+    c.estilo_etiqueta = v === "__novo" ? novoEstilo("e", IDIOMA.t("Nova etiqueta"), etq ? structuredClone(etq) : { campos: ["cota"], cor: 7 }) : (v || null);
+    marcar(); tudo();
+  };
+  const separar = (tipo) => {
+    const k = tipo === "p" ? "estilo_ponto" : "estilo_etiqueta";
+    const copia = structuredClone(mapaEstilos(tipo)[c[k]]); delete copia._ordem;
+    c[k] = novoEstilo(tipo, `${c[k]} · ${c.nome}`, copia); marcar(); tudo();
+  };
+  $("#sep-p") && ($("#sep-p").onclick = () => separar("p"));
+  $("#sep-e") && ($("#sep-e").onclick = () => separar("e"));
+  ligarEditorPonto("ep", s);
+  if (etq) ligarEditorEtiqueta("ee", etq);
+  avisoRegra();
+}
+
+/* ------------------------------------------------------------ separador Estilos */
+function desenharEstilos(ed) {
+  const linha = (tipo, nome, est) => {
+    const u = usos(tipo, nome), chave = `${tipo}:${nome}`, aberto = estiloAberto === chave;
+    const px = "st" + tipo;
+    return `<div class="estilo ${aberto ? "aberto" : ""}">
+      <div class="estilo-cab">
+        <input type="text" value="${esc(nome)}" data-ren="${esc(chave)}" aria-label="${IDIOMA.t("Nome do estilo")}">
+        <span class="nota">${esc(tipo === "p" ? resumoPonto(est) : resumoEtiqueta(est))}</span>
+        <span class="nota">${u.length ? IDIOMA.t("Usado em {lista}", { lista: esc(u.map(c => c.nome).join(", ")) }) : IDIOMA.t("Sem uso")}</span>
+        <span class="botoes">
+          <button data-abrir="${esc(chave)}" aria-expanded="${aberto}">${aberto ? "Fechar" : "Editar"}</button>
+          <button data-dup="${esc(chave)}">${IDIOMA.t("Duplicar")}</button>
+          <button class="perigo" data-apagar-est="${esc(chave)}" ${u.length ? `disabled title="${IDIOMA.t("Mude primeiro os códigos que o usam")}"` : ""}>${IDIOMA.t("Apagar")}</button>
+        </span>
+      </div>
+      ${aberto ? `<div class="caixa-estilo">${tipo === "p" ? htmlEditorPonto(px, est) : htmlEditorEtiqueta(px, est)}</div>` : ""}
+    </div>`;
+  };
+  ed.innerHTML = `
+    <h2>${IDIOMA.t("Estilos")}</h2>
+    <p class="sub">${IDIOMA.t("Um estilo é usado por quantos códigos quiser: mudando-o aqui, mudam todos. Mudar o nome atualiza os códigos que o usam.")}</p>
+    <fieldset>
+      <legend>${IDIOMA.t("Estilos de ponto ({n})", { n: Object.keys(dados.estilos_ponto).length })}</legend>
+      <div class="estilos">${Object.entries(dados.estilos_ponto).map(([n, e]) => linha("p", n, e)).join("")}</div>
+      <div class="acoes-regra" style="border:0;padding-top:10px"><button id="st-novo-p">${IDIOMA.t("Novo estilo de ponto")}</button></div>
+    </fieldset>
+    <fieldset>
+      <legend>${IDIOMA.t("Estilos de etiqueta ({n})", { n: Object.keys(dados.estilos_etiqueta).length })}</legend>
+      <div class="estilos">${Object.entries(dados.estilos_etiqueta).map(([n, e]) => linha("e", n, e)).join("")}</div>
+      <div class="acoes-regra" style="border:0;padding-top:10px"><button id="st-novo-e">${IDIOMA.t("Novo estilo de etiqueta")}</button></div>
+    </fieldset>
+    <div class="acoes-regra"><button id="st-voltar">${IDIOMA.t("Voltar aos códigos")}</button></div>`;
+
+  const partir = ch => [ch[0], ch.slice(2)];
+  ed.querySelectorAll("[data-ren]").forEach(inp => inp.onchange = () => {
+    const [t, n] = partir(inp.dataset.ren);
+    if (renomearEstilo(t, n, inp.value)) { marcar(); tudo(); } else inp.value = n;
+  });
+  ed.querySelectorAll("[data-abrir]").forEach(b => b.onclick = () => {
+    estiloAberto = estiloAberto === b.dataset.abrir ? null : b.dataset.abrir; desenharEditor(); desenharPrevia();
+  });
+  ed.querySelectorAll("[data-dup]").forEach(b => b.onclick = () => {
+    const [t, n] = partir(b.dataset.dup), copia = structuredClone(mapaEstilos(t)[n]); delete copia._ordem;
+    estiloAberto = `${t}:${novoEstilo(t, n + " (cópia)", copia)}`; marcar(); tudo();
+  });
+  ed.querySelectorAll("[data-apagar-est]").forEach(b => b.onclick = () => {
+    const [t, n] = partir(b.dataset.apagarEst);
+    if (!confirm(IDIOMA.t("Apagar o estilo “{n}”?", { n }))) return;
+    delete mapaEstilos(t)[n]; marcar(); tudo();
+  });
+  $("#st-novo-p").onclick = () => { estiloAberto = "p:" + novoEstilo("p", IDIOMA.t("Novo estilo de ponto"), { tipo: "x" }); marcar(); tudo(); };
+  $("#st-novo-e").onclick = () => { estiloAberto = "e:" + novoEstilo("e", IDIOMA.t("Nova etiqueta"), { campos: ["cota"], cor: 7 }); marcar(); tudo(); };
+  $("#st-voltar").onclick = () => { modo = "codigo"; tudo(); };
+  if (estiloAberto) {
+    const [t, n] = partir(estiloAberto), est = mapaEstilos(t)[n];
+    if (est) (t === "p" ? ligarEditorPonto : ligarEditorEtiqueta)("st" + t, est);
+  }
+}
+
+const SUPERFICIE_PADRAO = {
+  exportar_triangulos: true, camada_triangulos: "TOP_Superficie", cor_triangulos: 9,
+  camada_mestras: "TOP_Curvas mestras", cor_mestras: 1,
+  camada_secundarias: "TOP_Curvas secundarias", cor_secundarias: 3,
+  camada_etiquetas_curvas: "TOP_Curvas cotas", cor_etiquetas_curvas: 1, altura_texto_curvas_mm: 1.5
+};
+/* ------------------------------------------------------------ camadas padrão */
+function desenharCamadas(ed) {
+  const cams = dados.camadas = Array.isArray(dados.camadas) ? dados.camadas : [];
+  const uso = (n) => todos().filter(c => (c.camada || "").toUpperCase() === n.toUpperCase()).map(c => c.nome);
+  ed.innerHTML = `
+    <h2>${IDIOMA.t("Camadas")}</h2>
+    <p class="sub">As camadas padrão do escritório: a cor e o tipo de linha de cada uma. No DXF da planta, todas as camadas com estes nomes
+      (pontos, desenho CAD, cotas, parcelas) saem assim. No CAD, “+ Camada” propõe estas, e os campos “Camada” dos códigos, grupos e cotas sugerem-nas.
+      Uma camada do CAD com estilo próprio num projeto mantém-no.</p>
+    <table class="tab-cam"><thead><tr><th>${IDIOMA.t("Cor")}</th><th>${IDIOMA.t("Nome")}</th><th>${IDIOMA.t("Tipo de linha")}</th><th>${IDIOMA.t("Descrição")}</th><th>${IDIOMA.t("Usada nos códigos")}</th><th></th></tr></thead><tbody>
+    ${cams.map((c, i) => { const u = uso(c.nome); return `<tr>
+      <td><input type="color" data-cm="${i}:cor" value="${esc(c.cor || "#e6e8ea")}" aria-label="${IDIOMA.t("Cor de {nome}", { nome: esc(c.nome) })}"></td>
+      <td><input type="text" data-cm="${i}:nome" value="${esc(c.nome)}" aria-label="${IDIOMA.t("Nome")}"></td>
+      <td><select data-cm="${i}:tipo"><option value="continua" ${c.tipo !== "tracejada" ? "selected" : ""}>${IDIOMA.t("Contínua")}</option><option value="tracejada" ${c.tipo === "tracejada" ? "selected" : ""}>${IDIOMA.t("Tracejada")}</option></select>
+        <span class="${c.tipo === "tracejada" ? "tracejada" : "continua"}-amostra" style="color:${esc(c.cor || "#e6e8ea")}"></span></td>
+      <td><input type="text" data-cm="${i}:descricao" value="${esc(c.descricao || "")}" placeholder="${IDIOMA.t("para que serve")}" aria-label="${IDIOMA.t("Descrição")}"></td>
+      <td class="uso">${u.length ? esc(u.join(", ")) : "—"}</td>
+      <td><button data-cm-tira="${i}" ${u.length ? `disabled title="${IDIOMA.t("Está a ser usada por códigos")}"` : `title="${IDIOMA.t("Tirar a camada")}"`}>✕</button></td></tr>`; }).join("")}
+    </tbody></table>
+    <div class="grupo-botoes"><button id="cm-mais">${IDIOMA.t("+ Camada")}</button><button id="cm-codigos" title="${IDIOMA.t("Acrescenta à lista as camadas que os códigos usam e que ainda não estão cá")}">${IDIOMA.t("Trazer as camadas dos códigos")}</button></div>
+    <p class="nota">${IDIOMA.t("{n} camadas. Não se esqueça de carregar em", { n: cams.length })} <b>${IDIOMA.t("Guardar")}</b>.</p>`;
+  ed.querySelectorAll("[data-cm]").forEach(x => x.onchange = () => {
+    const [i, k] = x.dataset.cm.split(":"), v = x.value.trim();
+    if (k === "nome") {
+      if (!v) { x.value = cams[+i].nome; return; }
+      if (cams.some((c, j) => j !== +i && c.nome.toUpperCase() === v.toUpperCase())) { alert(IDIOMA.t("Já existe uma camada com esse nome.")); x.value = cams[+i].nome; return; }
+    }
+    cams[+i][k] = v; marcar(); if (k !== "descricao") desenharCamadas(ed);
+  });
+  ed.querySelectorAll("[data-cm-tira]").forEach(b => b.onclick = () => { cams.splice(+b.dataset.cmTira, 1); marcar(); desenharCamadas(ed); });
+  ed.querySelector("#cm-mais").onclick = () => {
+    let n = 1; while (cams.some(c => c.nome.toUpperCase() === `NOVA_CAMADA_${n}`)) n++;
+    cams.push({ nome: `NOVA_CAMADA_${n}`, cor: "#e6e8ea", tipo: "continua", descricao: "" }); marcar(); desenharCamadas(ed);
+    ed.querySelector(`[data-cm="${cams.length - 1}:nome"]`)?.select();
+  };
+  ed.querySelector("#cm-codigos").onclick = () => {
+    let k = 0;
+    for (const c of todos()) if (c.camada && !cams.some(x => x.nome.toUpperCase() === c.camada.toUpperCase())) { cams.push({ nome: c.camada, cor: "#e6e8ea", tipo: "continua", descricao: `Pontos: ${c.nome}` }); k++; }
+    if (k) { marcar(); desenharCamadas(ed); } else alert(IDIOMA.t("Todas as camadas dos códigos já estão na lista."));
+  };
+}
+
+function desenharConfig(ed) {
+  const c = dados.config;
+  const cs = dados.superficie = { ...SUPERFICIE_PADRAO, ...(dados.superficie || {}) };
+  ed.innerHTML = `
+    <h2>${IDIOMA.t("Configuração do desenho")}</h2>
+    <p class="sub">${IDIOMA.t("Define o tamanho dos símbolos e textos no DXF. Os valores em mm são medidos no papel, à escala escolhida.")}</p>
+    <fieldset><div class="grelha">
+      <div><label for="k-esc">${IDIOMA.t("Escala 1:")}</label><input type="number" id="k-esc" min="1" step="50" value="${c.escala}"></div>
+      <div><label for="k-txt">${IDIOMA.t("Altura do texto (mm no papel)")}</label><input type="number" id="k-txt" min="0.5" step="0.1" value="${c.altura_texto_mm}"></div>
+      <div><label for="k-x">${IDIOMA.t("Tamanho do X (mm no papel)")}</label><input type="number" id="k-x" min="0.2" step="0.1" value="${c.tamanho_x_mm}"></div>
+      <div><label for="k-dec">${IDIOMA.t("Casas decimais da cota")}</label><input type="number" id="k-dec" min="0" max="4" step="1" value="${c.decimais_cota}"></div>
+    </div>
+    <div class="interruptor" style="margin-top:14px"><input type="checkbox" id="k-z0" ${c.anotacoes_em_z0?"checked":""}><label for="k-z0">${IDIOMA.t("Colocar etiquetas à cota 0 (os pontos e blocos mantêm a cota real)")}</label></div>
+    <div class="interruptor" style="margin-top:8px"><input type="checkbox" id="k-atr" ${c.pontos_atributos?"checked":""}><label for="k-atr" title="${IDIOMA.t("Cada ponto leva um bloco VERTICE_PONTO com os atributos NUMERO, COTA, CODIGO, DESCRICAO e ORIGEM: os da etiqueta ficam visíveis, os outros invisíveis; editam-se no ZWCAD (ATTEDIT) e extraem-se em tabela")}">${IDIOMA.t("Etiquetas dos pontos como atributos de bloco (editáveis no ZWCAD)")}</label></div>
+    <p class="nota" id="k-equiv"></p></fieldset>
+    <fieldset>
+      <legend>${IDIOMA.t("Origens dos pontos")}</legend>
+      <div class="grelha"><div><label for="k-origens">${IDIOMA.t("Uma por linha")}</label>
+        <textarea id="k-origens" rows="7">${esc((dados.origens || ORIGENS_PADRAO).join("\n"))}</textarea></div>
+        <div class="nota">${IDIOMA.t("É a lista que aparece no visualizador, para dizer de onde vêm os pontos de cada nuvem, e na edição de pontos do Gabinete. A origem fica num campo próprio, separado da descrição. Para a ver na planta, ligue o campo \"Origem do ponto\" num estilo de etiqueta. Os pontos da Superfície vindos de keypoints ficam com \"Keypoints\" e os de um CSV com \"CSV\".")}</div></div>
+    </fieldset>
+    <fieldset>
+      <legend>${IDIOMA.t("Curvas de nível")}</legend>
+      <div style="margin-bottom:12px"><label>${IDIOMA.t("Curvas mestras")}</label>${seletorCores("k-cm", cs.cor_mestras, false)}</div>
+      <div style="margin-bottom:12px"><label>${IDIOMA.t("Curvas intermédias")}</label>${seletorCores("k-cs", cs.cor_secundarias, false)}</div>
+      <div style="margin-bottom:12px"><label>${IDIOMA.t("Cotas das curvas")}</label>${seletorCores("k-ce", cs.cor_etiquetas_curvas, false)}</div>
+      <div class="grelha"><div><label for="k-hc">${IDIOMA.t("Altura das cotas das curvas (mm no papel)")}</label>
+        <input type="number" id="k-hc" min="0.5" step="0.1" value="${cs.altura_texto_curvas_mm ?? c.altura_texto_mm}"></div></div>
+      <p class="nota">${IDIOMA.t("As cores vão para as camadas {camada_mestras}, {camada_secundarias} e {camada_etiquetas_curvas}, e também se veem no separador Superfície.", { camada_mestras: cs.camada_mestras, camada_secundarias: cs.camada_secundarias, camada_etiquetas_curvas: cs.camada_etiquetas_curvas })}</p>
+    </fieldset>
+    <div class="acoes-regra"><button id="k-voltar">${IDIOMA.t("Voltar aos códigos")}</button></div>`;
+  $("#k-origens").oninput = e => {
+    dados.origens = [...new Set(e.target.value.split("\n").map(t => t.trim()).filter(Boolean))];
+    marcar();
+  };
+  ligarCores("k-cm", v => cs.cor_mestras = v);
+  ligarCores("k-cs", v => cs.cor_secundarias = v);
+  ligarCores("k-ce", v => cs.cor_etiquetas_curvas = v);
+  $("#k-hc").oninput = e => { const v = parseFloat(e.target.value); if (v > 0) { cs.altura_texto_curvas_mm = v; marcar(); } };
+  const equiv = () => $("#k-equiv").textContent =
+    IDIOMA.t("À escala 1:{e}, o texto fica com {t} m e o X com {x} m no desenho.", { e: c.escala, t: IDIOMA.num(c.altura_texto_mm*c.escala/1000, 2), x: IDIOMA.num(c.tamanho_x_mm*c.escala/1000, 2) });
+  const num = (id, k, int) => $(id).oninput = e => { const v = int ? parseInt(e.target.value) : parseFloat(e.target.value); if (!isNaN(v) && v > 0 || (k==="decimais_cota" && v===0)) { c[k] = v; marcar(); equiv(); desenharPrevia(); testar(); } };
+  num("#k-esc", "escala", true); num("#k-txt", "altura_texto_mm"); num("#k-x", "tamanho_x_mm"); num("#k-dec", "decimais_cota", true);
+  $("#k-z0").onchange = e => { c.anotacoes_em_z0 = e.target.checked; marcar(); };
+  $("#k-atr").onchange = e => { c.pontos_atributos = e.target.checked; marcar(); };
+  $("#k-voltar").onclick = () => { modo = "codigo"; tudo(); };
+  equiv();
+}
+
+
+/* ------------------------------------------------------------ verificações */
+function conflitos() {
+  const lista = [];
+  dados.codigos.forEach((c, i) => {
+    if (!c.codigos || !c.codigos.length) lista.push({ i, txt: IDIOMA.t("“{nome}” não tem códigos e nunca vai ser usado.", { nome: c.nome }) });
+    if (!c.camada) lista.push({ i, txt: IDIOMA.t("“{nome}” não tem camada.", { nome: c.nome }) });
+    if (c.atalho && !c.atalho.codigo) lista.push({ i, txt: IDIOMA.t("A tecla {tecla} de “{nome}” não tem código para escrever.", { tecla: c.atalho.tecla, nome: c.nome }) });
+    if (c.atalho?.codigo && escolher(c.atalho.codigo).item !== c)
+      lista.push({ i, txt: IDIOMA.t("A tecla {tecla} escreve {codigo}, mas esse código acaba em “{nome}”.", { tecla: c.atalho.tecla, codigo: c.atalho.codigo, nome: escolher(c.atalho.codigo).item.nome }) });
+    for (const p of c.codigos || []) {
+      if (temWild(p)) continue;    // um código fixo apanhado por um anterior fica escondido
+      for (let j = 0; j < i; j++)
+        for (const q of dados.codigos[j].codigos || [])
+          if (wildcardParaRegex(q).test(p))
+            lista.push({ i, txt: IDIOMA.t("O código {p} em “{nome}” nunca é usado: “{outro}” ({q}) está acima e apanha-o primeiro.", { p, nome: c.nome, outro: dados.codigos[j].nome, q }) });
+    }
+  });
+  for (const [n, s] of Object.entries(dados.estilos_ponto))
+    if (s.tipo.includes("bloco") && !dados.blocos?.[s.bloco])
+      lista.push({ i: -1, txt: IDIOMA.t("O estilo de ponto “{n}” usa um bloco que não existe.", { n }) });
+  return lista;
+}
+function verificar() {
+  const l = conflitos();
+  const semUso = [...Object.keys(dados.estilos_ponto).filter(n => !usos("p", n).length),
+                  ...Object.keys(dados.estilos_etiqueta).filter(n => !usos("e", n).length)];
+  $("#conflitos-corpo").innerHTML = (l.length
+    ? `<ul>${l.map(c => `<li>${esc(c.txt)}</li>`).join("")}</ul>`
+    : `<p>${IDIOMA.t("Sem conflitos.")}</p>`) +
+    (semUso.length ? `<p class="nota">${IDIOMA.t("Estilos sem uso: {lista}.", { lista: esc(semUso.join(", ")) })}</p>` : "");
+  $("#btn-guardar").disabled = l.some(c => c.i === -1);
+  avisoRegra();
+}
+function avisoRegra() {
+  const a = $("#aviso-regra"); if (!a) return;
+  a.textContent = conflitos().filter(c => c.i === sel).map(c => c.txt).join(" ");
+}
+
+/* ------------------------------------------------------------ teste */
+function testar() {
+  const d = $("#teste").value, out = $("#resultado-teste");
+  if (!d.trim()) { out.textContent = IDIOMA.t("Escreva uma descrição para ver que código a apanha."); return; }
+  const m = escolher(d), c = m.item;
+  const estilos = IDIOMA.t("Estilos: {p} · {e}.", { p: esc(c.estilo_ponto), e: esc(c.estilo_etiqueta || IDIOMA.t("sem etiqueta")) });
+  out.innerHTML = (m.padrao
+    ? IDIOMA.t("Código <b>{cod}</b> → <strong>{nome}</strong> (n.º {i}, padrão {padrao}), camada {camada}.", { cod: esc(codigoDe(d)), nome: esc(c.nome), i: m.indice + 1, padrao: esc(m.padrao), camada: esc(c.camada) })
+    : IDIOMA.t("Código <b>{cod}</b> não está na biblioteca → <strong>{nome}</strong>, camada {camada}.", { cod: esc(codigoDe(d)), nome: esc(c.nome), camada: esc(c.camada) })) + `<br>${estilos}`;
+}
+
+/* ------------------------------------------------------------ pré-visualização */
+function desenharPrevia() {
+  const cv = $("#cv"), ctx = cv.getContext("2d");
+  let simb, etq, nome, camada, cod;
+  if (modo === "estilos" && estiloAberto) {
+    const t = estiloAberto[0], n = estiloAberto.slice(2), est = mapaEstilos(t)[n];
+    simb = t === "p" ? est : { tipo: "x" }; etq = t === "e" ? est : null; nome = `Estilo ${n}`; camada = "—"; cod = "PT";
+  } else {
+    const c = modo === "codigo" ? itemAtual() : escolher($("#teste").value || "TN").item;
+    simb = estiloPonto(c); etq = estiloEtiqueta(c); nome = c.nome; camada = c.camada;
+    cod = c === dados.geral ? "PT" : (c.codigos?.[0] || "PT").replace(/[*?]/g, "");
+  }
+  const cfg = dados.config, W = cv.width, H = cv.height;
+  ctx.fillStyle = "#212830"; ctx.fillRect(0, 0, W, H);
+  const ppm = 34, ox = W * 0.32;                     // píxeis por mm de papel
+  const nLinhas = etq ? etq.campos.length : 0;       // sobe o ponto para caberem as linhas todas
+  const oy = H * 0.62 - Math.max(0, nLinhas - 2) * cfg.altura_texto_mm * ppm * 1.5;
+  ctx.strokeStyle = "#ffffff0d"; ctx.lineWidth = 1;
+  for (let x = ox % ppm; x < W; x += ppm) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = oy % ppm; y < H; y += ppm) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  ctx.lineWidth = 2;
+  if (simb && simb.tipo.split("+").includes("x")) {
+    const m = cfg.tamanho_x_mm * ppm / 2;
+    ctx.strokeStyle = ACI[7]; ctx.beginPath();
+    ctx.moveTo(ox - m, oy - m); ctx.lineTo(ox + m, oy + m); ctx.moveTo(ox - m, oy + m); ctx.lineTo(ox + m, oy - m); ctx.stroke();
+  }
+  if (simb && (simb.tipo === "cruz" || simb.tipo === "circulo")) {
+    const m = cfg.tamanho_x_mm * ppm / 2;
+    ctx.strokeStyle = ACI[7]; ctx.beginPath();
+    if (simb.tipo === "cruz") { ctx.moveTo(ox - m, oy); ctx.lineTo(ox + m, oy); ctx.moveTo(ox, oy - m); ctx.lineTo(ox, oy + m); }
+    else ctx.arc(ox, oy, m, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  if (simb && simb.tipo.includes("bloco") && dados.blocos?.[simb.bloco]) {
+    const b = dados.blocos[simb.bloco];
+    const f = b.unidades === "papel_mm" ? ppm : ppm * 1000 / cfg.escala;
+    desenharElementos(ctx, b.elementos, ox, oy, f, corHex(simb.cor === 256 || simb.cor == null ? 7 : simb.cor));
+  }
+  if (etq && etq.campos.length) {
+    const exemplo = { numero: "128", cota: (101.2537).toFixed(cfg.decimais_cota), descricao: cod + " exemplo", codigo: cod,
+                      origem: (dados.origens || ORIGENS_PADRAO)[0] || "Drone" };
+    const h = cfg.altura_texto_mm * ppm;
+    ctx.fillStyle = corHex(etq.cor === 256 || etq.cor == null ? 7 : etq.cor);
+    ctx.font = `${h * 1.38}px Arial, sans-serif`; ctx.textBaseline = "alphabetic";
+    etq.campos.forEach((campo, i) => ctx.fillText(exemplo[campo], ox + 0.8 * ppm, oy - 0.8 * ppm + i * h * 1.5));
+  }
+  $("#legenda-previa").textContent = `${nome} · ` + IDIOMA.t("camada {c} · escala 1:{e} · grelha de 1 mm no papel", { c: camada || "—", e: cfg.escala });
+}
+const ALINHAR = {
+  LEFT: ["left", "alphabetic"], CENTER: ["center", "alphabetic"], RIGHT: ["right", "alphabetic"],
+  MIDDLE: ["center", "middle"], TOP_LEFT: ["left", "top"], TOP_CENTER: ["center", "top"], TOP_RIGHT: ["right", "top"],
+  MIDDLE_LEFT: ["left", "middle"], MIDDLE_CENTER: ["center", "middle"], MIDDLE_RIGHT: ["right", "middle"],
+  BOTTOM_LEFT: ["left", "bottom"], BOTTOM_CENTER: ["center", "bottom"], BOTTOM_RIGHT: ["right", "bottom"]
+};
+function desenharElementos(ctx, els, ox, oy, f, corPadrao) {
+  ctx.save(); ctx.lineWidth = Math.max(1, Math.min(2, f / 20)); ctx.lineJoin = "round";
+  for (const el of els) {
+    const cor = el.cor ? corHex(el.cor) : corPadrao;
+    ctx.strokeStyle = cor; ctx.fillStyle = cor; ctx.beginPath();
+    const P = q => [ox + q[0] * f, oy - q[1] * f];
+    if (el.tipo === "circulo") { ctx.arc(ox + el.centro[0] * f, oy - el.centro[1] * f, el.raio * f, 0, Math.PI * 2); ctx.stroke(); }
+    else if (el.tipo === "linha") { ctx.moveTo(...P(el.de)); ctx.lineTo(...P(el.ate)); ctx.stroke(); }
+    else if (el.tipo === "polilinha" || el.tipo === "preenchimento") {
+      el.pontos.forEach((q, i) => i ? ctx.lineTo(...P(q)) : ctx.moveTo(...P(q)));
+      if (el.tipo === "preenchimento") { ctx.closePath(); ctx.fill(); }
+      else { if (el.fechada) ctx.closePath(); ctx.stroke(); }
+    } else if (el.tipo === "texto" && el.texto) {
+      const [x, y] = P(el.pos), [ta, tb] = ALINHAR[el.alinhar] || ALINHAR.LEFT;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(-(el.rotacao || 0) * Math.PI / 180);
+      ctx.font = `${Math.max(1, (el.altura || 1) * f * 1.38)}px Arial, sans-serif`; ctx.textAlign = ta; ctx.textBaseline = tb;
+      ctx.fillText(el.texto, 0, 0); ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+function caixaElementos(els) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const add = (x, y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
+  for (const el of els) {
+    if (el.tipo === "circulo") { add(el.centro[0] - el.raio, el.centro[1] - el.raio); add(el.centro[0] + el.raio, el.centro[1] + el.raio); }
+    else if (el.tipo === "linha") { add(...el.de); add(...el.ate); }
+    else if (el.pontos) el.pontos.forEach(q => add(q[0], q[1]));
+    else if (el.tipo === "texto") { const h = el.altura || 1; add(el.pos[0] - h, el.pos[1] - h); add(el.pos[0] + h * .6 * el.texto.length, el.pos[1] + h); }
+  }
+  return x0 === Infinity ? [0, 0, 0, 0] : [x0, y0, x1, y1];
+}
+function miniatura(canvas, els) {
+  const ctx = canvas.getContext("2d"), W = canvas.width, H = canvas.height;
+  ctx.fillStyle = "#12161a"; ctx.fillRect(0, 0, W, H);
+  const [x0, y0, x1, y1] = caixaElementos(els);
+  const lado = Math.max(x1 - x0, y1 - y0, Math.abs(x0), Math.abs(x1), Math.abs(y0), Math.abs(y1), 1e-6);
+  // centra no ponto de inserção quando ele está dentro do símbolo; senão centra o desenho
+  const dentro = x0 <= 0 && x1 >= 0 && y0 <= 0 && y1 >= 0;
+  const cx = dentro ? 0 : (x0 + x1) / 2, cy = dentro ? 0 : (y0 + y1) / 2;
+  const meio = dentro ? Math.max(-x0, x1, -y0, y1) : Math.max(x1 - x0, y1 - y0) / 2;
+  const f = (Math.min(W, H) / 2 - 10) / Math.max(meio, 1e-6);
+  const ox = W / 2 - cx * f, oy = H / 2 + cy * f;
+  desenharElementos(ctx, els, ox, oy, f, "#e6e8ea");
+  ctx.strokeStyle = "#ff6b6b"; ctx.lineWidth = 1; ctx.beginPath();   // ponto de inserção
+  ctx.moveTo(ox - 5, oy); ctx.lineTo(ox + 5, oy); ctx.moveTo(ox, oy - 5); ctx.lineTo(ox, oy + 5); ctx.stroke();
+}
+function escalarElemento(el, k) {
+  const e = structuredClone(el), m = q => [q[0] * k, q[1] * k];
+  if (e.centro) e.centro = m(e.centro); if (e.raio) e.raio *= k;
+  if (e.de) e.de = m(e.de); if (e.ate) e.ate = m(e.ate);
+  if (e.pontos) e.pontos = e.pontos.map(m);
+  if (e.pos) e.pos = m(e.pos); if (e.altura) e.altura *= k;
+  return e;
+}
+function textoTamanho(els, unidades) {
+  const [x0, y0, x1, y1] = caixaElementos(els), w = x1 - x0, h = y1 - y0, esc = dados.config.escala;
+  const n = v => v.toLocaleString(IDIOMA.locale, { maximumFractionDigits: 2 });
+  if (unidades === "papel_mm") {
+    const aviso = Math.max(w, h) < 0.5 ? " · " + IDIOMA.t("muito pequeno: aumente o fator") : Math.max(w, h) > 40 ? " · " + IDIOMA.t("muito grande: diminua o fator") : "";
+    return { texto: IDIOMA.t("{w} × {h} mm no papel ({m} m a 1:{e})", { w: n(w), h: n(h), m: n(w * esc / 1000), e: esc }), aviso };
+  }
+  const aviso = Math.max(w, h) < 0.02 ? " · " + IDIOMA.t("muito pequeno para metros reais") : Math.max(w, h) > 100 ? " · " + IDIOMA.t("muito grande para metros reais") : "";
+  return { texto: IDIOMA.t("{w} × {h} m reais", { w: n(w), h: n(h) }), aviso };
+}
+
+
+let importacao = null;   // { arquivo, blocos, escolhidos:Set }
+function desenharBlocos(ed) {
+  const usosBloco = nome => Object.entries(dados.estilos_ponto).filter(([, s]) => s.bloco === nome && s.tipo.includes("bloco")).map(([n]) => n);
+  const nomes = Object.keys(dados.blocos || {});
+  ed.innerHTML = `
+    <h2>${IDIOMA.t("Blocos")}</h2>
+    <p class="sub">${IDIOMA.t("Os blocos partilhados por todos os projetos. Servem de <b>símbolo de ponto</b> nos estilos e podem ser <b>inseridos no CAD</b> (separador CAD da Superfície → Bloco).")}
+      ${IDIOMA.t("Há duas formas de os trazer: <b>importar de um DXF</b> (desenhados no ZWCAD com BLOCK) ou, no CAD, <b>📚 Guardar na biblioteca</b> um bloco criado num projeto.")}
+      ${IDIOMA.t("O ponto de inserção fica em cima do ponto levantado (ou no ponto onde se insere, no CAD).")}</p>
+    <fieldset>
+      <legend>${IDIOMA.t("Importar de um DXF")}</legend>
+      <div class="grelha">
+        <div><label for="b-un">${IDIOMA.t("Os blocos estão desenhados em")}</label>
+          <select id="b-un"><option value="papel_mm">${IDIOMA.t("milímetros do papel (tamanho fixo na planta impressa)")}</option>
+                            <option value="reais_m">${IDIOMA.t("metros reais (medida do objeto, como uma caixa de 0,50 m)")}</option></select></div>
+        <div><label for="b-fator">${IDIOMA.t("Multiplicar o tamanho por")}</label><input type="number" id="b-fator" value="1" min="0.001" step="0.1"></div>
+      </div>
+      <div class="acoes-regra" style="border:0;padding-top:12px"><button class="primario" id="b-importar">${IDIOMA.t("Escolher DXF…")}</button><span id="b-estado" class="nota"></span></div>
+      <div id="b-resultado"></div>
+    </fieldset>
+    <fieldset>
+      <legend>${IDIOMA.t("Blocos disponíveis ({n})", { n: nomes.length })}</legend>
+      <div class="cartoes">${nomes.map(n => {
+        const b = dados.blocos[n], t = textoTamanho(b.elementos, b.unidades), u = usosBloco(n);
+        return `<div class="cartao"><canvas width="160" height="110" data-mini="${esc(n)}"></canvas>
+          <strong>${esc(n)}</strong><span>${esc(t.texto)}</span>
+          <span class="nota">${b.origem === "cad" ? "Criado no CAD" : "Importado de DXF"}</span>
+          <span>${u.length ? IDIOMA.t("Símbolo nos estilos: {lista}", { lista: esc(u.join(", ")) }) : IDIOMA.t("Ainda não é símbolo de nenhum estilo")} · ${IDIOMA.t("disponível no CAD")}</span>
+          <button data-apagar="${esc(n)}" ${u.length ? `disabled title="${IDIOMA.t("Tire-o primeiro dos estilos que o usam")}"` : ""}>${IDIOMA.t("Apagar")}</button></div>`;
+      }).join("") || "<p class='nota'>" + IDIOMA.t("Ainda não há blocos.") + "</p>"}</div>
+    </fieldset>
+    <div class="acoes-regra"><button id="b-voltar">${IDIOMA.t("Voltar aos códigos")}</button></div>`;
+  ed.querySelectorAll("canvas[data-mini]").forEach(c => miniatura(c, dados.blocos[c.dataset.mini].elementos));
+  ed.querySelectorAll("[data-apagar]").forEach(b => b.onclick = () => {
+    if (!confirm(IDIOMA.t("Apagar o bloco {apagar}?", { apagar: b.dataset.apagar }))) return;
+    delete dados.blocos[b.dataset.apagar]; marcar(); tudo();
+  });
+  $("#b-voltar").onclick = () => { modo = "codigo"; importacao = null; tudo(); };
+  $("#b-un").onchange = $("#b-fator").oninput = mostrarImportacao;
+  $("#b-importar").onclick = async () => {
+    $("#b-estado").textContent = IDIOMA.t("Escolha o DXF na janela que abriu (veja a barra de tarefas se não aparecer)…");
+    try {
+      const r = await pedir("/api/topo/blocos/importar", {});
+      if (r.cancelado) { $("#b-estado").textContent = ""; return; }
+      importacao = { arquivo: r.arquivo, blocos: r.blocos, escolhidos: new Set(r.blocos.map(b => b.nome)) };
+      $("#b-estado").textContent = `${r.blocos.length} ${r.blocos.length === 1 ? "bloco encontrado" : "blocos encontrados"} em ${r.arquivo}.`;
+      mostrarImportacao();
+    } catch (e) { $("#b-estado").textContent = e.message; }
+  };
+  mostrarImportacao();
+}
+function mostrarImportacao() {
+  const alvo = $("#b-resultado"); if (!alvo) return;
+  if (!importacao) { alvo.innerHTML = ""; return; }
+  const un = $("#b-un").value, k = parseFloat($("#b-fator").value) || 1;
+  alvo.innerHTML = `
+    <div class="cartoes" style="margin-top:14px">${importacao.blocos.map((b, i) => {
+      const els = b.elementos.map(e => escalarElemento(e, k)), t = textoTamanho(els, un);
+      const existe = dados.blocos?.[b.nome];
+      return `<label class="cartao escolha"><canvas width="160" height="110" data-imp="${i}"></canvas>
+        <span class="linha-esc"><input type="checkbox" data-esc="${esc(b.nome)}" ${importacao.escolhidos.has(b.nome) ? "checked" : ""}><strong>${esc(b.nome)}</strong></span>
+        <span>${esc(t.texto)}<b class="alerta">${esc(t.aviso)}</b></span>
+        ${existe ? `<span class="alerta">${IDIOMA.t("Substitui o bloco que já existe")}</span>` : ""}
+        ${b.avisos.length ? `<span class="alerta">${esc(b.avisos.join("; "))}</span>` : ""}</label>`;
+    }).join("")}</div>
+    <div class="acoes-regra" style="border:0"><button class="primario" id="b-acrescentar">${IDIOMA.t("Acrescentar os selecionados ({n})", { n: importacao.escolhidos.size })}</button>
+      <button id="b-todos">${IDIOMA.t("Selecionar todos")}</button><button id="b-nenhum">${IDIOMA.t("Nenhum")}</button><button id="b-cancelar">${IDIOMA.t("Cancelar")}</button></div>`;
+  alvo.querySelectorAll("canvas[data-imp]").forEach(c => miniatura(c, importacao.blocos[+c.dataset.imp].elementos));
+  alvo.querySelectorAll("[data-esc]").forEach(cb => cb.onchange = () => {
+    cb.checked ? importacao.escolhidos.add(cb.dataset.esc) : importacao.escolhidos.delete(cb.dataset.esc);
+    $("#b-acrescentar").textContent = IDIOMA.t("Acrescentar os selecionados ({n})", { n: importacao.escolhidos.size });
+  });
+  $("#b-todos").onclick = () => { importacao.escolhidos = new Set(importacao.blocos.map(b => b.nome)); mostrarImportacao(); };
+  $("#b-nenhum").onclick = () => { importacao.escolhidos = new Set(); mostrarImportacao(); };
+  $("#b-cancelar").onclick = () => { importacao = null; $("#b-estado").textContent = ""; mostrarImportacao(); };
+  $("#b-acrescentar").onclick = () => {
+    const sel = importacao.blocos.filter(b => importacao.escolhidos.has(b.nome));
+    if (!sel.length) return;
+    dados.blocos = dados.blocos || {};
+    for (const b of sel)
+      dados.blocos[b.nome] = { unidades: un, descricao: IDIOMA.t("Importado de {ficheiro}", { ficheiro: importacao.arquivo }), elementos: b.elementos.map(e => escalarElemento(e, k)) };
+    const n = sel.length; importacao = null; marcar(); tudo();
+    $("#b-estado").textContent = (n === 1 ? IDIOMA.t("1 bloco acrescentado.") : IDIOMA.t("{n} blocos acrescentados.", { n })) + " " + IDIOMA.t("Use-os num estilo de ponto (tipo \"Bloco\") e carregue em Guardar.");
+  };
+}
+
+
+/* ------------------------------------------------------------ servidor */
+const QS = location.search;
+if (QS) { $("#aba-superficie").href = "/app/topo.html" + QS; $("#aba-regras").href = "/app/regras.html" + QS; }   // sem QS: o barra.js já lá pôs o projeto lembrado
+{ const pj = new URLSearchParams(location.search).get("projeto");   // dentro de um projeto: separador para voltar a ele
+  if (pj) { $("#aba-projeto").href = "/app/projeto.html?projeto=" + encodeURIComponent(pj); $("#aba-projeto").hidden = false;
+            $("#aba-foto").href = "/app/fotogrametria.html?projeto=" + encodeURIComponent(pj); $("#aba-foto").hidden = false; } }
+
+function limparParaGuardar(d) {
+  const c = structuredClone(d);
+  for (const k of Object.keys(c)) if (k.startsWith("_")) delete c[k];
+  for (const e of Object.values(c.estilos_etiqueta)) delete e._ordem;
+  for (const s of Object.values(c.estilos_ponto)) {
+    if (!s.tipo.includes("bloco")) { delete s.bloco; delete s.cor; }
+  }
+  for (const k of c.codigos) if (k.atalho && !k.atalho.tecla) k.atalho = null;
+  return c;
+}
+async function pedir(url, corpo) {
+  const r = await fetch(url, corpo === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.erro || `Erro ${r.status}`);
+  return d;
+}
+function usar(d, texto) {
+  d.origens = Array.isArray(d.origens) && d.origens.length ? d.origens : [...ORIGENS_PADRAO];
+  d.blocos = d.blocos || {}; d.estilos_ponto = d.estilos_ponto || {}; d.estilos_etiqueta = d.estilos_etiqueta || {};
+  dados = d; sel = 0; modo = "codigo"; alterado = false; estiloAberto = null;
+  $("#estado").textContent = texto; tudo();
+}
+async function carregar() {
+  try {
+    const d = await pedir("/api/topo/biblioteca");
+    usar(d, { padrao: IDIOMA.t("Biblioteca padrão (ainda não alterada)"),
+              migrada: IDIOMA.t("As regras e os atalhos do picker foram juntos numa só biblioteca. Reveja e guarde.") }[d._origem]
+              || IDIOMA.t("A sua biblioteca de códigos"));
+  } catch (e) {
+    usar(structuredClone(PADRAO), IDIOMA.t("Sem ligação ao programa: a mostrar uma biblioteca mínima."));
+  }
+}
+$("#btn-guardar").onclick = async () => {
+  try {
+    await pedir("/api/topo/biblioteca", { biblioteca: limparParaGuardar(dados) });
+    alterado = false; $("#estado").textContent = IDIOMA.t("Guardado. O próximo DXF e os atalhos do picker (ao reabrir o visualizador) já o usam.");
+  } catch (e) { $("#estado").textContent = IDIOMA.t("Não foi possível guardar: {erro}", { erro: e.message }); }
+};
+$("#btn-repor").onclick = async () => {
+  if (!confirm(IDIOMA.t("Repor a biblioteca padrão? A sua biblioteca atual é substituída (fica uma cópia .bak)."))) return;
+  try { usar(await pedir("/api/topo/biblioteca/repor", {}), IDIOMA.t("Biblioteca padrão reposta.")); }
+  catch (e) { $("#estado").textContent = IDIOMA.t("Não foi possível repor: {erro}", { erro: e.message }); }
+};
+window.addEventListener("beforeunload", e => { if (alterado) { e.preventDefault(); e.returnValue = ""; } });
+
+/* ------------------------------------------------------------ botões da lista */
+$("#btn-nova").onclick = () => {
+  const pos = ehGeral() ? dados.codigos.length : sel + 1;
+  dados.codigos.splice(pos, 0, { nome: IDIOMA.t("Novo código"), codigos: [], camada: "TOP_",
+    estilo_ponto: dados.geral.estilo_ponto, estilo_etiqueta: null, atalho: null });
+  sel = pos; modo = "codigo"; marcar(); tudo(); $("#f-nome").select();
+};
+$("#btn-subir").onclick = () => { if (sel > 0 && !ehGeral()) { [dados.codigos[sel-1], dados.codigos[sel]] = [dados.codigos[sel], dados.codigos[sel-1]]; sel--; marcar(); tudo(); } };
+$("#btn-descer").onclick = () => { if (sel < dados.codigos.length - 1) { [dados.codigos[sel+1], dados.codigos[sel]] = [dados.codigos[sel], dados.codigos[sel+1]]; sel++; marcar(); tudo(); } };
+$("#btn-codigos").onclick = () => { modo = "codigo"; tudo(); };
+$("#btn-estilos").onclick = () => { modo = modo === "estilos" ? "codigo" : "estilos"; tudo(); };
+$("#btn-config").onclick = () => { modo = modo === "config" ? "codigo" : "config"; tudo(); };
+$("#btn-blocos").onclick = () => { modo = modo === "blocos" ? "codigo" : "blocos"; tudo(); };
+$("#btn-camadas").onclick = () => { modo = modo === "camadas" ? "codigo" : "camadas"; tudo(); };
+$("#teste").oninput = () => { testar(); if (modo !== "codigo") desenharPrevia(); };
+
+function tudo() { document.body.dataset.modo = modo; desenharLista(); desenharEditor(); desenharPrevia(); verificar(); testar(); }
+tudo();
+carregar();
+</script>
+<script src="/app/sobre.js"></script>
+</body>
+</html>

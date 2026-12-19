@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<script src="/api/idioma.js"></script><script src="/app/idioma.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GNSS · Vértice</title>
+<link rel="icon" href="/app/vertice.svg">
+<link rel="stylesheet" href="/app/estilo.css">
+<style>
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 280px minmax(0, 1fr) 380px; }
+  .lado { background: var(--fundo); overflow-y: auto; min-height: 0; }
+  #esq { border-right: 1px solid var(--linha); display: flex; flex-direction: column; }
+  #painel { border-left: 1px solid var(--linha); }
+  .lado section { padding: 12px 14px 14px; border-bottom: 1px solid var(--linha-suave); }
+  .lado h2 { font-size: var(--t-m); font-weight: 600; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+  .lado h2 .folga { flex: 1; }
+  .suave { color: var(--suave); font-size: var(--t-s); }
+  .tenue { color: var(--tenue); font-size: var(--t-xs); }
+  label.campo { display: block; font-size: var(--t-xs); color: var(--suave); margin: 4px 0 8px; }
+  label.campo > input { display: block; width: 100%; margin-top: 3px; }
+  .botoes { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  #faixa-preparar { margin: 10px 12px 0; padding: 8px 10px; border: 1px solid #ffb347; border-radius: var(--raio); font-size: var(--t-xs); color: #ffd8a0; }
+  #faixa-preparar[hidden] { display: none; }
+  #lista-sessoes { padding: 6px 8px; }
+  .sessao { padding: 7px 9px; border-radius: var(--raio); cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+  .sessao:hover { background: var(--elevado); }
+  .sessao.atual { background: var(--elevado); box-shadow: inset 3px 0 0 var(--destaque); }
+  .sessao.rover { padding-left: 20px; }
+  .duas { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+  .duas select { width: 100%; }
+  #mapa { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #12161a; }
+  .gnss-mapa-tela { position: absolute; inset: 0; cursor: grab; touch-action: none; }
+  table.dados { width: 100%; border-collapse: collapse; font-size: var(--t-s); }
+  table.dados th { text-align: left; color: var(--suave); font-weight: 500; padding: 3px 8px 3px 0; white-space: nowrap; vertical-align: top; }
+  table.dados td { padding: 3px 0; border-bottom: 1px solid var(--linha-suave); vertical-align: top; word-break: break-word; }
+  table.dados td.num { text-align: right; white-space: nowrap; }
+  table.dados input[type=number] { width: 110px; }
+  table.estacoes td:first-child { width: 24px; }
+  .rede { font-size: var(--t-xs); padding: 0 5px; border-radius: 8px; border: 1px solid; }
+  .rede.RBMC { color: #4cd07d; } .rede.ReNEP { color: #5fb4ff; }
+  .alerta { margin: 6px 0; padding: 6px 9px; border-left: 3px solid #ffb347; background: rgba(255, 179, 71, .08); font-size: var(--t-s); }
+  .bom { margin: 6px 0; padding: 6px 9px; border-left: 3px solid var(--ok); background: rgba(76, 208, 125, .08); font-size: var(--t-s); }
+  svg.grafico { display: block; margin: 6px 0 2px; background: rgba(255, 255, 255, .02); border-radius: var(--raio); }
+  svg.grafico text { font-size: 9px; fill: var(--tenue); }
+  #sat-doca-el svg.grafico text { font-size: 11px; }
+  details > summary { cursor: pointer; font-size: var(--t-m); }
+  .opcoes { margin-top: 8px; }
+  .opcoes .campo { font-size: var(--t-xs); color: var(--suave); margin: 4px 0 8px; }
+  .opcoes label.campo > select, .opcoes label.campo > input { display: block; width: 100%; margin-top: 3px; }
+  .opcoes .duas { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+  .opcoes .duas > input { width: 100%; margin-top: 3px; }
+  .opcoes label { color: var(--texto); font-size: var(--t-s); }
+  .opcoes label.campo { color: var(--suave); font-size: var(--t-xs); }
+  .opcoes label.sis { margin-right: 10px; white-space: nowrap; }
+  #avisos { position: fixed; z-index: 20; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; max-width: 420px; }
+  #avisos > div { background: var(--elevado); border: 1px solid var(--linha); border-left: 3px solid var(--info); border-radius: var(--raio); padding: 8px 12px; font-size: var(--t-s); box-shadow: var(--sombra); }
+  #avisos > div.erro { border-left-color: var(--erro); }
+  #avisos > div.ok { border-left-color: var(--ok); }
+</style>
+</head>
+<body>
+<header class="barra">
+  <a class="marca" href="/app/inicio.html"><img src="/app/vertice_simbolo.svg" alt="" width="22" height="22">Vértice</a>
+  <nav class="abas" aria-label="Separadores"><!-- os separadores vêm do barra.js, iguais em todas as páginas --></nav>
+  <span class="contexto" id="contexto"></span>
+  <div class="acoes"></div>
+</header>
+<script src="/app/barra.js"></script>
+
+<main>
+  <aside id="esq" class="lado">
+    <section>
+      <h2>Sessões GNSS</h2>
+      <div class="botoes" style="margin-top:0"><button id="btn-importar" class="principal" title="Importar um ou vários RINEX de observações: bases e pontos do rover (.rnx, .obs, .??o, .crx, .gz, .zip). Um ficheiro dentro da janela de uma base entra como rover dessa base.">Importar RINEX…</button></div>
+    </section>
+    <div id="faixa-preparar" hidden></div>
+    <div id="lista-sessoes"></div>
+    <section>
+      <h2>RTK e saídas</h2>
+      <div class="botoes" style="margin-top:0"><button id="btn-rtk" title="Importar o CSV dos pontos RTK da coletora: cada ponto é transladado pela correção da sua base (base corrigida − base usada no campo)">Importar RTK…</button><button id="btn-saidas" title="Todos os pontos GNSS (bases, rovers e RTK transladados): exportar CSV/TXT, enviar para os pontos do projeto e para o SIGEF">Pontos finais</button></div>
+    </section>
+    <div id="lista-rtk"></div>
+  </aside>
+  <div id="mapa"></div>
+  <aside id="painel" class="lado"></aside>
+</main>
+
+<div id="avisos"></div>
+<script src="/app/gnss_geo.js"></script>
+<script src="/app/gnss_mapa.js"></script>
+<script src="/app/gnss.js"></script>
+<script src="/app/sobre.js"></script>
+</body>
+</html>

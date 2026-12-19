@@ -1,0 +1,39 @@
+# Dados (ficam fora do git: são grandes e são de cada obra)
+dados/
+projetos/
+saidas/
+extras/
+potree/
+*.laz
+*.las
+*.copc.laz
+*.tif
+*.tiff
+
+# Python
+__pycache__/
+*.pyc
+/python/
+node_modules/
+
+# Desinstalador (vem da instalação)
+unins000.*
+
+# Ficheiros de cada computador
+app/config.json
+app/recentes.json
+app/registo.txt
+app/voos_recentes.json
+app/fila.json
+*.tmp
+*.zip
+*.rar
+
+# Gerados (cópia portátil e instalador)
+*_portatil/
+*_instalador/
+
+# Dados de base do separador Voos (geram-se com app/voos_preparar.py: CAOP da DGT e zonas UAS da ANAC)
+app/voos_dados/
+app/gnss_bin/
+app/gnss_dados/

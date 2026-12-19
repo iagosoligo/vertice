@@ -1,0 +1,15 @@
+{
+  "nota": "Fontes das zonas geográficas UAS por país (Planeador de Voos). Para acrescentar um país basta uma entrada. formato: ed269 | ed318 | decea. Sem url: importa-se o ficheiro à mão. Confirmar sempre a licença de reutilização de cada fonte.",
+  "fontes": [
+    {"pais": "PT", "nome": "Portugal", "entidade": "ANAC", "url": "https://dnt.anac.pt/index.php?action=download-json-ed269", "formato": "ed269", "licenca": "Publicação da ANAC para integração (ED-269)."},
+    {"pais": "BR", "nome": "Brasil", "entidade": "DECEA (GeoAISWEB) + FRZ da ICA 100-40/2026", "url": "https://geoaisweb.decea.mil.br/geoserver/ows", "formato": "decea", "licenca": "Dados públicos do DECEA. Referência: a autorização é sempre no SARPAS."},
+    {"pais": "CH", "nome": "Suíça (e Listenstaine)", "entidade": "BAZL / FOCA", "url": "https://data.geo.admin.ch/ch.bazl.einschraenkungen-drohnen/einschraenkungen-drohnen/einschraenkungen-drohnen_4326.json", "formato": "ed269", "licenca": "Dados abertos da Confederação (opendata.swiss)."},
+    {"pais": "LU", "nome": "Luxemburgo", "entidade": "DAC Luxembourg", "url": "https://drones.geoportail.lu/zones", "formato": "ed269", "licenca": "CC0 (data.public.lu)."},
+    {"pais": "ES", "nome": "Espanha", "entidade": "ENAIRE", "url": null, "formato": "ed318", "licenca": "Publicado sem autorização de redistribuição: importe o ficheiro que descarregar."},
+    {"pais": "FR", "nome": "França", "entidade": "DSAC / SIA", "url": null, "formato": "ed269", "licenca": "Importe o ficheiro que descarregar da fonte oficial."},
+    {"pais": "DE", "nome": "Alemanha", "entidade": "DFS / dipul", "url": null, "formato": "ed269", "licenca": "Publicado sem autorização de redistribuição: importe o ficheiro que descarregar."},
+    {"pais": "IT", "nome": "Itália", "entidade": "ENAC / D-Flight", "url": null, "formato": "ed269", "licenca": "Importe o ficheiro que descarregar do D-Flight."},
+    {"pais": "IE", "nome": "Irlanda", "entidade": "IAA", "url": null, "formato": "ed269", "licenca": "Importe o ficheiro que descarregar da IAA."},
+    {"pais": "NL", "nome": "Países Baixos", "entidade": "LVNL / ILT", "url": null, "formato": "ed269", "licenca": "Importe o ficheiro que descarregar da fonte oficial."}
+  ]
+}

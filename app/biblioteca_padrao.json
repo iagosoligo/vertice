@@ -1,0 +1,303 @@
+{
+  "versao": 2,
+  "config": {
+    "escala": 500,
+    "altura_texto_mm": 1.5,
+    "tamanho_x_mm": 1.0,
+    "decimais_cota": 2,
+    "anotacoes_em_z0": true,
+    "estilo_texto": "Arial"
+  },
+  "superficie": {
+    "exportar_triangulos": true,
+    "camada_triangulos": "TOP_Superficie",
+    "cor_triangulos": 9,
+    "camada_mestras": "TOP_Curvas mestras",
+    "cor_mestras": 1,
+    "camada_secundarias": "TOP_Curvas secundarias",
+    "cor_secundarias": 3,
+    "camada_etiquetas_curvas": "TOP_Curvas cotas",
+    "cor_etiquetas_curvas": 1,
+    "altura_texto_curvas_mm": 1.5
+  },
+  "blocos": {
+    "EDP": {
+      "unidades": "papel_mm",
+      "descricao": "Circulo pequeno com seta a 45 graus",
+      "elementos": [
+        {
+          "tipo": "circulo",
+          "centro": [
+            0,
+            0
+          ],
+          "raio": 0.75
+        },
+        {
+          "tipo": "linha",
+          "de": [
+            0.53,
+            0.53
+          ],
+          "ate": [
+            1.77,
+            1.77
+          ]
+        },
+        {
+          "tipo": "linha",
+          "de": [
+            1.77,
+            1.77
+          ],
+          "ate": [
+            1.27,
+            1.63
+          ]
+        },
+        {
+          "tipo": "linha",
+          "de": [
+            1.77,
+            1.77
+          ],
+          "ate": [
+            1.63,
+            1.27
+          ]
+        }
+      ]
+    },
+    "CX": {
+      "unidades": "reais_m",
+      "descricao": "Circulo de 0.50 m de diametro",
+      "elementos": [
+        {
+          "tipo": "circulo",
+          "centro": [
+            0,
+            0
+          ],
+          "raio": 0.25
+        }
+      ]
+    }
+  },
+  "estilos_ponto": {
+    "Bloco EDP · magenta": {
+      "tipo": "bloco",
+      "bloco": "EDP",
+      "cor": 6
+    },
+    "X": {
+      "tipo": "x"
+    },
+    "X + bloco CX · ciano": {
+      "tipo": "x+bloco",
+      "bloco": "CX",
+      "cor": 4
+    },
+    "Sem símbolo": {
+      "tipo": "nenhum"
+    }
+  },
+  "estilos_etiqueta": {
+    "Cota · azul": {
+      "campos": [
+        "cota"
+      ],
+      "cor": 5
+    },
+    "Cota · verde": {
+      "campos": [
+        "cota"
+      ],
+      "cor": 3
+    },
+    "Número, Cota, Descrição · branco": {
+      "campos": [
+        "numero",
+        "cota",
+        "descricao"
+      ],
+      "cor": 7
+    }
+  },
+  "codigos": [
+    {
+      "nome": "Poste EDP",
+      "codigos": [
+        "EDP"
+      ],
+      "camada": "TOP_Poste de electricidade",
+      "estilo_ponto": "Bloco EDP · magenta",
+      "estilo_etiqueta": null,
+      "atalho": null
+    },
+    {
+      "nome": "Muro",
+      "codigos": [
+        "M"
+      ],
+      "camada": "TOP_Muro",
+      "estilo_ponto": "X",
+      "estilo_etiqueta": null,
+      "atalho": {
+        "tecla": "3",
+        "codigo": "M"
+      }
+    },
+    {
+      "nome": "Terreno natural",
+      "codigos": [
+        "TN"
+      ],
+      "camada": "TOP_Cotas",
+      "estilo_ponto": "X",
+      "estilo_etiqueta": "Cota · azul",
+      "atalho": {
+        "tecla": "1",
+        "codigo": "TN"
+      }
+    },
+    {
+      "nome": "Soleira",
+      "codigos": [
+        "SOL"
+      ],
+      "camada": "TOP_Soleira",
+      "estilo_ponto": "X",
+      "estilo_etiqueta": "Cota · verde",
+      "atalho": {
+        "tecla": "0",
+        "codigo": "SOL"
+      }
+    },
+    {
+      "nome": "Caixa",
+      "codigos": [
+        "CX"
+      ],
+      "camada": "TOP_Caixas",
+      "estilo_ponto": "X + bloco CX · ciano",
+      "estilo_etiqueta": null,
+      "atalho": null
+    },
+    {
+      "nome": "Keypoints da nuvem",
+      "codigos": [
+        "KP"
+      ],
+      "camada": "TOP_Keypoints",
+      "estilo_ponto": "Sem símbolo",
+      "estilo_etiqueta": null,
+      "atalho": null
+    },
+    {
+      "nome": "Edificação",
+      "codigos": [
+        "ED"
+      ],
+      "camada": "TOP_Edificação",
+      "estilo_ponto": "X",
+      "estilo_etiqueta": "Número, Cota, Descrição · branco",
+      "atalho": {
+        "tecla": "2",
+        "codigo": "ED"
+      }
+    },
+    {
+      "nome": "Topo de muro",
+      "codigos": [
+        "MTOPO"
+      ],
+      "camada": "TOP_Topo de muro",
+      "estilo_ponto": "X",
+      "estilo_etiqueta": "Número, Cota, Descrição · branco",
+      "atalho": {
+        "tecla": "4",
+        "codigo": "MTOPO"
+      }
+    },
+    {
+      "nome": "Crista de talude",
+      "codigos": [
+        "CRT"
+      ],
+      "camada": "TOP_Crista de talude",
+      "estilo_ponto": "X",
+      "estilo_etiqueta": "Número, Cota, Descrição · branco",
+      "atalho": {
+        "tecla": "5",
+        "codigo": "CRT"
+      }
+    },
+    {
+      "nome": "Base de Talude",
+      "codigos": [
+        "BT"
+      ],
+      "camada": "TOP_Base de Talude",
+      "estilo_ponto": "X",
+      "estilo_etiqueta": "Número, Cota, Descrição · branco",
+      "atalho": {
+        "tecla": "6",
+        "codigo": "BT"
+      }
+    },
+    {
+      "nome": "Vedação",
+      "codigos": [
+        "VED"
+      ],
+      "camada": "TOP_Vedação",
+      "estilo_ponto": "X",
+      "estilo_etiqueta": "Número, Cota, Descrição · branco",
+      "atalho": {
+        "tecla": "7",
+        "codigo": "VED"
+      }
+    },
+    {
+      "nome": "Cota de beiral",
+      "codigos": [
+        "BEIRAL"
+      ],
+      "camada": "TOP_Cota de beiral",
+      "estilo_ponto": "X",
+      "estilo_etiqueta": "Número, Cota, Descrição · branco",
+      "atalho": {
+        "tecla": "8",
+        "codigo": "BEIRAL"
+      }
+    },
+    {
+      "nome": "Cota de cumeeira",
+      "codigos": [
+        "CUME"
+      ],
+      "camada": "TOP_Cota de cumeeira",
+      "estilo_ponto": "X",
+      "estilo_etiqueta": "Número, Cota, Descrição · branco",
+      "atalho": {
+        "tecla": "9",
+        "codigo": "CUME"
+      }
+    }
+  ],
+  "geral": {
+    "nome": "Geral",
+    "camada": "TOP_Pontos levantados",
+    "estilo_ponto": "X",
+    "estilo_etiqueta": "Número, Cota, Descrição · branco"
+  },
+  "origens": [
+    "Drone",
+    "SLAM",
+    "LiDAR estático",
+    "GNSS",
+    "Estação total",
+    "Keypoints",
+    "CSV"
+  ]
+}

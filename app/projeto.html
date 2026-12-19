@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<script src="/api/idioma.js"></script><script src="/app/idioma.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Projeto · Vértice</title>
+<link rel="icon" href="/app/vertice.svg">
+<link rel="stylesheet" href="/app/estilo.css">
+<style>
+  main { max-width: 1180px; margin: 0 auto; padding: 18px 24px 60px; }
+  #nome { font: 600 var(--t-xxl)/1.15 var(--letra-titulo); letter-spacing: -.01em; background: transparent;
+          border: 1px solid transparent; padding: 0 6px 2px; margin: 0 0 2px -7px; width: 100%; max-width: 680px; }
+  #nome:hover { border-color: var(--linha); background: rgba(18,22,26,.5); }
+  #nome:focus { background: var(--campo); }
+  #estado { color: var(--suave); font-size: 13px; min-height: 18px; margin: 0 0 6px; }
+  #estado:empty { min-height: 0; margin: 0; }
+  [data-aba=kml] .cartao { max-width: 760px; }
+  #ed-grupo .campo > div > label { display: block; color: var(--suave); font-size: 13px; margin-bottom: 4px; }
+  #estado.erro { color: var(--perigo); }
+
+  .grelha { display: grid; grid-template-columns: 1.25fr 1fr; gap: 16px; }
+  @media (max-width: 860px) { .grelha { grid-template-columns: 1fr; } }
+  .cartao { background: var(--superficie); border: 1px solid var(--linha); border-radius: var(--raio-painel); padding: 18px 20px; }
+  .cartao h2 { font: 600 var(--t-l)/1.3 var(--letra-titulo); margin: 0 0 2px; display: flex; align-items: baseline; gap: 8px; }
+  .cartao h2 .conta { color: var(--destaque); font-size: 14px; }
+  .cartao .sub { color: var(--suave); font-size: 13px; margin: 0 0 14px; max-width: 78ch; }
+  .acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .vazio { color: var(--suave); font-size: 14px; padding: 10px 12px; border: 1px dashed var(--linha); border-radius: 6px; }
+  .largo { grid-column: 1 / -1; }
+
+  .linhas { display: flex; flex-direction: column; gap: 4px; }
+  .linha { display: grid; grid-template-columns: 22px 1fr auto auto; gap: 8px; align-items: center;
+           padding: 6px 8px; background: var(--painel); border-radius: 4px; }
+  .linha .n { color: var(--suave); font-size: 13px; text-align: right; }
+  .linha .nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .linha .tipo { color: var(--suave); font-size: 12px; }
+  .linha .falta { color: var(--perigo); font-size: 12px; }
+  .linha .bts { display: flex; gap: 4px; }
+  .acrescentar { display: flex; gap: 8px; margin-top: 10px; }
+  .pastas { margin-top: 16px; padding-top: 6px; border-top: 1px solid var(--linha-suave); }
+  .pasta-item { display: grid; grid-template-columns: 1fr; gap: 6px; padding: 10px 0; }
+  .pasta-item + .pasta-item { border-top: 1px solid var(--linha-suave); }
+  .pasta-rot { font-weight: 600; font-size: 13px; }
+  .pasta-rot small { color: var(--suave); font-weight: 400; margin-left: 6px; }
+  .pasta-item code { font: 12px/1.4 Consolas, monospace; color: var(--suave); background: var(--campo); border: 1px solid var(--linha-suave);
+    border-radius: 4px; padding: 5px 8px; overflow-wrap: anywhere; min-width: 0; }
+  .pasta-bt { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pasta-bt button { padding: 4px 10px; font-size: 13px; }
+  .acrescentar select { flex: 1; min-width: 0; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; color: var(--suave); font-weight: 500; font-size: 13px; padding: 4px 8px; border-bottom: 1px solid var(--linha); }
+  td { padding: 6px 8px; border-bottom: 1px solid #ffffff0a; vertical-align: middle; }
+  td.num, th.num { text-align: right; }
+  td select { padding: 3px 6px; font-size: 13px; }
+  .barras { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+  .barra-o { display: grid; grid-template-columns: 130px 1fr 60px; gap: 8px; align-items: center; font-size: 14px; }
+  .barra-o .trilho { height: 8px; background: var(--painel); border-radius: 4px; overflow: hidden; }
+  .barra-o .cheio { height: 100%; background: var(--destaque); border-radius: 4px; }
+  .barra-o .v { text-align: right; color: var(--suave); }
+
+  #imp { margin-top: 14px; border: 1px solid var(--destaque); border-radius: 8px; padding: 14px 16px; background: var(--painel); }
+  #imp h3 { margin: 0 0 10px; font-size: 15px; }
+  .opcoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .opcoes label { display: block; color: var(--suave); font-size: 13px; margin-bottom: 4px; }
+  .opcoes select { width: 100%; }
+  .radios { display: flex; flex-direction: column; gap: 3px; font-size: 14px; }
+  .radios label { color: var(--tinta) !important; display: flex !important; gap: 6px; align-items: center; margin: 0 !important; }
+  .avisos { color: var(--destaque); font-size: 13px; margin: 6px 0; }
+  .tabela-previa { overflow-x: auto; max-height: 240px; margin: 8px 0; border: 1px solid var(--linha); border-radius: 4px; }
+  .tabela-previa td { font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; white-space: nowrap; }
+  /* grupos */
+  .grupo { display: grid; grid-template-columns: 52px 1fr auto; gap: 10px; align-items: center;
+           padding: 8px 10px; background: var(--painel); border-radius: 6px; margin-bottom: 6px; }
+  .grupo .prio { display: flex; gap: 2px; }
+  .grupo .nome-g { font-weight: 600; }
+  .grupo .nome-g .conta { color: var(--destaque); font-weight: 500; margin-left: 6px; }
+  .grupo .res { color: var(--suave); font-size: 13px; }
+  .grupo .tag { display: inline-block; font-size: 12px; padding: 0 6px; border: 1px solid var(--destaque); color: var(--destaque);
+                border-radius: 3px; margin-left: 6px; font-weight: 500; }
+  .grupo .bts { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  .grupo .bts select { padding: 2px 6px; font-size: 13px; max-width: 150px; }
+  .todos { color: var(--suave); font-size: 13px; padding: 4px 10px 10px; }
+  #ed-grupo { margin-top: 12px; border: 1px solid var(--destaque); border-radius: 8px; padding: 14px 16px; background: var(--painel); }
+  #ed-grupo h3 { margin: 0 0 10px; font-size: 15px; }
+  .colunas { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 860px) { .colunas { grid-template-columns: 1fr; } }
+  .colunas h4 { margin: 4px 0 10px; font-size: 14px; font-weight: 600; color: var(--texto); padding-left: 10px; border-left: 3px solid var(--destaque); }
+  .campo { margin-bottom: 10px; }
+  .campo > label, .campo > span.rot { display: block; color: var(--suave); font-size: 13px; margin-bottom: 4px; }
+  .campo input[type=text] { width: 100%; }
+  .par { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .par input { width: 100%; }
+  .fichas { display: flex; flex-wrap: wrap; gap: 4px; }
+  .fichas label { display: inline-flex; gap: 5px; align-items: center; font-size: 13px; padding: 3px 9px; cursor: pointer;
+                  border: 1px solid var(--linha); border-radius: 12px; background: var(--cartao); }
+  .fichas label:has(input:checked) { border-color: var(--destaque); background: var(--destaque-claro); }
+  .fichas input { margin: 0; accent-color: #f2c200; }
+  .fichas .vazio-f { color: var(--suave); font-size: 13px; }
+  #ed-previa { margin-top: 6px; }
+  #ed-previa .conta-g { font-size: 15px; }
+  #ed-previa .conta-g b { color: var(--destaque); }
+  .zona-info { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .zona-info span { color: var(--suave); font-size: 13px; }
+  #mapa-zona { margin-top: 10px; border: 1px solid var(--linha); border-radius: 6px; background: var(--cad); }
+  #mapa-zona canvas { display: block; width: 100%; height: 420px; cursor: crosshair; }
+  #mapa-zona .barra-mapa { display: flex; gap: 6px; align-items: center; padding: 6px 8px; border-top: 1px solid var(--linha); flex-wrap: wrap; }
+  #mapa-zona .barra-mapa span { color: var(--suave); font-size: 13px; margin-right: auto; }
+  .bola { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: -1px;
+          border: 1px solid #0006; }
+  input[type=color] { width: 44px; height: 30px; padding: 0 2px; border: 1px solid var(--linha); border-radius: 4px; background: var(--cad); }
+  /* verificação */
+  .verif { border-top: 1px solid #ffffff10; padding: 10px 0; }
+  .verif:first-child { border-top: 0; }
+  .verif .cab { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .verif .cab b { font-weight: 600; }
+  .verif .n { font-weight: 600; min-width: 34px; text-align: right; }
+  .verif .n.ok { color: var(--ok); }
+  .verif .n.mal { color: var(--destaque); }
+  .verif .exp { color: var(--suave); font-size: 13px; margin: 2px 0 0 44px; }
+  .verif .det { font-size: 13px; margin: 4px 0 0 44px; color: var(--tinta); }
+  .verif .det code { font-family: Consolas, monospace; font-size: 12px; color: var(--suave); }
+  .verif .cab button { margin-left: auto; }
+  .parametros { display: flex; gap: 14px; flex-wrap: wrap; align-items: end; margin-bottom: 8px; }
+  .parametros label { display: block; color: var(--suave); font-size: 13px; margin-bottom: 3px; }
+  .parametros input { width: 90px; }
+  .zona-perigo { margin-top: 36px; border-top: 1px solid var(--linha); padding-top: 16px; display: flex; gap: 12px;
+                 align-items: center; flex-wrap: wrap; color: var(--suave); font-size: 13px; }
+</style>
+</head>
+<body>
+<header class="barra">
+  <a class="marca" href="/app/inicio.html"><img src="/app/vertice_simbolo.svg" alt="" width="22" height="22">Vértice</a>
+  <nav class="abas" aria-label="Separadores"><!-- os separadores vêm do barra.js, iguais em todas as páginas --></nav>
+</header>
+<script src="/app/barra.js"></script>
+<script src="/app/sistemas_coord.js"></script>
+
+<div class="cabecalho">
+  <div class="dentro">
+    <div class="linha-titulo">
+      <div class="titulo">
+        <input type="text" id="nome" aria-label="Nome do projeto" autocomplete="off">
+        <div class="meta" id="meta"></div>
+      </div>
+      <div class="acoes-pagina">
+        <a class="botao" id="ir-foto" href="#" title="Fotos de drone: pontos de apoio, ODM, nuvem e ortofoto">Fotogrametria</a>
+        <a class="botao" id="ir-superficie" href="#">Abrir no Gabinete</a>
+        <a class="botao principal" id="ir-visualizador" href="#">Abrir no visualizador</a>
+      </div>
+    </div>
+    <div class="subabas" role="tablist" data-subabas="projeto" aria-label="Partes do projeto">
+      <button role="tab" data-aba="geral">Geral <span class="conta" data-espelho="#n-nuvens"></span></button>
+      <button role="tab" data-aba="pontos">Pontos <span class="conta" data-espelho="#n-pontos"></span></button>
+      <button role="tab" data-aba="grupos">Grupos <span class="conta" data-espelho="#n-grupos"></span></button>
+      <button role="tab" data-aba="verificacao">Verificação</button>
+      <button role="tab" data-aba="kml">Google Earth</button>
+    </div>
+  </div>
+</div>
+
+<main>
+  <p id="estado" role="status"></p>
+
+<div role="tabpanel" data-aba="geral">
+  <div class="grelha">
+    <!-- Nuvens -->
+    <section class="cartao" aria-labelledby="t-nuvens">
+      <h2 id="t-nuvens">Nuvens de pontos <span class="conta" id="n-nuvens"></span></h2>
+      <p class="sub">Para pickar pontos e gerar keypoints. A ordem é a das camadas no visualizador.</p>
+      <div id="lista-nuvens" class="linhas"></div>
+      <div class="acrescentar">
+        <select id="nova-nuvem" aria-label="Nuvem a acrescentar"></select>
+        <button id="btn-acr-nuvem">Acrescentar</button>
+      </div>
+      <div class="acoes">
+        <a class="botao" id="ir-keypoints" href="#">Gerar keypoints</a>
+        <a class="botao" id="ir-processar" href="/app/inicio.html">Processar uma nuvem nova</a>
+        <button id="btn-levar-todas" hidden title="Move as nuvens (e os ficheiros delas) de dados\\ para a pasta nuvens do projeto">Levar nuvens para a pasta do projeto</button>
+      </div>
+    </section>
+
+    <!-- Superfície e saídas -->
+    <section class="cartao" aria-labelledby="t-sup">
+      <h2 id="t-sup">Superfície e saídas</h2>
+      <p class="sub" id="sup-estado"></p>
+      <div class="acoes">
+        <a class="botao" id="ir-superficie2" href="#">Abrir a superfície</a>
+      </div>
+      <div class="pastas">
+        <div class="pasta-item">
+          <span class="pasta-rot">Pasta do projeto</span>
+          <code id="pasta-projeto-txt"></code>
+          <div class="pasta-bt"><button id="btn-pasta-projeto">Abrir</button>
+            <button id="btn-arrumar" title="Trazer para a pasta do projeto as nuvens, saídas e pastas de trabalho da fotogrametria que estão noutros sítios">Juntar tudo aqui…</button></div>
+        </div>
+        <p class="nota" id="arrumar-estado" hidden></p>
+        <div class="pasta-item">
+          <span class="pasta-rot">Pasta das saídas <small>DXF, KML, keypoints, relatórios</small></span>
+          <code id="pasta-saidas-txt"></code>
+          <div class="pasta-bt">
+            <button id="btn-pasta-saidas">Abrir</button>
+            <button id="btn-saidas-alterar">Alterar…</button>
+            <button id="btn-saidas-dentro" class="fantasma" title="Voltar a pôr as saídas na subpasta saidas do projeto">Dentro do projeto</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+  <div class="zona-perigo">
+    <button id="btn-desligar" hidden title="A pasta fica onde está; só deixa de aparecer neste computador">Tirar da lista</button>
+    <button class="perigo" id="btn-apagar">Apagar projeto</button>
+    <span id="aviso-apagar">A pasta vai para projetos\_apagados, de onde se pode recuperar. As nuvens não são apagadas.</span>
+  </div>
+</div>
+
+<div role="tabpanel" data-aba="pontos">
+  <div class="grelha">
+    <!-- Pontos -->
+    <section class="cartao largo" aria-labelledby="t-pontos">
+      <h2 id="t-pontos">Pontos do projeto <span class="conta" id="n-pontos"></span></h2>
+      <p class="sub">Uma só base: pontos pickados no visualizador e pontos de campo importados (GNSS, estação...). Todos entram no Gabinete e aparecem no visualizador.</p>
+      <div id="por-origem" class="barras"></div>
+      <div id="fontes"></div>
+      <div id="pontos-gestor"></div>
+      </section>
+  </div>
+</div>
+
+<div role="tabpanel" data-aba="grupos">
+  <section class="cartao" aria-labelledby="t-grupos">
+    <h2 id="t-grupos">Grupos de pontos <span class="conta" id="n-grupos"></span></h2>
+    <p class="sub">Conjuntos dinâmicos definidos por condições: um ponto novo que as cumpra entra sozinho no grupo.
+      Servem para criar a superfície só com alguns pontos, selecionar no visualizador, exportar CSV e forçar um estilo na planta.
+      Na planta, o grupo mais acima ganha.</p>
+    <div id="grupos-gestor"></div>
+  </section>
+</div>
+
+<div role="tabpanel" data-aba="verificacao">
+  <section class="cartao" aria-labelledby="t-verif">
+    <h2 id="t-verif">Verificação dos pontos</h2>
+    <p class="sub">Procura problemas na base do projeto. Cada problema pode virar um grupo, para o ver no visualizador ou corrigir de uma vez.</p>
+    <div class="parametros">
+      <div><label for="v-tol">Coincidentes até (cm)</label><input type="text" id="v-tol" value="2" inputmode="decimal"></div>
+      <div><label for="v-desn">Cota suspeita acima de (m)</label><input type="text" id="v-desn" value="2" inputmode="decimal"></div>
+      <div><label for="v-raio">Vizinhos num raio de (m)</label><input type="text" id="v-raio" value="15" inputmode="decimal"></div>
+      <button class="principal" id="btn-verificar">Verificar agora</button>
+    </div>
+    <div id="verif"></div>
+  </section>
+
+</div>
+
+<div role="tabpanel" data-aba="kml">
+  <section class="cartao" aria-labelledby="t-kml">
+      <h2 id="t-kml">Google Earth (KML)</h2>
+      <p class="sub">Pontos, eixos dos perfis guardados e curvas de nível, colados ao terreno do Google Earth.</p>
+      <div class="opcoes" style="margin-bottom:8px">
+        <div><label for="kml-epsg">Sistema de coordenadas do projeto</label>
+          <select id="kml-epsg"></select>
+          <input type="text" id="kml-epsg-outro" placeholder="EPSG, ex.: 3763" inputmode="numeric" hidden style="margin-top:6px;width:100%">
+          <p class="sub" id="kml-epsg-aviso" hidden style="margin-top:6px">Por indicar: o programa usa PT-TM06. Se os pontos estão noutro sistema (ex.: SIRGAS 2000 / UTM 23S), escolha-o aqui.</p></div>
+      </div>
+      <div class="fichas" style="margin-bottom:6px">
+        <label><input type="checkbox" id="kml-grupos" checked> Pontos por grupo (pastas e cores)</label>
+        <label><input type="checkbox" id="kml-perfis" checked> Perfis e estradas</label>
+        <label><input type="checkbox" id="kml-curvas" checked> Curvas de nível</label>
+        <label><input type="checkbox" id="kml-rotulos" checked> Números visíveis</label>
+      </div>
+      <div class="acoes"><button class="principal" id="btn-kml">Exportar KML</button></div>
+  </section>
+</div>
+</main>
+
+<script src="/app/subabas.js" defer></script>
+<script src="/app/grupos_gestor.js"></script>
+<script src="/app/pontos_gestor.js"></script>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const milhar = (n) => Number(n).toLocaleString("pt-PT");
+const nomeLimpo = (n) => n.replace(/\.copc\.laz$/i, "");
+const TIPOS = { drone: IDIOMA.t("Drone"), mls: IDIOMA.t("LiDAR móvel"), tls: IDIOMA.t("Laser scanner fixo") };
+const PID = new URLSearchParams(location.search).get("projeto");
+if (!PID) location.href = "/app/inicio.html";
+const QS = "?projeto=" + encodeURIComponent(PID);
+
+let projeto = null, todas = [], resumo = null, origens = [], temSuperficie = false;
+let importacao = null;   // { nome, texto }
+let grupos = [], totalPontos = 0, nomesCodigos = [], emEdicao = null;   // emEdicao: grupo a editar (cópia)
+
+async function pedir(url, corpo) {
+  const r = await fetch(url, corpo === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.erro || `Erro ${r.status}`);
+  return d;
+}
+function estado(t, erro = false) { const e = $("#estado"); e.textContent = t; e.className = erro ? "erro" : ""; }
+function data(iso) { return iso ? new Date(iso).toLocaleString("pt-PT", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : ""; }
+
+/* ---------------------------------------------------------------- carregar */
+async function carregar() {
+  try {
+    const [p, n, r, lista] = await Promise.all([
+      pedir("/api/projetos/" + encodeURIComponent(PID)), pedir("/api/nuvens"),
+      pedir("/api/projetos/" + encodeURIComponent(PID) + "/pontos/resumo"), pedir("/api/projetos")]);
+    projeto = p; todas = n; resumo = r;
+    temSuperficie = !!(lista.find((x) => x.id === PID) || {}).tem_superficie;
+  } catch (e) { estado(IDIOMA.t("Não foi possível abrir o projeto: {erro}", { erro: e.message }), true); return; }
+  try {
+    const lib = await pedir("/api/topo/biblioteca");
+    origens = lib.origens || [];
+    nomesCodigos = [...(lib.codigos || []).map((c) => c.nome), lib.geral?.nome || "Geral"];
+  } catch (e) { origens = []; }
+  try { const g = await pedir(`/api/projetos/${encodeURIComponent(PID)}/grupos`); grupos = g.grupos; totalPontos = g.total; }
+  catch (e) { grupos = []; }
+  if (!origens.length) origens = ["Drone", "SLAM", "LiDAR estático", "GNSS", "Estação total", "Keypoints", "CSV"];
+  desenhar();
+}
+
+function desenhar() {
+  document.title = projeto.nome + " · Vértice";
+  if (document.activeElement !== $("#nome")) $("#nome").value = projeto.nome;
+  $("#meta").textContent = [projeto.criado_em ? IDIOMA.t("Criado em {data}", { data: data(projeto.criado_em) }) : "",
+                            projeto.atualizado_em ? IDIOMA.t("alterado em {data}", { data: data(projeto.atualizado_em) }) : "",
+                            projeto.pasta || ""].filter(Boolean).join(" · ");
+  const nNuv = projeto.nuvens.filter((n) => !projeto.faltam.includes(n)).length;
+  for (const [id, url] of [["#aba-superficie", "/app/topo.html"], ["#aba-regras", "/app/regras.html"],
+                           ["#ir-superficie", "/app/topo.html"], ["#ir-superficie2", "/app/topo.html"],
+                           ["#ir-visualizador", "/app/visualizador.html"], ["#aba-projeto", "/app/projeto.html"],
+                           ["#aba-foto", "/app/fotogrametria.html"], ["#ir-foto", "/app/fotogrametria.html"]])
+    $(id).href = url + QS;
+  $("#pasta-projeto-txt").textContent = projeto.pasta || "";
+  $("#btn-desligar").hidden = !projeto.externo;
+  if (projeto.externo) $("#aviso-apagar").textContent = IDIOMA.t("“Tirar da lista” não apaga nada: a pasta fica onde está (e noutros computadores continua igual). “Apagar” move a pasta para _apagados, ao lado dela, e nas drives em nuvem isso vê-se em todos os computadores.");
+  $("#pasta-saidas-txt").textContent = projeto.saidas_pasta || "";
+  const dentro = projeto.saidas_pasta && projeto.pasta && projeto.saidas_pasta.replace(/[\\/]+$/, "").toLowerCase()
+    === (projeto.pasta.replace(/[\\/]+$/, "") + (projeto.pasta.includes("/") ? "/" : "\\") + "saidas").toLowerCase();
+  $("#btn-saidas-dentro").hidden = dentro;
+  $("#ir-visualizador").classList.toggle("desligado", !nNuv);
+  $("#ir-visualizador").title = nNuv ? "" : IDIOMA.t("Acrescente primeiro uma nuvem");
+  $("#ir-keypoints").href = "/app/inicio.html#kp=" + encodeURIComponent(PID);
+  $("#ir-keypoints").classList.toggle("desligado", !nNuv);
+  desenharNuvens();
+  desenharPontos();
+  desenharGrupos();
+  mostrarSistema();
+  $("#sup-estado").textContent = temSuperficie
+    ? IDIOMA.t("Este projeto já tem uma superfície guardada.")
+    : IDIOMA.t("Ainda sem superfície. Pode criá-la a partir dos pontos do projeto ou dos keypoints das nuvens.");
+  $("#ir-superficie2").textContent = temSuperficie ? IDIOMA.t("Abrir a superfície") : IDIOMA.t("Criar a superfície");
+}
+
+/* ---------------------------------------------------------------- nuvens */
+function desenharNuvens() {
+  const lista = projeto.nuvens;
+  $("#n-nuvens").textContent = lista.length || "";
+  $("#lista-nuvens").innerHTML = lista.length ? lista.map((n, i) => {
+    const t = todas.find((x) => x.nuvem === n) || {}, falta = projeto.faltam.includes(n);
+    return `<div class="linha"><span class="n">${i + 1}</span>
+      <span class="nome" title="${esc(n)}">${esc(nomeLimpo(n))}
+        ${falta ? `<span class="falta">${IDIOMA.t("· ficheiro em falta")}</span>` : `<span class="tipo">· ${esc(TIPOS[t.tipo] || "nuvem")}</span>`}
+        ${!falta && (projeto.nuvens_onde || {})[n] === "projeto" ? `<span class="tipo" title="${IDIOMA.t("Está dentro da pasta do projeto: vai com ele para a drive")}">${IDIOMA.t("· na pasta do projeto")}</span>` : ""}
+        ${!falta && (projeto.nuvens_onde || {})[n] === "dados" ? `<span class="falta" style="color:#e6b84a" title="${IDIOMA.t("Está na pasta dados do programa: não vai com o projeto")}">${IDIOMA.t("· só neste computador")}</span>` : ""}
+        ${!falta && (projeto.nuvens_onde || {})[n] === "outro" ? `<span class="falta" style="color:#e6b84a" title="${IDIOMA.t("Está na pasta de outro projeto")}">${IDIOMA.t("· na pasta de outro projeto")}</span>` : ""}</span>
+      <span class="bts">
+        <button class="mini" data-subir="${i}" ${i === 0 ? "disabled" : ""} aria-label="${IDIOMA.t("Subir {n}", { n: esc(nomeLimpo(n)) })}">▲</button>
+        <button class="mini" data-descer="${i}" ${i === lista.length - 1 ? "disabled" : ""} aria-label="${IDIOMA.t("Descer {n}", { n: esc(nomeLimpo(n)) })}">▼</button>
+      </span>
+      <button class="mini perigo" data-tirar="${i}" title="${IDIOMA.t("Tirar do projeto (a nuvem não é apagada)")}">${IDIOMA.t("Tirar")}</button></div>`;
+  }).join("") : `<div class="vazio">${IDIOMA.t("Ainda sem nuvens. Pode trabalhar só com pontos de campo, ou acrescentar uma nuvem abaixo.")}</div>`;
+  const livres = todas.map((t) => t.nuvem).filter((n) => !lista.includes(n));
+  $("#nova-nuvem").innerHTML = livres.length
+    ? livres.map((n) => { const t = todas.find((x) => x.nuvem === n) || {};
+        return `<option value="${esc(n)}">${esc(nomeLimpo(n))}${t.tipo ? " · " + esc(TIPOS[t.tipo] || t.tipo) : ""}</option>`; }).join("")
+    : `<option value="">${IDIOMA.t("Não há mais nuvens processadas")}</option>`;
+  $("#btn-acr-nuvem").disabled = !livres.length;
+  const fora = lista.filter((n) => ["dados", "outro"].includes((projeto.nuvens_onde || {})[n]));
+  $("#btn-levar-todas").hidden = !fora.length;
+  $("#btn-levar-todas").textContent = fora.length > 1 ? IDIOMA.t("Levar {n} nuvens para a pasta do projeto", { n: fora.length }) : IDIOMA.t("Levar a nuvem para a pasta do projeto");
+  $("#ir-processar").href = "/app/inicio.html#processar=" + encodeURIComponent(PID);
+  document.querySelectorAll("[data-subir]").forEach((b) => b.onclick = () => moverNuvem(+b.dataset.subir, -1));
+  document.querySelectorAll("[data-descer]").forEach((b) => b.onclick = () => moverNuvem(+b.dataset.descer, 1));
+  document.querySelectorAll("[data-tirar]").forEach((b) => b.onclick = () => tirarNuvem(+b.dataset.tirar));
+}
+async function gravarNuvens(nuvens, texto) {
+  try {
+    await pedir("/api/projetos/" + encodeURIComponent(PID), { nuvens: nuvens.filter((n) => todas.some((t) => t.nuvem === n)) });
+    estado(texto); await carregar();
+  } catch (e) { estado(IDIOMA.t("Não foi possível gravar: {erro}", { erro: e.message }), true); }
+}
+function moverNuvem(i, d) {
+  const l = [...projeto.nuvens]; [l[i], l[i + d]] = [l[i + d], l[i]];
+  gravarNuvens(l, IDIOMA.t("Ordem das camadas atualizada."));
+}
+function tirarNuvem(i) {
+  const n = projeto.nuvens[i];
+  if (!confirm(IDIOMA.t("Tirar {n} do projeto?\n\nA nuvem não é apagada e os pontos já pickados nela continuam no projeto.", { n: nomeLimpo(n) }))) return;
+  gravarNuvens(projeto.nuvens.filter((_, k) => k !== i), IDIOMA.t("{nuvem} saiu do projeto.", { nuvem: nomeLimpo(n) }));
+}
+$("#btn-acr-nuvem").onclick = () => {
+  const n = $("#nova-nuvem").value; if (!n) return;
+  gravarNuvens([...projeto.nuvens, n], IDIOMA.t("{nuvem} acrescentada ao projeto.", { nuvem: nomeLimpo(n) }));
+};
+
+/* ---------------------------------------------------------------- pontos */
+function desenharPontos() {
+  $("#n-pontos").textContent = resumo.total ? milhar(resumo.total) : "";
+  const max = Math.max(1, ...Object.values(resumo.por_origem));
+  $("#por-origem").innerHTML = resumo.total
+    ? Object.entries(resumo.por_origem).map(([o, n]) => `<div class="barra-o"><span>${esc(o)}</span>
+        <span class="trilho"><span class="cheio" style="display:block;width:${(100 * n / max).toFixed(1)}%"></span></span>
+        <span class="v">${milhar(n)}</span></div>`).join("")
+    : `<div class="vazio">${IDIOMA.t("Ainda sem pontos. Importe um CSV de campo ou pique pontos no visualizador.")}</div>`;
+  if (resumo.arquivados) $("#por-origem").insertAdjacentHTML("beforeend",
+    `<p class="sub" style="margin:4px 0 0">${IDIOMA.t("Mais {arquivados} pontos no arquivo do picker (fora da base até serem repostos).", { arquivados: milhar(resumo.arquivados) })}</p>`);
+  const opcoes = (atual) => [...new Set([...origens, atual].filter(Boolean))]
+    .map((o) => `<option ${o === atual ? "selected" : ""}>${esc(o)}</option>`).join("");
+  $("#fontes").innerHTML = resumo.fontes.length ? `<table>
+    <thead><tr><th>${IDIOMA.t("Fonte")}</th><th class="num">${IDIOMA.t("Pontos")}</th><th>${IDIOMA.t("Origem")}</th><th></th></tr></thead><tbody>
+    ${resumo.fontes.map((f) => {
+      return `<tr><td>${esc(f.nome)}</td><td class="num">${milhar(f.pontos)}</td>
+        <td>${f.fonte ? `<select data-origem-fonte="${esc(f.fonte)}" aria-label="${IDIOMA.t("Origem de {nome}", { nome: esc(f.nome) })}">
+               ${f.origem === null ? `<option value="" selected>${IDIOMA.t("(várias)")}</option>` : ""}
+               ${f.origem === "" ? `<option value="" selected>${IDIOMA.t("Sem origem")}</option>` : ""}${opcoes(f.origem || "")}</select>`
+             : `<span class="sub">${IDIOMA.t("por nuvem, no visualizador")}</span>`}</td>
+        <td>${f.fonte ? `<button class="mini perigo" data-remover="${esc(f.fonte)}">${IDIOMA.t("Remover")}</button>` : ""}</td></tr>`;
+    }).join("")}</tbody></table>` : "";
+  document.querySelectorAll("[data-origem-fonte]").forEach((s) => s.onchange = async () => {
+    if (!s.value) return;
+    try {
+      const r = await pedir(`/api/projetos/${encodeURIComponent(PID)}/pontos/origem-fonte`, { fonte: s.dataset.origemFonte, origem: s.value });
+      estado(IDIOMA.t("{alterados} pontos de {origemFonte} passaram a {s}.", { alterados: milhar(r.alterados), origemFonte: s.dataset.origemFonte.slice(4), s: s.value })); await carregar();
+    } catch (e) { estado(e.message, true); }
+  });
+  document.querySelectorAll("[data-remover]").forEach((b) => b.onclick = async () => {
+    const f = b.dataset.remover, n = (resumo.fontes.find((x) => x.fonte === f) || {}).pontos;
+    if (!confirm(IDIOMA.t("Remover os {n} pontos importados de {ficheiro}?", { n, ficheiro: f.slice(4) }) + "\n\n" +
+      IDIOMA.t("Fica uma cópia de segurança (pontos.json.bak) e o CSV original continua na pasta importados."))) return;
+    try {
+      const r = await pedir(`/api/projetos/${encodeURIComponent(PID)}/pontos/remover-fonte`, { fonte: f });
+      estado(IDIOMA.t("{removidos} pontos removidos.", { removidos: milhar(r.removidos) })); await carregar();
+    } catch (e) { estado(e.message, true); }
+  });
+}
+
+/* ---------------------------------------------------------------- pontos e grupos: os gestores comuns */
+// os mesmos do Gabinete e do visualizador (pontos_gestor.js, grupos_gestor.js)
+let gestorPontos = null, gestorGrupos = null, pontosZona = [];
+function montarGestores() {
+  if (!gestorPontos && window.GestorPontos)
+    gestorPontos = window.GestorPontos($("#pontos-gestor"), { projeto: PID, aviso: (t, erro) => estado(t, !!erro), aoMudar: carregar });
+  if (!gestorGrupos && window.GestorGrupos) {
+    gestorGrupos = window.GestorGrupos($("#grupos-gestor"), {
+      projeto: PID,
+      nota: IDIOMA.t("Conjuntos dinâmicos definidos por condições: um ponto novo que as cumpra entra sozinho no grupo. Na planta, o grupo mais acima ganha."),
+      pontos: () => pontosZona,
+      aviso: (t) => estado(t),
+      depoisDeGravar: async () => { await carregar(); },
+    });
+    pedir(`/api/projetos/${encodeURIComponent(PID)}/pontos`).then((r) => { pontosZona = (r.pontos || []).map((q) => ({ num: q.num, x: +q.x, y: +q.y })); }).catch(() => {});
+  }
+}
+function desenharGrupos() {
+  $("#n-grupos").textContent = grupos.length || "";
+  montarGestores();
+}
+const paraGravar = (lista) => lista.map(({ id, nome, incluir, excluir, mostrar_como, cor }) => ({ id, nome, incluir, excluir, mostrar_como, cor }));
+async function gravarGrupos(lista, texto) {           // usado pela verificação ("Criar grupo com estes pontos")
+  try {
+    const r = await pedir(`/api/projetos/${encodeURIComponent(PID)}/grupos`, { grupos: paraGravar(lista) });
+    grupos = r.grupos; totalPontos = r.total; desenharGrupos(); await gestorGrupos?.carregar(); if (texto) estado(texto);
+    return true;
+  } catch (e) { estado(e.message, true); return false; }
+}
+
+/* ---------------------------------------------------------------- KML */
+// lista comum em sistemas_coord.js; vazio = não indicado (o programa usa PT-TM06)
+function mostrarSistema() {
+  const atual = projeto.epsg || null;
+  $("#kml-epsg").innerHTML = SISTEMAS_COORD.opcoes(atual, true);
+  $("#kml-epsg-outro").hidden = $("#kml-epsg").value !== "outro";
+  $("#kml-epsg-outro").value = atual || "";
+  $("#kml-epsg-aviso").hidden = !!atual;
+}
+async function gravarSistema(epsg) {
+  try {
+    await pedir("/api/projetos/" + encodeURIComponent(PID), { epsg });
+    projeto.epsg = epsg || undefined;
+    estado(epsg ? IDIOMA.t("Sistema de coordenadas: {nome} (EPSG {epsg}).", { nome: SISTEMAS_COORD.nome(epsg), epsg }) : IDIOMA.t("Sistema de coordenadas por indicar (usa PT-TM06)."));
+  } catch (e) { estado(e.message, true); }
+  mostrarSistema();
+}
+$("#kml-epsg").onchange = () => {
+  const v = $("#kml-epsg").value;
+  $("#kml-epsg-outro").hidden = v !== "outro";
+  if (v === "outro") $("#kml-epsg-outro").focus(); else gravarSistema(v ? parseInt(v, 10) : "");
+};
+$("#kml-epsg-outro").onchange = () => { const v = parseInt($("#kml-epsg-outro").value, 10); if (v > 0) gravarSistema(v); };
+$("#btn-kml").onclick = async () => {
+  $("#btn-kml").disabled = true; estado(IDIOMA.t("A preparar o KML…"));
+  try {
+    const r = await pedir(`/api/projetos/${encodeURIComponent(PID)}/kml`, { por_grupo: $("#kml-grupos").checked,
+      perfis: $("#kml-perfis").checked, curvas: $("#kml-curvas").checked, rotulos: $("#kml-rotulos").checked });
+    const c = r.contagem;
+    estado(IDIOMA.t("Gravado {arquivo} na pasta das saídas: {pontos} pontos, {perfis} perfis, {n} estradas, {curvas} curvas (EPSG {epsg}). Abra-o no Google Earth.", { arquivo: r.arquivo, pontos: milhar(c.pontos), perfis: c.perfis, n: c.estradas || 0, curvas: milhar(c.curvas), epsg: r.epsg }));
+  } catch (e) { estado(IDIOMA.t("Não foi possível exportar o KML: {erro}", { erro: e.message }), true); }
+  $("#btn-kml").disabled = false;
+};
+
+/* ---------------------------------------------------------------- verificação */
+$("#btn-verificar").onclick = async () => {
+  const n = (id) => parseFloat(String($(id).value).replace(",", "."));
+  $("#verif").innerHTML = `<p class="sub">${IDIOMA.t("A verificar…")}</p>`;
+  try {
+    const r = await pedir(`/api/projetos/${encodeURIComponent(PID)}/pontos/verificar`,
+      { tolerancia: n("#v-tol") / 100, desnivel: n("#v-desn"), raio: n("#v-raio") });
+    if (!r.total) { $("#verif").innerHTML = `<div class="vazio">${IDIOMA.t("Ainda não há pontos para verificar.")}</div>`; return; }
+    $("#verif").innerHTML = r.itens.map((it, i) => `<div class="verif">
+      <div class="cab"><span class="n ${it.pontos ? "mal" : "ok"}">${it.pontos ? milhar(it.pontos) : "✓"}</span><b>${esc(it.titulo)}</b>
+        ${it.pontos ? `<button class="mini" data-v-grupo="${i}">${IDIOMA.t("Criar grupo com estes pontos")}</button>` : ""}</div>
+      ${it.pontos ? `<p class="exp">${esc(it.explicacao)}</p>
+        ${it.detalhe.length ? `<p class="det">${it.detalhe.map(esc).join(" · ")}</p>` : `<p class="det"><code>${esc(it.lista.length > 300 ? it.lista.slice(0, 300) + "…" : it.lista)}</code></p>`}` : ""}
+    </div>`).join("");
+    document.querySelectorAll("[data-v-grupo]").forEach((b) => b.onclick = async () => {
+      const it = r.itens[+b.dataset.vGrupo];
+      let nome = "A rever: " + it.titulo.replace(/ \(.*\)$/, ""), k = 2;
+      while (grupos.some((g) => g.nome.toLowerCase() === nome.toLowerCase())) nome = nome.replace(/ \(\d+\)$/, "") + ` (${k++})`;
+      const g = { id: "g" + Date.now().toString(36), nome, incluir: { numeros: it.lista }, excluir: {}, mostrar_como: null, cor: "#ff5252" };
+      if (await gravarGrupos([...grupos, g], IDIOMA.t("Grupo “{nome}” criado com {n} pontos. Veja-o no visualizador (Grupos) ou edite-o no separador Grupos.", { nome, n: it.pontos })))
+        $("#t-grupos").scrollIntoView({ behavior: "smooth" });
+    });
+  } catch (e) { $("#verif").innerHTML = `<p class="avisos">${esc(e.message)}</p>`; }
+};
+
+/* ---------------------------------------------------------------- nome, pastas, apagar */
+$("#nome").onchange = async () => {
+  const nome = $("#nome").value.trim();
+  if (!nome) { $("#nome").value = projeto.nome; return; }
+  try { await pedir("/api/projetos/" + encodeURIComponent(PID), { nome }); estado(IDIOMA.t("Nome alterado.")); await carregar(); }
+  catch (e) { estado(e.message, true); }
+};
+$("#nome").onkeydown = (e) => { if (e.key === "Enter") e.target.blur(); };
+$("#btn-pasta-saidas").onclick = async () => {
+  try { const r = await pedir("/api/abrir-pasta", { projeto: PID }); if (r.erro) estado(r.erro + " " + IDIOMA.t("Ainda não exportou nada deste projeto."), true); }
+  catch (e) { estado(e.message, true); }
+};
+$("#btn-levar-todas").onclick = async () => {
+  if (!confirm(IDIOMA.t("Mover as nuvens deste projeto para a pasta do projeto?\n\nOs ficheiros deixam de estar em dados\\ e passam a viver dentro do projeto (com a ficha, as correções e o afinamento de cada uma). Outros projetos que usem as mesmas nuvens continuam a encontrá-las neste computador.\nNuvens grandes podem demorar a mover se a pasta do projeto estiver noutro disco."))) return;
+  const b = $("#btn-levar-todas"); b.disabled = true; estado(IDIOMA.t("A mover as nuvens… não feche o programa."));
+  try { const r = await pedir("/api/projetos/" + encodeURIComponent(PID) + "/levar-nuvens", {});
+        estado(r.movidas.length ? IDIOMA.t("{n} nuvem(ns) movida(s) para a pasta do projeto.", { n: r.movidas.length }) : IDIOMA.t("Nada para mover.")); }
+  catch (e) { estado(e.message, true); }
+  b.disabled = false; await carregar();
+};
+$("#btn-desligar").onclick = async () => {
+  if (!confirm(IDIOMA.t("Tirar este projeto da lista deste computador?\n\nA pasta e os ficheiros não são apagados; pode voltar a abri-lo com “Abrir projetos de uma pasta”."))) return;
+  try { await pedir("/api/projetos/" + encodeURIComponent(PID) + "/desligar", {}); location.href = "/app/inicio.html"; }
+  catch (e) { estado(e.message, true); }
+};
+$("#btn-saidas-alterar").onclick = async () => {
+  try {
+    const r = await pedir("/api/escolher-pasta", { inicial: projeto.saidas_pasta, titulo: IDIOMA.t("Pasta das saídas deste projeto") });
+    if (r.erro) return estado(r.erro, true);
+    if (r.cancelado || !r.pasta) return;
+    await pedir("/api/projetos/" + encodeURIComponent(PID), { saidas: r.pasta });
+    estado(IDIOMA.t("Neste computador, as saídas passam a ir para {pasta}. O que já foi gerado fica na pasta anterior.", { pasta: r.pasta }));
+    await carregar();
+  } catch (e) { estado(e.message, true); }
+};
+$("#btn-saidas-dentro").onclick = async () => {
+  try {
+    await pedir("/api/projetos/" + encodeURIComponent(PID), { saidas: "" });
+    estado(IDIOMA.t("As saídas voltam à subpasta saidas do projeto. O que já foi gerado fica na pasta anterior."));
+    await carregar();
+  } catch (e) { estado(e.message, true); }
+};
+/* Juntar tudo na pasta do projeto (arrumar.py): mostra o plano, pede confirmação e acompanha */
+const gb = (b) => b >= 1e9 ? `${(b / 1e9).toLocaleString("pt-PT", { maximumFractionDigits: 1 })} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`;
+$("#btn-arrumar").onclick = async () => {
+  const el = $("#arrumar-estado");
+  let p;
+  try { p = await pedir(`/api/projetos/${encodeURIComponent(PID)}/arrumar?plano=1`); }
+  catch (e) { estado(e.message, true); return; }
+  el.hidden = false;
+  if (!p.itens.length) {
+    el.textContent = IDIOMA.t("Já está tudo na pasta do projeto.") + (p.avisos.length ? " " + p.avisos.join(" ") : "");
+    return;
+  }
+  const linhas = p.itens.map((i) => `• ${i.nome} (${gb(i.bytes)})${i.nota ? " — " + i.nota : ""}\n    ` + IDIOMA.t("de {pasta}", { pasta: i.de }));
+  if (!confirm(IDIOMA.t("Mover para {pasta}:", { pasta: p.pasta }) + `\n\n${linhas.join("\n")}\n\n` + IDIOMA.t("Total: {t}", { t: gb(p.bytes) }) +
+               (p.avisos.length ? "\n\n" + IDIOMA.t("Atenção:") + `\n${p.avisos.join("\n")}` : "") +
+               "\n\n" + IDIOMA.t("Os caminhos guardados no projeto (ortofoto, resultados da fotogrametria...) são corrigidos no fim."))) { el.hidden = true; return; }
+  try { await pedir(`/api/projetos/${encodeURIComponent(PID)}/arrumar`, {}); }
+  catch (e) { estado(e.message, true); return; }
+  const passo = async () => {
+    let t;
+    try { t = await pedir(`/api/projetos/${encodeURIComponent(PID)}/arrumar`); } catch { setTimeout(passo, 2000); return; }
+    if (t.estado === "a_mover") {
+      el.textContent = `A mover ${t.atual}… ${Math.round(100 * t.feito / t.total)}% de ${gb(t.total)}`;
+      setTimeout(passo, 1000);
+      return;
+    }
+    el.textContent = t.estado === "concluido" ? (t.jsons_corrigidos ? IDIOMA.t("Feito: tudo na pasta do projeto ({n} ficheiros de configuração corrigidos).", { n: t.jsons_corrigidos }) : IDIOMA.t("Feito: tudo na pasta do projeto."))
+                                              : IDIOMA.t("Terminou com erros: {erros}", { erros: (t.erros || []).join("; ") });
+    el.className = t.estado === "concluido" ? "nota" : "nota erro";
+    carregar();
+  };
+  passo();
+};
+$("#btn-pasta-projeto").onclick = async () => {
+  try { const r = await pedir(`/api/projetos/${encodeURIComponent(PID)}/abrir-pasta`, {}); estado(IDIOMA.t("Pasta do projeto: {pasta}", { pasta: r.pasta })); }
+  catch (e) { estado(e.message, true); }
+};
+$("#btn-apagar").onclick = async () => {
+  if (!confirm(IDIOMA.t("Apagar o projeto \"{nome}\"?\n\nA pasta (pontos, superfície e CSV importados) vai para projetos\\_apagados, de onde a pode recuperar. As nuvens não são apagadas.", { nome: projeto.nome }))) return;
+  try { await pedir("/api/projetos/" + encodeURIComponent(PID) + "/apagar", {}); location.href = "/app/inicio.html"; }
+  catch (e) { estado(e.message, true); }
+};
+
+carregar();
+</script>
+<script src="/app/sobre.js"></script>
+<script src="/app/saidas.js"></script>
+</body>
+</html>

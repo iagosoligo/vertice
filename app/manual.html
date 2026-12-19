@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<script src="/api/idioma.js"></script><script src="/app/idioma.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vértice — Manual</title>
+<link rel="icon" href="/app/vertice.svg">
+<link rel="stylesheet" href="/app/estilo.css">
+<style>
+  .manual { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 28px; max-width: 1180px;
+            margin: 0 auto; padding: 22px 24px 64px; }
+  .manual aside { position: sticky; top: 12px; align-self: start; }
+  .manual aside h2 { font: 600 var(--t-m)/1.3 var(--letra-titulo); margin: 0 0 10px; color: var(--suave); }
+  #manual-capitulos { list-style: none; margin: 0 0 18px; padding: 0; }
+  #manual-capitulos a { display: block; padding: 6px 10px; border-left: 2px solid transparent; color: var(--texto); text-decoration: none; }
+  #manual-capitulos a:hover { background: var(--campo); }
+  #manual-capitulos a[aria-current=page] { border-left-color: var(--destaque); font-weight: 600; }
+  #manual-texto { max-width: 760px; line-height: 1.6; }
+  #manual-texto h1 { font: 600 var(--t-l)/1.3 var(--letra-titulo); margin: 0 0 14px; }
+  #manual-texto h2 { font: 600 var(--t-m)/1.3 var(--letra-titulo); margin: 28px 0 8px; }
+  #manual-texto h3 { font-size: 15px; margin: 20px 0 6px; }
+  #manual-texto img { max-width: 100%; border: 1px solid var(--linha); border-radius: 4px; }
+  #manual-texto code { background: var(--campo); padding: 1px 5px; border-radius: 3px; }
+  #manual-texto pre { background: var(--campo); padding: 10px 12px; border-radius: 4px; overflow: auto; }
+  #manual-texto pre code { padding: 0; }
+  #manual-texto table { border-collapse: collapse; margin: 10px 0; }
+  #manual-texto th, #manual-texto td { border: 1px solid var(--linha); padding: 5px 10px; text-align: left; vertical-align: top; }
+  #manual-nota-traducao { color: var(--suave); border-left: 3px solid var(--destaque); padding: 6px 12px; margin-bottom: 16px; }
+  @media (max-width: 760px) { .manual { grid-template-columns: 1fr; } .manual aside { position: static; } }
+</style>
+</head>
+<body>
+<header class="barra">
+  <a class="marca" href="/app/inicio.html"><img src="/app/vertice_simbolo.svg" alt="" width="22" height="22">Vértice</a>
+  <nav class="abas" aria-label="Separadores"><!-- os separadores vêm do barra.js, iguais em todas as páginas --></nav>
+</header>
+<script src="/app/barra.js"></script>
+<div class="manual">
+  <aside>
+    <h2>Manual do utilizador</h2>
+    <ul id="manual-capitulos"></ul>
+    <button type="button" id="manual-voltar">← Voltar</button>
+  </aside>
+  <article id="manual-texto" aria-live="polite"></article>
+</div>
+<script src="/app/manual_md.js"></script>
+<script src="/app/manual.js"></script>
+</body>
+</html>

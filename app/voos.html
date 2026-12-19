@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<script src="/api/idioma.js"></script><script src="/app/idioma.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planeador de Voos · Vértice</title>
+<link rel="icon" href="/app/vertice.svg">
+<link rel="stylesheet" href="/app/estilo.css">
+<style>
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 340px minmax(0, 1fr) auto; }
+  .lado { background: var(--fundo); border-right: 1px solid var(--linha); overflow-y: auto; min-height: 0; }
+  /* coluna da esquerda: sub-separadores Preparação | Plano de voo e o painel de cada um */
+  #col-esq { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--linha); background: var(--fundo); }
+  #col-esq > .lado { flex: 1; border-right: 0; }
+  #modo-voos { display: flex; gap: 0; padding: 8px 10px; border-bottom: 1px solid var(--linha); }
+  #modo-voos[hidden] { display: none; }
+  #modo-voos button { flex: 1; border-radius: 0; }
+  #modo-voos button:first-child { border-radius: var(--raio) 0 0 var(--raio); }
+  #modo-voos button:last-child { border-radius: 0 var(--raio) var(--raio) 0; margin-left: -1px; }
+  #modo-voos button[aria-pressed=true] { background: var(--destaque); color: #1c2126; border-color: var(--destaque); font-weight: 600; }
+  .lado.direita { border-right: 0; border-left: 1px solid var(--linha); width: 380px; }
+  .lado section { padding: 12px 14px 14px; border-bottom: 1px solid var(--linha-suave); }
+  .lado h2 { font-size: var(--t-m); font-weight: 600; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+  .lado h2 .folga { flex: 1; }
+  .suave { color: var(--suave); font-size: var(--t-s); }
+  .tenue { color: var(--tenue); font-size: var(--t-xs); }
+  .linha-campos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  label.campo { display: block; font-size: var(--t-xs); color: var(--suave); margin: 8px 0 0; }
+  label.campo > input, label.campo > select, label.campo > textarea { display: block; width: 100%; margin-top: 3px; }
+  textarea { resize: vertical; min-height: 54px; font: inherit; }
+  .caminho { font-size: var(--t-xs); color: var(--suave); word-break: break-all; margin: 4px 0 8px; }
+  .botoes { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+
+  /* ecrã inicial */
+  .recente { display: flex; gap: 8px; align-items: center; padding: 7px 8px; border-radius: var(--raio); cursor: pointer; }
+  .recente:hover { background: var(--elevado); }
+  .recente .txt { flex: 1; min-width: 0; }
+  .recente .txt b { display: block; font-weight: 600; }
+  .recente .txt span { display: block; font-size: var(--t-xs); color: var(--suave); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* árvore de blocos e voos */
+  .bloco { border: 1px solid var(--linha-suave); border-radius: var(--raio-painel); margin: 0 0 10px; background: var(--fundo-2); }
+  .bloco.sel { border-color: var(--destaque-linha); }
+  .bloco > .cab { display: flex; align-items: center; gap: 6px; padding: 7px 8px; cursor: pointer; }
+  .bloco > .cab .nome { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bloco > .cab .seta { width: 14px; color: var(--suave); }
+  .bloco .corpo { padding: 0 6px 8px; }
+  .voo, .pedido { display: flex; align-items: center; gap: 6px; padding: 5px 6px; border-radius: var(--raio); cursor: pointer; font-size: var(--t-s); }
+  .voo:hover, .pedido:hover { background: var(--elevado); }
+  .voo.sel, .pedido.sel { background: var(--destaque-suave); outline: 1px solid var(--destaque-linha); }
+  .voo .num { font-weight: 600; color: var(--destaque); flex: none; }
+  .voo .desc, .pedido .desc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .voo .comp { color: var(--suave); flex: none; }
+  .ponto-estado { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--tenue); }
+  .aviso-i { color: #ffb347; flex: none; cursor: help; }
+  .subtitulo { font-size: var(--t-xs); color: var(--tenue); text-transform: uppercase; letter-spacing: .04em; margin: 8px 6px 2px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .voo-partes { margin: 0 0 2px 14px; }
+  .voo-partes .subtitulo { margin: 2px 6px; text-transform: none; letter-spacing: 0; }
+  .voo.parte .num { color: var(--suave); }
+  .marca-parte { width: 10px; height: 3px; border-radius: 2px; flex: none; }
+  #dlg-partir { margin: 70px 16px auto auto; width: min(420px, 92vw); }
+  #dlg-partir::backdrop { background: rgba(10, 12, 14, .2); }
+  #dlg-partir .modos { display: flex; gap: 14px; margin: 6px 0 8px; font-size: var(--t-s); }
+  #partir-lista { max-height: 40vh; overflow: auto; margin-top: 8px; }
+  #partir-lista > div { display: grid; grid-template-columns: auto 1fr auto auto; gap: 10px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--linha); font-size: var(--t-s); }
+  .pedido .marca-p { width: 8px; height: 8px; border-radius: 2px; background: #ff4d4d; flex: none; }
+  .pedido.coberto .marca-p { background: var(--ok); }
+  .pedido .marca-x { width: 12px; height: 3px; border-radius: 2px; background: #40e0ff; flex: none; }
+  .pedido.executada .tenue { margin-left: auto; }
+  #voados-lista { max-height: 50vh; overflow: auto; margin-top: 8px; }
+  #voados-lista label { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--linha); font-size: var(--t-s); }
+  .vazio { color: var(--tenue); font-size: var(--t-s); padding: 4px 6px; }
+
+  /* mapa */
+  #mapa-caixa { position: relative; min-width: 0; min-height: 0; background: var(--campo); }
+  #mapa { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  #mapa.desenhar { cursor: crosshair; }
+  #mapa.arrastar { cursor: grabbing; }
+  .sobre-mapa { position: absolute; z-index: 3; background: rgba(28, 33, 38, .92); border: 1px solid var(--linha); border-radius: var(--raio-painel); padding: 6px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  #barra-mapa { top: 10px; left: 10px; right: 10px; width: fit-content; max-width: calc(100% - 20px); }
+  #barra-mapa .sep { width: 1px; align-self: stretch; background: var(--linha); margin: 0 2px; }
+  #barra-mapa label { font-size: var(--t-s); display: inline-flex; gap: 4px; align-items: center; color: var(--suave); cursor: pointer; }
+  button.ativo { border-color: var(--destaque); color: var(--destaque); background: var(--destaque-suave); }
+  #dica { bottom: 34px; left: 50%; transform: translateX(-50%); padding: 6px 12px; font-size: var(--t-s); pointer-events: none; }
+  #rodape-mapa { position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; display: flex; gap: 14px; align-items: center; padding: 3px 10px; font-size: var(--t-xs); color: var(--suave); background: rgba(18, 22, 26, .78); }
+  #rodape-mapa .folga { flex: 1; }
+  #escala { display: inline-block; border: 1px solid var(--suave); border-top: 0; height: 6px; vertical-align: middle; margin-right: 5px; }
+  #zoom-botoes { right: 10px; bottom: 36px; flex-direction: column; padding: 4px; gap: 4px; }
+  #zoom-botoes button { width: 30px; height: 30px; padding: 0; font-size: 17px; }
+
+  /* detalhes */
+  .nome-completo { font: 600 var(--t-m)/1.35 var(--letra-titulo); word-break: break-word; margin: 0 0 4px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 10px; font-size: var(--t-xs); border: 1px solid var(--linha); color: var(--suave); }
+  .alerta { margin: 8px 0 0; padding: 7px 9px; border-radius: var(--raio); font-size: var(--t-s); background: rgba(255, 179, 71, .1); border-left: 3px solid #ffb347; }
+  .alerta.erro { background: rgba(255, 138, 138, .08); border-left-color: var(--erro); }
+  .lista-info { margin: 6px 0 0; padding: 0; list-style: none; font-size: var(--t-s); }
+  .lista-info li { display: flex; gap: 7px; align-items: baseline; padding: 2px 0; }
+  .lista-info .cor { width: 10px; height: 10px; border-radius: 2px; flex: none; align-self: center; }
+  .lista-info .fim { margin-left: auto; color: var(--suave); white-space: nowrap; }
+  details.dobra { margin-top: 10px; }
+  details.dobra > summary { cursor: pointer; font-weight: 600; font-size: var(--t-s); padding: 4px 0; }
+  table.coords { width: 100%; border-collapse: collapse; font-size: var(--t-xs); margin-top: 6px; }
+  table.coords th, table.coords td { padding: 2px 5px; text-align: right; border-bottom: 1px solid var(--linha-suave); white-space: nowrap; }
+  table.coords th { color: var(--suave); font-weight: 500; position: sticky; top: 0; background: var(--fundo); }
+  .rolo { max-height: 300px; overflow: auto; }
+  .legenda { display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; font-size: var(--t-xs); color: var(--suave); align-items: center; margin-top: 6px; }
+  .legenda i { width: 14px; height: 10px; border-radius: 2px; display: block; }
+
+  #estado-gravar { font-size: var(--t-s); color: var(--suave); }
+  #estado-gravar.sujo { color: #ffb347; }
+  #estado-gravar.erro { color: var(--erro); }
+  dialog { border: 1px solid var(--linha); border-radius: var(--raio-painel); background: var(--superficie); color: var(--texto); padding: 20px 22px; width: min(480px, 92vw); box-shadow: var(--sombra); }
+  dialog::backdrop { background: rgba(10, 12, 14, .65); }
+  dialog h2 { margin: 0 0 10px; font: 600 var(--t-l)/1.2 var(--letra-titulo); }
+  dialog .botoes { justify-content: flex-end; margin-top: 16px; }
+  #formas-lista { max-height: 50vh; overflow: auto; margin-top: 8px; }
+  #formas-lista label { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--linha); font-size: var(--t-s); }
+  #avisos { position: fixed; z-index: 20; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; max-width: 420px; }
+  #avisos > div { background: var(--elevado); border: 1px solid var(--linha); border-left: 3px solid var(--info); border-radius: var(--raio); padding: 8px 12px; font-size: var(--t-s); box-shadow: var(--sombra); }
+  #avisos > div.erro { border-left-color: var(--erro); }
+  #avisos > div.ok { border-left-color: var(--ok); }
+</style>
+</head>
+<body>
+<header class="barra">
+  <a class="marca" href="/app/inicio.html"><img src="/app/vertice_simbolo.svg" alt="" width="22" height="22">Vértice</a>
+  <nav class="abas" aria-label="Separadores"><!-- os separadores vêm do barra.js, iguais em todas as páginas --></nav>
+  <span class="contexto" id="contexto"></span>
+  <div class="acoes">
+    <span id="estado-gravar"></span>
+    <button id="btn-desfazer" class="fantasma" title="Desfazer (Ctrl+Z)" disabled>↶</button>
+    <button id="btn-refazer" class="fantasma" title="Refazer (Ctrl+Y)" disabled>↷</button>
+    <button id="btn-gravar" class="principal" title="Grava o projeto e atualiza as pastas, os KML e os CSV (Ctrl+S)" disabled>Gravar</button>
+  </div>
+</header>
+<script src="/app/barra.js"></script>
+
+<main>
+  <div id="col-esq">
+    <div id="modo-voos" role="tablist" hidden>
+      <button type="button" data-modo="preparacao" aria-pressed="true" title="Blocos, voos, pedidos do cliente, autorizações">Preparação</button>
+      <button type="button" data-modo="plano" aria-pressed="false" title="Drone, altura, sobreposições, linhas, fotos e missões do voo escolhido">Plano de voo</button>
+    </div>
+    <aside class="lado" id="lado-esq"></aside>
+    <aside class="lado" id="plano-voos" hidden></aside>
+  </div>
+
+  <div id="mapa-caixa">
+    <canvas id="mapa"></canvas>
+    <div class="sobre-mapa" id="barra-mapa">
+      <button id="f-mover" class="ativo" title="Mover o mapa, selecionar e editar (Esc)">Selecionar</button>
+      <button id="f-desenhar" title="Desenhar o eixo de um voo novo no bloco selecionado (D)">✎ Desenhar eixo</button>
+      <button id="f-poligono" title="Desenhar a área (polígono) de um voo novo no bloco selecionado (P)">⬠ Polígono</button>
+      <button id="f-retangulo" title="Área retangular: dois cliques num lado e um terceiro para a largura (R)">▭ Retângulo</button>
+      <button id="f-dividir" title="Dividir o voo selecionado por uma reta: dois cliques; cada pedaço fica um voo (X)">✂ Dividir</button>
+      <label id="l-encaixe" title="Ao desenhar e ao arrastar vértices, prender aos vértices e aos lados dos outros voos e dos pedidos (Alt desliga por instantes)"><input type="checkbox" id="c-encaixe" checked>Encaixe</label>
+      <span class="sep"></span>
+      <select id="fundo" title="Mapa de fundo">
+        <option value="satelite">Satélite</option>
+        <option value="mapa">Mapa</option>
+        <option value="nenhum">Sem fundo</option>
+      </select>
+      <label title="Distritos, concelhos e freguesias (CAOP)"><input type="checkbox" id="c-limites" checked>Limites</label>
+      <label title="Zonas geográficas UAS da ANAC"><input type="checkbox" id="c-zonas" checked>Zonas UAS</label>
+      <label title="Linhas elétricas, torres e postes do OpenStreetMap, descarregados para o projeto (Dados de base)"><input type="checkbox" id="c-energia" checked>Linhas elétricas</label>
+      <label title="Círculos a 500 m e a 1 km de cada pedido do cliente"><input type="checkbox" id="c-aneis">500 m / 1 km</label>
+      <span class="sep"></span>
+      <button id="ver-tudo" class="fantasma" title="Enquadrar o projeto (ou o bloco selecionado)">Ver tudo</button>
+    </div>
+    <div class="sobre-mapa" id="zoom-botoes">
+      <button id="zoom-mais" title="Aproximar">+</button>
+      <button id="zoom-menos" title="Afastar">−</button>
+    </div>
+    <div class="sobre-mapa" id="dica" hidden></div>
+    <div id="rodape-mapa">
+      <span><span id="escala"></span><span id="escala-txt"></span></span>
+      <span id="cursor-txt"></span>
+      <span class="folga"></span>
+      <span id="credito"></span>
+    </div>
+  </div>
+
+  <aside class="lado direita" id="lado-dir" hidden></aside>
+</main>
+
+<dialog id="dlg-novo">
+  <h2>Novo projeto de voos</h2>
+  <label class="campo">Nome do projeto<input type="text" id="novo-nome" placeholder="Planos de voo — Norte"></label>
+  <label class="campo">Código do cliente (entra no nome de cada voo)<input type="text" id="novo-codigo" placeholder="PRFN" maxlength="20"></label>
+  <label class="campo">Criar dentro da pasta</label>
+  <div class="caminho" id="novo-pasta">(nenhuma pasta escolhida)</div>
+  <button id="novo-escolher">Escolher pasta…</button>
+  <p class="suave">É criada uma pasta com o nome do projeto. Pode ficar na NAS: são só ficheiros simples.</p>
+  <div class="botoes">
+    <button id="novo-cancelar">Cancelar</button>
+    <button id="novo-criar" class="principal">Criar projeto</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-formas">
+  <h2>Criar voos a partir de formas</h2>
+  <p class="suave" id="formas-origem"></p>
+  <div id="formas-lista"></div>
+  <div class="botoes">
+    <button id="formas-todas">Escolher todas</button>
+    <button id="formas-cancelar">Cancelar</button>
+    <button id="formas-criar" class="principal">Criar voos</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-voados">
+  <h2>Marcar os voos como voados</h2>
+  <p class="suave" id="voados-origem"></p>
+  <div id="voados-lista"></div>
+  <div class="botoes">
+    <button id="voados-cancelar">Cancelar</button>
+    <button id="voados-marcar" class="principal">Marcar como voados</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-partir">
+  <h2>Partir o voo em partes</h2>
+  <p class="suave" id="partir-voo"></p>
+  <div class="modos">
+    <label><input type="radio" name="partir-modo" id="partir-modo-minutos" value="minutos" checked> Por minutos por voo</label>
+    <label><input type="radio" name="partir-modo" id="partir-modo-numero" value="numero"> Por número de partes</label>
+  </div>
+  <label class="campo"><span id="partir-rotulo">Minutos por voo (máximo)</span><input type="number" id="partir-valor" min="1" max="99" step="1" value="15"></label>
+  <p class="tenue">Cada parte acaba na última linha de voo que ainda cabe. A ida e volta desde a descolagem não conta.</p>
+  <div id="partir-lista"></div>
+  <div id="partir-avisos"></div>
+  <div class="botoes">
+    <button id="partir-cancelar">Cancelar</button>
+    <button id="partir-calcular">Calcular</button>
+    <button id="partir-criar" class="principal" disabled>Criar partes</button>
+  </div>
+</dialog>
+
+<div id="avisos"></div>
+<script src="/app/voos_geo.js"></script>
+<script src="/app/voos.js"></script>
+<script src="/app/voos_plano.js"></script>
+<script src="/app/sobre.js"></script>
+</body>
+</html>

@@ -1,0 +1,126 @@
+# GNSS
+
+O separador GNSS faz o pós-processamento de levantamentos GNSS estáticos: lê os RINEX da base, descarrega as estações
+de referência (RBMC no Brasil, ReNEP em Portugal) e calcula a posição da base por triangulação ou por PPP. Os dados
+ficam no projeto, na pasta `gnss`; os RINEX originais nunca mudam. Os tempos estão sempre em tempo GPS.
+
+## Antes de começar
+
+Cada computador precisa, uma vez e com internet, das ferramentas e das listas de estações:
+
+```
+python gnss_preparar.py --tudo
+```
+
+Enquanto faltar alguma coisa, a página mostra uma faixa com este comando. O separador é um módulo à escolha
+(⚙ → Módulos → GNSS).
+
+## Importar uma sessão
+
+**Importar RINEX…** aceita RINEX 2.11 e 3.x, também comprimidos (`.gz`, `.zip`) e Hatanaka (`.crx`). O painel mostra o
+marcador, o recetor, a antena e a altura (que se pode corrigir), a posição aproximada, o início, o fim, a duração, o
+intervalo e os sistemas. Sem posição aproximada no cabeçalho não há mapa nem estações sugeridas.
+
+## Estações de referência
+
+O mapa mostra a sessão (●) e as estações mais próximas (▲ RBMC a verde, ReNEP a azul). Ao importar marcam-se as três
+mais próximas, até 500 km; clique numa estação, no mapa ou na lista, para a marcar ou desmarcar. Não se misturam RBMC e
+ReNEP, nem estações do continente e das ilhas, na mesma base.
+
+**Descarregar** traz, para a janela da sessão (com 10 minutos de folga), os RINEX das estações marcadas, as efemérides
+transmitidas do IGS e o ANTEX. Ficam numa memória partilhada pelos projetos; cada ficheiro mostra ✓ ou ✗ com a razão.
+
+## Verificação
+
+**Verificar** calcula a posição simples (só GPS) ao longo da sessão e mostra se a antena esteve **parada** ✓ ou se
+**se mexeu** ⚠, com um gráfico do afastamento em planta e da altura, os períodos parados, as falhas nos dados e os
+satélites. Faz-se também sozinha ao processar. Uma sessão em que a antena se mexeu não se calcula inteira como
+estática (daria erros de metros): carregue em **Usar** num período parado, ou marque **Calcular mesmo assim** nas
+opções.
+
+## Opções de processamento
+
+Por defeito tudo está em **Automático**, que é o recomendado:
+
+- só GPS (outras constelações estragam os vetores longos com alguns recetores);
+- vetores com menos de 10 km: ionosfera do broadcast (Klobuchar) e troposfera de Saastamoinen; os mais longos:
+  ionosfera e atraso zenital estimados;
+- ambiguidades fix-and-hold com ratio 3; máscara de 15° (10° no PPP); 30 s de intervalo em sessões de 1 h ou mais.
+
+Em **Opções de processamento** pode mudar as constelações, a janela de cálculo (tempo GPS), a máscara, o intervalo, a
+ionosfera, a troposfera, as ambiguidades e o ratio, e a forma como a altura foi medida (vertical ao ARP, vertical ao
+centro de fase, ou inclinada até à borda com o raio da antena). Se a antena não estiver no ANTEX, indique o centro de
+fase acima do ARP. As opções ficam gravadas na sessão e aparecem no resultado e no relatório; **Repor o automático**
+volta ao padrão.
+
+## Satélites × tempo
+
+Cada sessão mostra um gráfico com uma linha por satélite ao longo do tempo: a cor é o sinal (verde ≥ 40, laranja
+30–40, vermelho < 30 dB-Hz), os traços brancos são saltos de ciclo e as linhas azuis a janela de cálculo. **Arraste**
+numa linha para cortar esse satélite nesse período, **clique no nome** para o tirar todo e **clique num corte** para o
+desfazer. Os cortes ficam nas opções da sessão e aplicam-se a uma cópia do RINEX quando processar de novo (a base, o
+PPP ou o rover; no rover também os cortes da base); o ficheiro original não muda. Só para RINEX 3.
+
+## Processar a base
+
+| Botão | O que faz |
+|---|---|
+| Processar a base | um vetor do RTKLIB por estação marcada, as épocas pelo VEMOS (RBMC) e o ajuste MMQ |
+| PPP | PPP estático com as órbitas e relógios do IGS; só GPS, precisa de 4 h ou mais |
+| Relatório… | relatório HTML do processamento (abre-se no navegador e imprime-se em PDF) |
+| IBGE-PPP… | abre a página do IBGE-PPP e mostra o RINEX no Explorador (Brasil) |
+
+O resultado traz σ₀, o teste χ², os resíduos de cada estação e a coordenada final com as precisões. Uma estação que
+**puxa mal** aparece assinalada: desmarque-a e processe de novo. Com duas estações não se distingue qual está mal; com
+uma, não há redundância.
+
+A **Posição usada no campo** (E, N e h elipsoidal) serve para comparar antes e depois; vazia, usa-se a do cabeçalho do
+RINEX. Com triangulação e PPP feitos, o painel mostra também a diferença **Triangulação − PPP**.
+
+A **Comparação** junta o PPP, a triangulação e o **IBGE-PPP**: escreva o E, N e h do relatório do IBGE para ver as
+diferenças (também vão para o relatório).
+
+## Pontos do rover
+
+Depois de processar a base, importe os RINEX do rover (pode escolher vários de uma vez). Um ficheiro que caiba na
+janela de uma base (até 50 km e com metade da duração, no máximo) entra logo como **rover** dessa base e aparece por
+baixo dela na lista; o **Papel** de cada sessão muda-se no painel (Base ou Rover, e qual a base).
+
+- **Processar o rover** (ou **Processar todos** na base) calcula um vetor do RTKLIB da base, fixa, para o ponto, na
+  janela em que os dois gravaram, com as opções de processamento do rover e as alturas de antena de cada um.
+- A solução de fase é confirmada pela do **código diferencial (DGPS)**. Se as duas não batem (mais de 3 m em planta
+  ou 6 m em altura), o ponto fica com a solução DGPS, marcada a vermelho e com precisão de metros. Acontece com
+  ambiguidades mal fixadas ou com o rover debaixo de árvores: o painel mostra o sinal L1 do rover e da base e avisa
+  quando o do rover está muito abaixo.
+- Na base, **Coordenada da base para os rovers** escolhe que coordenada da base se usa: triangulação, PPP do Vértice
+  ou IBGE-PPP escrito à mão (no Automático: IBGE-PPP, senão triangulação, senão PPP). Mudar a escolha muda logo
+  todos os pontos, sem processar de novo.
+- A tabela **Pontos (rovers)** da base mostra a base e os pontos, com a solução, E/N/h e σ; o **Relatório** da base
+  traz a secção dos pontos.
+
+A verificação de um rover só avisa (não impede o cálculo): ocupações curtas e com sinal fraco fazem a posição
+simples parecer movimento.
+
+## Pontos RTK e saídas
+
+**Importar RTK…** lê o CSV da coletora (com cabeçalho: Nome, Latitude/Longitude ou Norte/Este, Altitude, Solução,
+HRMS/VRMS e a base de cada ponto) ou um CSV simples (nome, N, E, h). Os pontos agrupam-se pela base usada no campo; cada
+grupo liga-se sozinho à base processada a menos de 50 m (ou escolhe-se à mão). Cada ponto desloca-se pelo
+**Δ = base corrigida − base usada no RTK** (E, N e altura elipsoidal); se a base corrigida mudar (por exemplo quando
+escrever o IBGE-PPP), os pontos acompanham. Num CSV sem a base, escreva E, N e h da base usada no campo. Um grupo medido
+a partir de uma estação da rede, sem base processada perto, fica **sem translação**. O **Relatório** mostra o Δ e cada
+ponto antes e depois.
+
+**Pontos finais** junta as bases, os rovers e os pontos RTK, com o método do SIGEF (PG1 estático, PG8 DGPS, PG6 RTK,
+PG9 PPP) e as precisões:
+- **Exportar CSV / TXT** (em `gnss/saidas/` do projeto, com ponto decimal);
+- **Enviar para os pontos do projeto**: entram como uma importação "GNSS"; enviar de novo substitui;
+- **Enviar para o SIGEF**: os σ e o método de cada ponto; os vértices criados sobre esses pontos ficam com eles
+  (recarregue o separador SIGEF se estiver aberto).
+
+## Referenciais
+
+- **RBMC:** resultado em SIRGAS2000, época 2000,4 (as estações e a base passam pela época da sessão com o VEMOS).
+- **ReNEP:** ETRS89 (PT-TM06) no continente; ITRF93/PTRA08 na Madeira e nos Açores.
+- **PPP:** SIRGAS2000 no Brasil e ETRS89 em Portugal continental. Os produtos finais do IGS saem meses depois; até lá
+  usam-se os rápidos (diferença de milímetros).

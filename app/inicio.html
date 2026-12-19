@@ -1,0 +1,1241 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<script src="/api/idioma.js"></script><script src="/app/idioma.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vértice</title>
+<link rel="icon" href="/app/vertice.svg">
+<link rel="stylesheet" href="/app/estilo.css">
+<style>
+  main { max-width: 1180px; margin: 0 auto; padding: 22px 24px 64px; }
+  h2 { font: 600 var(--t-l)/1.3 var(--letra-titulo); margin: 0 0 12px; }
+  .check-linha { display: flex; align-items: center; gap: 8px; color: var(--texto); margin: 4px 0 6px; }
+
+  /* Painel de processamento */
+  .painel h2 { margin-top: 0; }
+  .campo { margin-bottom: 18px; }
+  .campo > .rotulo { display: block; color: var(--suave); font-size: 13px; margin-bottom: 6px; }
+  .arquivo { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  #arquivo-info { color: var(--suave); word-break: break-all; }
+  label.classificar { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+  #arquivo-info strong { color: var(--texto); font-weight: 600; }
+  .tipos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .tipos label {
+    display: block; padding: 10px 12px; cursor: pointer;
+    border: 1px solid var(--linha); border-radius: 4px; background: var(--campo);
+  }
+  .tipos input { position: absolute; opacity: 0; }
+  .tipos label:has(input:checked) { border-color: var(--destaque); }
+  .tipos strong { display: block; font-weight: 600; }
+  .tipos span { color: var(--suave); font-size: 13px; }
+  #nome {
+    width: 100%; max-width: 360px; padding: 8px 10px; font-size: 15px;
+    background: var(--campo); color: var(--texto); border: 1px solid var(--linha); border-radius: 4px;
+  }
+  .dica { color: var(--suave); font-size: 13px; margin-top: 4px; }
+  .acoes { display: flex; gap: 8px; }
+
+  /* Estado do processamento */
+  #estado { padding: 16px 18px; border-radius: 6px; border: 1px solid var(--linha);
+            border-left: 4px solid var(--destaque); background: var(--superficie); margin-bottom: 8px; }
+  #estado.erro { border-left-color: var(--erro); }
+  #estado p { margin: 0 0 8px; }
+  #estado .titulo { font-weight: 600; font-size: 16px; }
+  #estado .suave { color: var(--suave); }
+  #estado a { color: var(--destaque); font-weight: 600; margin-right: 16px; }
+  #estado .dispensar { margin-top: 8px; padding: 5px 10px; font-size: 13px; }
+  .mensagem { color: var(--erro); margin-top: 8px; min-height: 1em; }
+
+  /* Listas */
+  #recentes { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+  .cartao {
+    display: block; padding: 14px 16px; text-decoration: none; color: var(--texto);
+    background: var(--superficie); border: 1px solid var(--linha);
+    border-left: 4px solid var(--destaque); border-radius: 4px;
+  }
+  .cartao:hover { background: var(--elevado); }
+  .cartao strong { display: block; font-size: 16px; font-weight: 600; word-break: break-all; }
+  .cartao span { color: var(--suave); font-size: 13px; }
+  .cab-seccao { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin: 0 0 12px; }
+  .cab-seccao h2 { margin: 0; }
+  #filtro {
+    width: 260px; max-width: 50%; padding: 7px 10px; font-size: 14px;
+    background: var(--campo); color: var(--texto); border: 1px solid var(--linha); border-radius: 4px;
+  }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-weight: 600; color: var(--suave); font-size: 13px;
+       padding: 6px 10px; border-bottom: 1px solid var(--linha); }
+  td { padding: 0; border-bottom: 1px solid #2a3138; }
+  td a { display: block; padding: 10px; color: inherit; text-decoration: none; }
+  tr:hover td { background: var(--superficie); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.nome a { font-weight: 600; word-break: break-all; }
+  td.nome .tipo { display: block; font-weight: 400; color: var(--suave); font-size: 13px; }
+  td.acoes { padding: 6px 10px; text-align: right; white-space: nowrap; }
+  td.acoes button { padding: 5px 10px; font-size: 13px; margin-left: 4px; }
+  .linha-campos { display: flex; gap: 16px; flex-wrap: wrap; }
+  .linha-campos .campo { flex: 0 1 180px; }
+  .linha-campos input, .linha-campos select {
+    width: 100%; padding: 8px 10px; font-size: 15px;
+    background: var(--campo); color: var(--texto); border: 1px solid var(--linha); border-radius: 4px;
+  }
+  .vazio { color: var(--suave); padding: 14px 0; }
+  #avancado summary { cursor: pointer; color: var(--suave); margin-bottom: 12px; }
+  #avancado summary:hover { color: var(--texto); }
+  #avancado[open] summary { color: var(--texto); }
+  #projetos { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+  .projeto {
+    position: relative; padding: 16px 16px 12px; background: var(--superficie); border: 1px solid var(--linha);
+    border-radius: var(--raio-painel); display: flex; flex-direction: column; gap: 2px;
+  }
+  .projeto:hover { border-color: #56616b; }
+  .projeto:has(> a:first-child:hover) { border-color: var(--destaque-linha); }
+  .projeto > a:first-child { color: var(--texto); text-decoration: none; font: 600 var(--t-l)/1.3 var(--letra-titulo);
+    margin-bottom: 4px; }
+  .projeto > a:first-child::after { content: ""; position: absolute; inset: 0 0 52px 0; }   /* o cartão todo abre o projeto */
+  .projeto .suave { color: var(--suave); font-size: 13px; }
+  .projeto .falta { color: var(--erro); font-size: 13px; }
+  .projeto .botoes { display: flex; gap: 4px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--linha-suave); flex-wrap: wrap; }
+  .projeto .botoes button, .projeto .botoes a.botao { padding: 4px 10px; font-size: 13px; font-weight: 500;
+    background: transparent; border-color: transparent; color: var(--suave); }
+  .projeto .botoes button:hover:not(:disabled), .projeto .botoes a.botao:hover { color: var(--texto); background: var(--elevado); }
+  .projeto .botoes a.botao:first-child { color: var(--texto); border-color: var(--linha); }
+  .lista-check { max-height: 280px; overflow-y: auto; border: 1px solid var(--linha);
+    border-radius: 4px; background: var(--campo); }
+  .lista-check label { display: grid; grid-template-columns: 20px 1fr auto; gap: 8px; align-items: center;
+    padding: 7px 10px; border-bottom: 1px solid #22282e; cursor: pointer; }
+  .lista-check label:last-child { border-bottom: none; }
+  .lista-check input { accent-color: var(--destaque); margin: 0; }
+  .lista-check span.tipo { color: var(--suave); font-size: 13px; }
+  .ordem-item { display: grid; grid-template-columns: 24px 1fr auto auto; gap: 8px; align-items: center;
+    padding: 6px 10px; border-bottom: 1px solid #22282e; }
+  .ordem-item:last-child { border-bottom: none; }
+  .ordem-item .num { color: var(--destaque); font-weight: 600; }
+  .ordem-item .tipo { color: var(--suave); font-size: 13px; }
+  .ordem-item button { padding: 2px 8px; font-size: 12px; margin-left: 2px; }
+  .comparacao { margin: 2px 0; }
+  .barra-projetos { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    margin: 0 0 14px; color: var(--suave); font-size: 13px; }
+  #imp-lista label.item-imp { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: start; padding: 9px 12px; }
+  #imp-lista label.item-imp + label.item-imp { border-top: 1px solid var(--linha-suave); }
+  #imp-lista .nome-imp { font-weight: 600; }
+  #imp-lista .caminho-imp { grid-column: 2; font: 12px/1.4 Consolas, monospace; color: var(--suave); overflow-wrap: anywhere; }
+  #imp-lista .estado-imp { grid-column: 2; font-size: 12px; color: var(--suave); }
+  #imp-lista .estado-imp.aviso { color: #e6b84a; }
+  #imp-lista label.item-imp.ja { opacity: .6; }
+  .pasta-linha { display: flex; gap: 8px; align-items: center; }
+  .pasta-linha input { flex: 1; min-width: 0; cursor: default; text-overflow: ellipsis; }
+  .campo .ajuda { color: var(--suave); font-size: 12px; margin: 6px 0 0; overflow-wrap: anywhere; }
+  #pj-nome {
+    width: 100%; max-width: 420px; padding: 8px 10px; font-size: 15px;
+    background: var(--campo); color: var(--texto); border: 1px solid var(--linha); border-radius: 4px;
+  }
+  pre {
+    background: var(--campo); border: 1px solid var(--linha); border-radius: 4px;
+    padding: 12px; overflow-x: auto; color: var(--texto); font-size: 13px; margin: 8px 0 0;
+    white-space: pre-wrap;
+  }
+  .erro-servidor { color: var(--erro); }
+
+  /* Fila de processamento */
+  #fila { padding: 14px 18px; border-radius: 6px; border: 1px solid var(--linha); background: var(--superficie); margin-bottom: 16px; }
+  #fila .cab-seccao { margin-bottom: 8px; }
+  #fila .cab-seccao h2 { font-size: 16px; }
+  #fila .resumo { color: var(--suave); font-size: 13px; margin: 0 0 8px; }
+  #fila table td { padding: 7px 10px; vertical-align: top; }
+  #fila tr:hover td { background: transparent; }
+  #fila .estado-fila { font-size: 13px; }
+  #fila .estado-fila.espera { color: var(--suave); }
+  #fila .estado-fila.a_correr { color: var(--destaque); font-weight: 600; }
+  #fila .estado-fila.feito { color: #6fcf8a; }
+  #fila .estado-fila.erro, #fila .estado-fila.cancelado { color: var(--erro); }
+  #fila .det { display: block; color: var(--suave); font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
+  #fila td.acoes button { padding: 2px 8px; font-size: 12px; }
+  #fila details pre { font-size: 12px; margin-top: 4px; }
+
+  #filtro { max-width: 60%; }
+  td a:hover { color: var(--destaque); }
+  @media (max-width: 640px) {
+    .tipos { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header class="barra">
+  <a class="marca" href="/app/inicio.html"><img src="/app/vertice_simbolo.svg" alt="" width="22" height="22">Vértice</a>
+  <nav class="abas" aria-label="Separadores"><!-- os separadores vêm do barra.js, iguais em todas as páginas --></nav>
+</header>
+<script src="/app/barra.js"></script>
+<script src="/app/sistemas_coord.js"></script>
+
+<div class="cabecalho">
+  <div class="dentro">
+    <div class="linha-titulo">
+      <div class="titulo">
+        <h1>Nuvens e projetos</h1>
+        <p class="meta" id="pasta-dados" style="margin:0"></p>
+      </div>
+      <div class="acoes-pagina">
+        <select id="idioma-escolha" title="Idioma" aria-label="Idioma"></select>
+        <script>IDIOMA.seletor(document.getElementById("idioma-escolha"));</script>
+        <button id="abrir-painel">Processar nova nuvem</button>
+        <button id="novo-projeto" class="principal">Novo projeto</button>
+      </div>
+    </div>
+    <div class="subabas" role="tablist" data-subabas="inicio" aria-label="Listas">
+      <button role="tab" data-aba="projetos">Projetos <span class="conta" id="conta-projetos"></span></button>
+      <button role="tab" data-aba="nuvens">Nuvens <span class="conta" id="conta-nuvens"></span></button>
+    </div>
+  </div>
+</div>
+
+<main>
+
+  <div id="estado" hidden></div>
+
+  <section id="fila" hidden aria-labelledby="titulo-fila">
+    <div class="cab-seccao">
+      <h2 id="titulo-fila">Fila de processamento</h2>
+      <span><button id="fila-pausar">Pausar</button> <button id="fila-limpar">Limpar as feitas</button></span>
+    </div>
+    <p class="resumo" id="fila-resumo"></p>
+    <div id="fila-lista"></div>
+  </section>
+
+  <section id="painel" class="painel gaveta" hidden aria-labelledby="titulo-painel">
+    <h2 id="titulo-painel">Processar nova nuvem</h2>
+
+    <div class="campo">
+      <span class="rotulo">Arquivo da nuvem (LAS, LAZ, E57, PTX, PTS, PLY, PCD, XYZ)</span>
+      <div class="arquivo">
+        <button id="escolher">Escolher arquivo</button>
+        <button id="escolher-varios" title="Várias nuvens de uma vez, para a fila: todas com o mesmo tipo, opções e destino; cada uma fica com o nome do ficheiro">Escolher vários (fila)</button>
+        <span id="arquivo-info">Nenhum arquivo escolhido.</span>
+      </div>
+    </div>
+
+    <div class="campo">
+      <span class="rotulo">Tipo de levantamento</span>
+      <div class="tipos">
+        <label><input type="radio" name="tipo" value="drone">
+          <strong>Drone</strong><span>Fotogrametria aérea</span></label>
+        <label><input type="radio" name="tipo" value="mls">
+          <strong>LiDAR móvel</strong><span>Mobile mapping</span></label>
+        <label><input type="radio" name="tipo" value="tls">
+          <strong>Laser scanner fixo</strong><span>Estações de varrimento</span></label>
+      </div>
+    </div>
+
+    <div class="campo">
+      <label class="classificar"><input type="checkbox" id="classificar" checked> <strong>Classificar o solo e tirar o ruído</strong></label>
+      <p class="dica">Desligado, o Vértice só prepara a nuvem para ver e medir (mais depressa); a classificação que o ficheiro já tiver fica igual.</p>
+    </div>
+
+    <details id="avancado" class="campo">
+      <summary>Opções avançadas da classificação do solo</summary>
+      <div class="linha-campos">
+        <div class="campo">
+          <label class="rotulo" for="av-algoritmo">Algoritmo</label>
+          <select id="av-algoritmo">
+            <option value="smrf">SMRF (morfológico)</option>
+            <option value="csf">CSF (simulação de pano)</option>
+          </select>
+        </div>
+        <div class="campo">
+          <label class="rotulo" for="av-limiar">Limiar (m)</label>
+          <input id="av-limiar" type="number" min="0.01" max="5" step="0.01">
+          <p class="dica">Altura máxima acima do terreno para ainda ser solo. Menor tira mais carros e pés de muros.</p>
+        </div>
+        <div class="campo">
+          <label class="rotulo" for="av-resolucao">Resolução (m)</label>
+          <input id="av-resolucao" type="number" min="0.05" max="10" step="0.05">
+          <p class="dica">Célula do SMRF ou malha do pano do CSF.</p>
+        </div>
+        <div class="campo" id="campo-rigidez">
+          <label class="rotulo" for="av-rigidez">Rigidez do pano</label>
+          <select id="av-rigidez">
+            <option value="1">1, relevo íngreme</option>
+            <option value="2">2, ondulado</option>
+            <option value="3">3, plano</option>
+          </select>
+          <p class="dica">Mais rígido não desce entre carros e construções.</p>
+        </div>
+        <div class="campo" id="campo-janela">
+          <label class="rotulo" for="av-janela">Janela do SMRF (m)</label>
+          <input id="av-janela" type="number" min="2" max="200" step="1">
+          <p class="dica">Maior construção que o filtro consegue tirar do solo.</p>
+        </div>
+        <div class="campo">
+          <label class="rotulo" for="av-verticalidade">Filtro de verticalidade</label>
+          <input id="av-verticalidade" type="number" min="0" max="0.95" step="0.05">
+          <p class="dica">0 desliga. Com 0,5, faces com mais de 60° de inclinação deixam de ser solo.</p>
+        </div>
+        <div class="campo">
+          <label class="rotulo" for="av-ilha">Ilhas de solo soltas (m²)</label>
+          <input id="av-ilha" type="number" min="0" max="1000" step="0.5">
+          <p class="dica">0 desliga. Grupos de solo soltos menores que isto, como ruído a flutuar, deixam de ser solo.</p>
+        </div>
+      </div>
+    </details>
+
+    <div class="campo">
+      <label class="rotulo" for="nome">Nome da nuvem</label>
+      <input id="nome" type="text" autocomplete="off" placeholder="ex.: obra_braga_trecho_a">
+      <p class="dica" id="nome-dica">Sem acentos nem espaços; isso é ajustado automaticamente.</p>
+    </div>
+
+    <div class="campo">
+      <label class="rotulo" for="destino-nuvem">Guardar a nuvem processada em</label>
+      <select id="destino-nuvem"></select>
+      <p class="dica" id="destino-dica">Dentro da pasta do projeto, a nuvem vai com ele para a drive e para os outros computadores.</p>
+    </div>
+
+    <div class="acoes">
+      <button id="processar" class="principal" disabled>Processar</button>
+      <button id="juntar-fila" disabled title="Fica na fila e processa-se quando chegar a vez (uma de cada vez, sozinha; pode deixar a correr de noite)">Juntar à fila</button>
+      <button id="fechar-painel">Cancelar</button>
+    </div>
+    <p class="mensagem" id="mensagem" role="alert"></p>
+  </section>
+
+  <section id="painel-kp" class="painel gaveta" hidden aria-labelledby="titulo-kp">
+    <h2 id="titulo-kp">Keypoints</h2>
+    <p class="dica" style="margin:-6px 0 16px">Superfície do terreno a partir dos pontos de solo. Os arquivos ficam na pasta "saidas" do programa.</p>
+    <div class="campo" id="kp-ordem-campo" hidden>
+      <span class="rotulo">Prioridade das nuvens: onde houver solo de uma, as de baixo não entram</span>
+      <div id="kp-ordem" class="lista-check"></div>
+      <p class="dica">Ponha primeiro as mais precisas (SLAM, laser fixo) e o drone por último, para preencher o resto.</p>
+    </div>
+    <div class="linha-campos">
+      <div class="campo">
+        <label class="rotulo" for="kp-tol">Tolerância vertical (cm)</label>
+        <input id="kp-tol" type="number" min="0.5" max="100" step="0.5">
+        <p class="dica">5 para drone, 2 para LiDAR.</p>
+      </div>
+      <div class="campo">
+        <label class="rotulo" for="kp-malha">Malha inicial (m)</label>
+        <input id="kp-malha" type="number" min="1" max="100" step="1" value="10">
+        <p class="dica">Espaçamento máximo em áreas planas.</p>
+      </div>
+      <div class="campo">
+        <label class="rotulo" for="kp-celula">Célula da mediana (m)</label>
+        <input id="kp-celula" type="number" min="0.05" max="5" step="0.05">
+        <p class="dica">Maior filtra mais ruído e suaviza mais.</p>
+      </div>
+      <div class="campo">
+        <label class="rotulo" for="kp-aresta">Lado máximo do triângulo (m)</label>
+        <input id="kp-aresta" type="number" min="1" max="500" step="1" value="20">
+        <p class="dica">Vãos maiores ficam sem superfície.</p>
+      </div>
+    </div>
+    <div class="acoes">
+      <button id="kp-gerar" class="principal">Gerar keypoints</button>
+      <button id="kp-fechar">Cancelar</button>
+    </div>
+    <p class="mensagem" id="kp-mensagem" role="alert"></p>
+  </section>
+
+  <section id="painel-af" class="painel gaveta" hidden aria-labelledby="titulo-af">
+    <h2 id="titulo-af">Afinar o solo</h2>
+    <p class="dica" style="margin:-6px 0 12px">Corrige a classificação que já existe, sem voltar a processar: tira do solo o entulho, o material e a
+      vegetação baixa que ficaram, e devolve ao solo o que ficou de fora junto ao chão. Leva minutos, não horas.</p>
+    <p class="dica" style="margin:0 0 8px">Para ver o resultado antes, numa zona, e corrigir com polígonos: no visualizador da nuvem, "Afinar e corrigir o solo".</p>
+    <p class="dica" id="af-estado" style="margin:0 0 14px"></p>
+    <div class="linha-campos">
+      <div class="campo">
+        <label class="rotulo" for="af-limiar">Altura acima do terreno (cm)</label>
+        <input id="af-limiar" type="number" min="3" max="100" step="1" value="15">
+        <p class="dica">O que estiver mais alto que isto deixa de ser solo. Menos tira mais; 15 é um bom início.</p>
+      </div>
+      <div class="campo">
+        <label class="rotulo" for="af-recuperar">Recuperar até (cm)</label>
+        <input id="af-recuperar" type="number" min="0" max="20" step="0.5" value="4">
+        <p class="dica">Pontos a esta distância do terreno voltam a ser solo. 0 desliga.</p>
+      </div>
+      <div class="campo">
+        <label class="rotulo" for="af-verde">Sensibilidade ao verde</label>
+        <input id="af-verde" type="number" min="0.01" max="1" step="0.01" value="0.08">
+        <p class="dica">Menor apanha vegetação mais pálida. A relva rente ao chão fica sempre.</p>
+      </div>
+    </div>
+    <label class="check-linha"><input type="checkbox" id="af-cor" checked> Usar a cor para tirar a vegetação (se a nuvem tiver cor)</label>
+    <div class="acoes">
+      <button id="af-iniciar" class="principal">Afinar</button>
+      <button id="af-repor" hidden>Repor a classificação original</button>
+      <button id="af-fechar">Cancelar</button>
+    </div>
+    <p class="mensagem" id="af-mensagem" role="alert"></p>
+  </section>
+
+  <section id="painel-pj" class="painel gaveta" hidden aria-labelledby="titulo-pj">
+    <h2 id="titulo-pj">Novo projeto</h2>
+    <div class="campo">
+      <label class="rotulo" for="pj-nome">Nome do projeto</label>
+      <input id="pj-nome" type="text" autocomplete="off" placeholder="ex.: Bragança, Arq. Daniel Monteiro">
+    </div>
+    <div id="pj-pastas">
+      <div class="campo">
+        <label class="rotulo" for="pj-pasta">Criar o projeto em</label>
+        <div class="pasta-linha">
+          <input id="pj-pasta" type="text" readonly aria-describedby="pj-pasta-previa">
+          <button type="button" id="pj-pasta-escolher">Escolher…</button>
+          <button type="button" id="pj-pasta-padrao" class="fantasma" title="Voltar à pasta por defeito do programa">Por defeito</button>
+        </div>
+        <p class="ajuda" id="pj-pasta-previa"></p>
+      </div>
+      <div class="campo">
+        <label class="rotulo" for="pj-saidas">Guardar as saídas (DXF, KML, keypoints) em</label>
+        <div class="pasta-linha">
+          <input id="pj-saidas" type="text" readonly>
+          <button type="button" id="pj-saidas-escolher">Escolher…</button>
+          <button type="button" id="pj-saidas-padrao" class="fantasma" title="Subpasta saidas dentro da pasta do projeto">Dentro do projeto</button>
+        </div>
+      </div>
+    </div>
+    <div class="campo">
+      <label class="rotulo" for="pj-epsg">Sistema de coordenadas dos pontos</label>
+      <select id="pj-epsg" style="width:100%"></select>
+      <input id="pj-epsg-outro" type="text" inputmode="numeric" placeholder="EPSG, ex.: 31983" hidden style="margin-top:6px;width:100%">
+      <p class="ajuda">Não converte nada: diz em que sistema estão as coordenadas (para o KML, o SIGEF, a imagem de satélite e os voos).</p>
+    </div>
+    <div class="campo">
+      <span class="rotulo">Nuvens do projeto (opcional: também se acrescentam depois, na página do projeto)</span>
+      <div id="pj-nuvens" class="lista-check"></div>
+    </div>
+    <div class="acoes">
+      <button id="pj-gravar" class="principal">Criar projeto</button>
+      <button id="pj-fechar">Cancelar</button>
+    </div>
+    <p class="mensagem" id="pj-mensagem" role="alert"></p>
+  </section>
+
+  <section id="painel-imp" class="painel gaveta" hidden aria-labelledby="titulo-imp">
+    <h2 id="titulo-imp">Abrir projetos de uma pasta</h2>
+    <p class="ajuda" style="margin:0 0 14px">Para usar projetos que estão na sua drive em nuvem ou noutra pasta, incluindo os que criou noutro computador.
+      Escolha a pasta de um projeto ou uma pasta com vários. Nada é copiado nem apagado: o programa só passa a mostrá-los aqui.</p>
+    <div class="campo">
+      <label class="rotulo" for="imp-pasta">Pasta</label>
+      <div class="pasta-linha">
+        <input id="imp-pasta" type="text" readonly placeholder="Ainda não escolhida">
+        <button type="button" id="imp-escolher" class="principal">Escolher…</button>
+      </div>
+    </div>
+    <div id="imp-lista" class="lista-check" hidden></div>
+    <p class="ajuda" id="imp-aviso" hidden></p>
+    <div class="acoes">
+      <button id="imp-gravar" class="principal" disabled>Abrir selecionados</button>
+      <button id="imp-fechar">Cancelar</button>
+    </div>
+    <p class="mensagem" id="imp-mensagem" role="alert"></p>
+  </section>
+
+  <section role="tabpanel" data-aba="projetos" aria-label="Projetos">
+    <div class="barra-projetos">
+      <span>Os seus projetos. Estão noutra pasta ou noutro computador?</span>
+      <button id="abrir-imp">Abrir projetos de uma pasta…</button>
+    </div>
+    <div id="projetos"></div>
+  </section>
+
+  <div role="tabpanel" data-aba="nuvens">
+    <section id="bloco-recentes" hidden style="margin-bottom:28px">
+      <h2>Abertas recentemente</h2>
+      <div id="recentes"></div>
+    </section>
+    <section>
+      <div class="cab-seccao">
+        <h2>Todas as nuvens</h2>
+        <input id="filtro" type="search" placeholder="Filtrar por nome" aria-label="Filtrar por nome">
+      </div>
+      <div id="todas"></div>
+    </section>
+  </div>
+</main>
+
+<script>
+  const VISUALIZADOR = "/app/visualizador.html?nuvem=";
+  const TIPOS = { drone: t("Drone"), mls: t("LiDAR móvel"), tls: t("Laser scanner fixo") };
+  // Iguais às predefinições do processar.py
+  const PREDEF = {
+    drone: { algoritmo: "smrf", limiar: 0.5, resolucao: 1.0, rigidez: 2, janela: 18, verticalidade: 0.5, ilha: 2 },
+    mls: { algoritmo: "csf", limiar: 0.15, resolucao: 0.5, rigidez: 2, janela: 18, verticalidade: 0.5, ilha: 0 },
+    tls: { algoritmo: "csf", limiar: 0.15, resolucao: 0.5, rigidez: 2, janela: 18, verticalidade: 0.5, ilha: 0 },
+  };
+  const numero = new Intl.NumberFormat(IDIOMA.locale, { maximumFractionDigits: 1 });
+  const $ = (id) => document.getElementById(id);
+  let todas = [];
+  let escolhido = null;
+  let escolhidos = [];     // vários ficheiros para a fila
+  let temporizador = null;
+  let ocupado = false;     // há um trabalho em curso
+  let nuvemKp = null;      // nuvem escolhida para os keypoints
+  let projetoKp = null;    // ou projeto (junta várias nuvens)
+  let ordemKp = [];        // prioridade das nuvens do projeto
+  let projetos = [];
+  let pjEditando = null;   // id do projeto a editar (null = novo)
+
+  // ---------- Formatação ----------
+  const nomeLimpo = (a) => a.replace(/\.copc\.laz$/i, "");
+  const link = (a) => VISUALIZADOR + encodeURIComponent(a);
+  function tamanho(bytes) {
+    const mb = bytes / 1024 / 1024;
+    return mb >= 1024 ? numero.format(mb / 1024) + " GB" : numero.format(mb) + " MB";
+  }
+  function data(iso) {
+    if (!iso) return "";
+    return IDIOMA.dataHora(new Date(iso));
+  }
+  function duracao(s) {
+    const m = Math.floor(s / 60), r = s % 60;
+    return m ? t("{m} min {s} s", { m, s: r }) : t("{s} s", { s: r });
+  }
+  function escapar(t) {
+    return String(t).replace(/[&<>"']/g, (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  async function enviar(url, dados = {}) {
+    const r = await fetch(url, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(dados),
+    });
+    return { status: r.status, dados: await r.json() };
+  }
+
+  // ---------- Listas ----------
+  function mostrarRecentes(lista) {
+    $("bloco-recentes").hidden = !lista.length;
+    $("recentes").innerHTML = lista.slice(0, 6).map((r) => `
+      <a class="cartao" href="${link(r.nuvem)}">
+        <strong>${escapar(nomeLimpo(r.nuvem))}</strong>
+        <span>${t("Aberta em {data}, {tamanho}", { data: data(r.aberta_em), tamanho: tamanho(r.tamanho) })}</span>
+      </a>`).join("");
+  }
+
+  function mostrarTodas() {
+    const alvo = $("todas");
+    if (!todas.length) {
+      alvo.innerHTML = `<p class="vazio">${t('Ainda não há nuvens processadas. Use "Processar nova nuvem" para preparar a primeira.')}</p>`;
+      return;
+    }
+    const termo = $("filtro").value.trim().toLowerCase();
+    const filtradas = todas.filter((n) => n.nuvem.toLowerCase().includes(termo));
+    if (!filtradas.length) {
+      alvo.innerHTML = `<p class="vazio">${t('Nenhuma nuvem com "{termo}" no nome.', { termo: escapar(termo) })}</p>`;
+      return;
+    }
+    alvo.innerHTML = `
+      <table>
+        <thead><tr><th>${t("Nome")}</th><th class="num">${t("Tamanho")}</th><th class="num">${t("Processada em")}</th><th class="num">${t("Superfície")}</th></tr></thead>
+        <tbody>${filtradas.map((n) => `
+          <tr>
+            <td class="nome"><a href="${link(n.nuvem)}">${escapar(nomeLimpo(n.nuvem))}
+              ${n.tipo ? `<span class="tipo">${TIPOS[n.tipo] || ""}</span>` : ""}</a></td>
+            <td class="num"><a href="${link(n.nuvem)}" tabindex="-1">${tamanho(n.tamanho)}</a></td>
+            <td class="num"><a href="${link(n.nuvem)}" tabindex="-1">${data(n.modificada_em)}</a></td>
+            <td class="acoes">
+              ${n.origem ? `<button data-reproc="${escapar(n.nuvem)}" ${ocupado ? "disabled" : ""}>${t("Reprocessar")}</button>` : ""}
+              ${n.superficies ? `<button data-pasta="${escapar(n.nuvem)}">${t("Abrir pasta")}</button>` : ""}
+              <button data-af="${escapar(n.nuvem)}" ${ocupado ? "disabled" : ""}>${t("Afinar solo")}</button>
+              <button class="kp" data-kp="${escapar(n.nuvem)}" data-tipo="${n.tipo || ""}" ${ocupado ? "disabled" : ""}>${t("Gerar keypoints")}</button>
+            </td>
+          </tr>`).join("")}
+        </tbody>
+      </table>`;
+  }
+
+  async function carregarListas() {
+    try {
+      const [rRec, rTodas, rPj] = await Promise.all(
+        [fetch("/api/recentes"), fetch("/api/nuvens"), fetch("/api/projetos")]);
+      mostrarRecentes(await rRec.json());
+      todas = await rTodas.json();
+      mostrarTodas();
+      projetos = await rPj.json();
+      mostrarProjetos();
+      if (ultimaFila) mostrarFila(ultimaFila);       // o destino de cada tarefa diz o nome do projeto
+      // vindo da página do projeto: abrir já o painel dos keypoints
+      const kp = decodeURIComponent((location.hash.match(/^#kp=(.+)$/) || [])[1] || "");
+      if (kp && projetos.some((x) => x.id === kp)) { history.replaceState(null, "", location.pathname); abrirKeypointsProjeto(kp); }
+      const proc = decodeURIComponent((location.hash.match(/^#processar=(.+)$/) || [])[1] || "");
+      if (proc && projetos.some((x) => x.id === proc)) { history.replaceState(null, "", location.pathname); abrirPainel(proc); }
+    } catch (e) {
+      $("todas").innerHTML = `<p class="erro-servidor">${t("Não foi possível falar com o servidor. Abra o programa pelo iniciar.bat.")}</p>`;
+    }
+  }
+
+  // ---------- Projetos ----------
+  function mostrarProjetos() {
+    const alvo = $("projetos");
+    if (!projetos.length) {
+      alvo.innerHTML = `<p class="vazio">${t("Um projeto junta tudo o que é de uma obra: nuvens (drone, SLAM...), pontos de campo importados de CSV, pontos pickados e a superfície. Pode criá-lo vazio e acrescentar os dados depois.")}</p>`;
+      return;
+    }
+    alvo.innerHTML = projetos.map((p) => {
+      const n = p.nuvens.length;
+      const falta = p.faltam.length
+        ? `<span class="falta">${p.faltam.length === 1 ? t("1 nuvem em falta") : t("{n} nuvens em falta", { n: p.faltam.length })}</span>` : "";
+      return `
+        <div class="projeto">
+          <a href="/app/projeto.html?projeto=${encodeURIComponent(p.id)}">${escapar(p.nome)}</a>
+          <span class="suave">${[n ? (n === 1 ? t("1 nuvem") : t("{n} nuvens", { n })) : t("sem nuvens"),
+                                 p.pontos === 1 ? t("1 ponto") : t("{n} pontos", { n: p.pontos }),
+                                 p.tem_superficie ? t("superfície") : ""].filter(Boolean).join(" · ")}</span>
+          <span class="suave">${t("Alterado em {data}", { data: data(p.atualizado_em) })}</span>
+          ${falta}
+          <div class="botoes">
+            <a class="botao" href="/app/projeto.html?projeto=${encodeURIComponent(p.id)}">${t("Abrir")}</a>
+            ${n ? `<a class="botao" href="/app/visualizador.html?projeto=${encodeURIComponent(p.id)}">${t("Visualizador")}</a>` : ""}
+            <a class="botao" href="/app/topo.html?projeto=${encodeURIComponent(p.id)}">${t("Gabinete")}</a>
+            ${n ? `<button data-pj-kp="${escapar(p.id)}" ${ocupado ? "disabled" : ""}>${t("Keypoints")}</button>` : ""}
+          </div>
+        </div>`;
+    }).join("");
+  }
+
+  // ---------- onde criar o projeto e as saídas ----------
+  let pjPasta = "", pjSaidas = "", pastaPadrao = "";   // "" = a por defeito / dentro do projeto
+  const barra = () => (/[\\]/.test(pastaPadrao) || /^[A-Za-z]:/.test(pastaPadrao) ? "\\" : "/");
+  function idDe(nome) {
+    const sem = nome.normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+    return (sem.replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase() || "projeto").slice(0, 80);
+  }
+  function mostrarPastas() {
+    const nome = $("pj-nome").value.trim(), pid = idDe(nome || "projeto"), b = barra();
+    const mae = pjPasta || pastaPadrao;
+    $("pj-pasta").value = mae + (pjPasta ? "" : "   " + t("(por defeito)"));
+    $("pj-pasta-previa").textContent = t("O projeto fica em {pasta}", { pasta: mae.replace(/[\\/]+$/, "") + b + pid });
+    $("pj-saidas").value = pjSaidas || t("Dentro do projeto (subpasta saidas)");
+    $("pj-pasta-padrao").hidden = !pjPasta;
+    $("pj-saidas-padrao").hidden = !pjSaidas;
+  }
+  async function escolherPasta(inicial, titulo) {
+    const { status, dados } = await enviar("/api/escolher-pasta", { inicial, titulo });
+    if (status !== 200 || dados.erro) { $("pj-mensagem").textContent = dados.erro || t("Não foi possível abrir a janela."); return null; }
+    return dados.pasta || null;
+  }
+  $("pj-pasta-escolher").addEventListener("click", async () => {
+    const p = await escolherPasta(pjPasta || pastaPadrao, t("Pasta onde criar o projeto"));
+    if (p) { pjPasta = p.replace(/[\\/]+$/, "") === pastaPadrao.replace(/[\\/]+$/, "") ? "" : p; mostrarPastas(); }
+  });
+  $("pj-pasta-padrao").addEventListener("click", () => { pjPasta = ""; mostrarPastas(); });
+  $("pj-saidas-escolher").addEventListener("click", async () => {
+    const p = await escolherPasta(pjSaidas || pjPasta || pastaPadrao, t("Pasta das saídas do projeto"));
+    if (p) { pjSaidas = p; mostrarPastas(); }
+  });
+  $("pj-saidas-padrao").addEventListener("click", () => { pjSaidas = ""; mostrarPastas(); });
+  $("pj-nome").addEventListener("input", mostrarPastas);
+  $("pj-epsg").addEventListener("change", () => {
+    $("pj-epsg-outro").hidden = $("pj-epsg").value !== "outro";
+    if ($("pj-epsg").value === "outro") $("pj-epsg-outro").focus();
+  });
+
+  // ---------- abrir projetos que estão noutra pasta / noutro computador ----------
+  let impPastas = [];
+  async function procurarProjetos(pasta) {
+    $("imp-mensagem").textContent = ""; $("imp-aviso").hidden = true;
+    const { status, dados } = await enviar("/api/projetos/procurar", { pasta });
+    if (status !== 200) { $("imp-lista").hidden = true; $("imp-gravar").disabled = true;
+      return ($("imp-mensagem").textContent = dados.erro || t("Não foi possível ler essa pasta.")); }
+    impPastas = dados.projetos;
+    $("imp-lista").hidden = !impPastas.length;
+    $("imp-lista").innerHTML = impPastas.map((p, i) => {
+      const nota = p.ja ? t("Já está neste computador")
+        : p.faltam.length ? t("Nuvens que não estão na pasta do projeto nem aqui: {lista}", { lista: p.faltam.map(nomeLimpo).join(", ") })
+        : p.nuvens ? (p.nuvens === 1 ? t("1 nuvem disponível") : t("{n} nuvens disponíveis", { n: p.nuvens })) : t("Sem nuvens");
+      return `<label class="item-imp ${p.ja ? "ja" : ""}"><input type="checkbox" data-i="${i}" ${p.ja ? "disabled" : "checked"}>
+        <span class="nome-imp">${escapar(p.nome)}</span><span class="caminho-imp">${escapar(p.pasta)}</span>
+        <span class="estado-imp ${p.faltam.length && !p.ja ? "aviso" : ""}">${escapar(nota)}</span></label>`;
+    }).join("");
+    const novos = impPastas.filter((p) => !p.ja).length;
+    $("imp-gravar").disabled = !novos;
+    const aviso = $("imp-aviso"); aviso.hidden = false;
+    aviso.textContent = !impPastas.length ? t("Não encontrei projetos nessa pasta (procurei nela e até dois níveis abaixo).")
+      : !novos ? t("Todos os projetos desta pasta já estão neste computador.")
+      : t("As nuvens que estão dentro da pasta do projeto vêm com ele. As outras têm de estar na pasta dados deste computador, com o mesmo nome.");
+  }
+  function abrirImportar() {
+    $("imp-pasta").value = ""; $("imp-lista").hidden = true; $("imp-aviso").hidden = true; $("imp-gravar").disabled = true;
+    $("imp-mensagem").textContent = ""; impPastas = [];
+    $("painel-imp").hidden = false;
+    $("imp-escolher").focus();
+  }
+  $("abrir-imp").addEventListener("click", abrirImportar);
+  $("imp-fechar").addEventListener("click", () => ($("painel-imp").hidden = true));
+  $("imp-escolher").addEventListener("click", async () => {
+    const { status, dados } = await enviar("/api/escolher-pasta", { titulo: t("Pasta com os projetos (ex.: na sua drive na nuvem)") });
+    if (status !== 200 || dados.erro) return ($("imp-mensagem").textContent = dados.erro || t("Não foi possível abrir a janela."));
+    if (!dados.pasta) return;
+    $("imp-pasta").value = dados.pasta;
+    procurarProjetos(dados.pasta);
+  });
+  $("imp-gravar").addEventListener("click", async () => {
+    const pastas = [...document.querySelectorAll("#imp-lista input:checked")].map((i) => impPastas[+i.dataset.i].pasta);
+    if (!pastas.length) return ($("imp-mensagem").textContent = t("Marque pelo menos um projeto."));
+    const { status, dados } = await enviar("/api/projetos/importar", { pastas });
+    if (status !== 200) return ($("imp-mensagem").textContent = dados.erro || t("Não foi possível abrir."));
+    $("painel-imp").hidden = true;
+    if (dados.importados.length === 1) { location.href = "/app/projeto.html?projeto=" + encodeURIComponent(dados.importados[0].id); return; }
+    carregarListas();
+  });
+
+  function abrirPainelProjeto(id = null) {
+    pjEditando = id;
+    pjPasta = ""; pjSaidas = "";
+    $("pj-pastas").hidden = !!id;          // as pastas escolhem-se ao criar (as saídas mudam-se na página do projeto)
+    const p = projetos.find((x) => x.id === id);
+    $("titulo-pj").textContent = p ? t("Editar {nome}", { nome: p.nome }) : t("Novo projeto");
+    $("pj-gravar").textContent = p ? t("Gravar alterações") : t("Criar projeto");
+    $("pj-nome").value = p ? p.nome : "";
+    $("pj-mensagem").textContent = "";
+    $("pj-epsg").innerHTML = window.SISTEMAS_COORD.opcoes(p ? p.epsg : null, true);
+    $("pj-epsg-outro").value = p?.epsg || "";
+    $("pj-epsg-outro").hidden = $("pj-epsg").value !== "outro";
+    if (!id) mostrarPastas();
+    const escolhidas = p ? p.nuvens : [];
+    // As nuvens já no projeto aparecem primeiro, pela ordem delas
+    const ordem = [...escolhidas.filter((n) => todas.some((t) => t.nuvem === n)),
+                   ...todas.map((t) => t.nuvem).filter((n) => !escolhidas.includes(n))];
+    $("pj-nuvens").innerHTML = ordem.length ? ordem.map((n) => {
+      const nv = todas.find((x) => x.nuvem === n) || {};
+      return `<label><input type="checkbox" value="${escapar(n)}" ${escolhidas.includes(n) ? "checked" : ""}>
+        <span>${escapar(nomeLimpo(n))}</span><span class="tipo">${TIPOS[nv.tipo] || ""}</span></label>`;
+    }).join("") : `<p class="vazio" style="padding:10px">${t("Ainda não há nuvens processadas.")}</p>`;
+    $("painel-pj").hidden = false;
+    $("painel-pj").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    $("pj-nome").focus();
+  }
+
+  async function gravarProjeto() {
+    const nome = $("pj-nome").value.trim();
+    const nuvens = [...document.querySelectorAll("#pj-nuvens input:checked")].map((i) => i.value);
+    if (!nome) return ($("pj-mensagem").textContent = t("Dê um nome ao projeto."));
+    const url = pjEditando ? "/api/projetos/" + encodeURIComponent(pjEditando) : "/api/projetos";
+    const se = $("pj-epsg").value, epsg = se === "outro" ? parseInt($("pj-epsg-outro").value, 10) || "" : se ? +se : "";
+    if (se === "outro" && !epsg) return ($("pj-mensagem").textContent = t("Escreva o código EPSG do sistema."));
+    const corpo = pjEditando ? { nome, nuvens, epsg } : { nome, nuvens, epsg, pasta: pjPasta, saidas: pjSaidas };
+    const { status, dados } = await enviar(url, corpo);
+    if (status !== 200) return ($("pj-mensagem").textContent = dados.erro || t("Não foi possível gravar."));
+    $("painel-pj").hidden = true;
+    if (!pjEditando && dados.id) {   // o projeto novo abre na sua página, para acrescentar dados
+      location.href = "/app/projeto.html?projeto=" + encodeURIComponent(dados.id);
+      return;
+    }
+    carregarListas();
+  }
+
+  async function apagarProjeto(id) {
+    const p = projetos.find((x) => x.id === id);
+    if (!p) return;
+    const aviso = t('Apagar o projeto "{nome}"?\n\nAs nuvens não são apagadas. A pasta do projeto ({n} pontos, superfície e CSV importados) passa para projetos\\_apagados, de onde a pode recuperar.', { nome: p.nome, n: p.pontos });
+    if (!confirm(aviso)) return;
+    const { status, dados } = await enviar("/api/projetos/" + encodeURIComponent(id) + "/apagar");
+    if (status !== 200) alert(dados.erro || t("Não foi possível apagar."));
+    carregarListas();
+  }
+
+  // ---------- Painel de processamento ----------
+  function preencherDestinos(escolhido = "") {
+    const sel = $("destino-nuvem");
+    sel.innerHTML = `<option value="">${t("Pasta de dados do programa (fica só neste computador)")}</option>` +
+      projetos.map((p) => `<option value="${escapar(p.id)}">${t("Dentro da pasta do projeto “{nome}”", { nome: escapar(p.nome) })}</option>`).join("");
+    sel.value = projetos.some((p) => p.id === escolhido) ? escolhido : "";
+    $("destino-dica").hidden = !projetos.length;
+  }
+  function abrirPainel(projetoId = "") {
+    preencherDestinos(typeof projetoId === "string" ? projetoId : "");
+    $("painel").hidden = false;
+    $("abrir-painel").hidden = true;
+    $("escolher").focus();
+  }
+
+  function fecharPainel() {
+    $("painel").hidden = true;
+    $("abrir-painel").hidden = false;
+    escolhido = null;
+    $("arquivo-info").textContent = t(t("Nenhum arquivo escolhido."));
+    $("nome").value = "";
+    document.querySelectorAll("input[name=tipo]").forEach((r) => (r.checked = false));
+    $("classificar").checked = true; $("avancado").hidden = false;
+    $("avancado").open = false;
+    $("mensagem").textContent = "";
+    validar();
+  }
+
+  function preencherAvancado(op) {
+    if (!op) return;
+    $("av-algoritmo").value = op.algoritmo;
+    $("av-limiar").value = op.limiar;
+    $("av-resolucao").value = op.resolucao;
+    $("av-rigidez").value = String(op.rigidez);
+    $("av-janela").value = op.janela != null ? op.janela : 18;
+    $("av-verticalidade").value = op.verticalidade;
+    $("av-ilha").value = op.ilha != null ? op.ilha : 0;
+    mostrarRigidez();
+  }
+
+  $("classificar").addEventListener("change", () => { $("avancado").hidden = !$("classificar").checked; });
+
+  function mostrarRigidez() {
+    $("campo-rigidez").hidden = $("av-algoritmo").value !== "csf";
+    $("campo-janela").hidden = $("av-algoritmo").value !== "smrf";
+  }
+
+  function lerAvancado() {
+    return {
+      algoritmo: $("av-algoritmo").value,
+      limiar: parseFloat($("av-limiar").value),
+      resolucao: parseFloat($("av-resolucao").value),
+      rigidez: parseInt($("av-rigidez").value, 10),
+      janela: parseFloat($("av-janela").value) || 18,
+      verticalidade: parseFloat($("av-verticalidade").value) || 0,
+      ilha: parseFloat($("av-ilha").value) || 0,
+    };
+  }
+
+  function reprocessar(nuvem) {
+    const n = todas.find((x) => x.nuvem === nuvem);
+    if (!n || !n.origem) return;
+    abrirPainel();
+    escolhido = { caminho: n.origem };
+    $("arquivo-info").innerHTML = `<strong>${escapar(n.origem)}</strong>`;
+    document.querySelectorAll("input[name=tipo]").forEach((r) => (r.checked = r.value === n.tipo));
+    preencherAvancado(n.opcoes || PREDEF[n.tipo]);
+    $("classificar").checked = n.classificada !== false; $("avancado").hidden = !$("classificar").checked;
+    $("avancado").open = true;
+    $("nome").value = nomeLimpo(n.nuvem);
+    validar();
+  }
+
+  function tipoEscolhido() {
+    const r = document.querySelector("input[name=tipo]:checked");
+    return r ? r.value : null;
+  }
+
+  function validar() {
+    const um = !!(escolhido && tipoEscolhido() && $("nome").value.trim());
+    $("processar").disabled = !um || ocupado;            // com um trabalho em curso, só a fila
+    $("juntar-fila").disabled = !(um || (escolhidos.length && tipoEscolhido()));
+    $("nome").disabled = escolhidos.length > 0;
+  }
+
+  async function escolherArquivo() {
+    $("mensagem").textContent = "";
+    $("escolher").disabled = true;
+    $("arquivo-info").textContent = t("A janela de escolha abriu (se não a vir, procure na barra de tarefas).");
+    try {
+      const { dados } = await enviar("/api/escolher-arquivo");
+      if (dados.erro) {
+        $("mensagem").textContent = dados.erro;
+      } else if (dados.cancelado) {
+        $("arquivo-info").textContent = escolhido ? escolhido.caminho : t("Nenhum arquivo escolhido.");
+      } else if (!dados.aceite) {
+        escolhido = null;
+        $("arquivo-info").textContent = t(t("Nenhum arquivo escolhido."));
+        $("mensagem").textContent = t("Formato que o Vértice não lê. Aceites: LAS, LAZ, E57, PTX, PTS, PLY, PCD, XYZ, TXT e CSV.");
+      } else {
+        escolhido = dados; escolhidos = [];
+        $("arquivo-info").innerHTML = `<strong>${escapar(dados.caminho)}</strong>, ${tamanho(dados.tamanho)}`;
+        if (!$("nome").value.trim()) $("nome").value = dados.nome_sugerido;
+      }
+    } catch (e) {
+      $("mensagem").textContent = t("Não foi possível abrir a janela de escolha. O servidor está ligado?");
+    }
+    $("escolher").disabled = false;
+    validar();
+  }
+
+  // ---------- Fila de processamento (fila.py) ----------
+  async function escolherVarios() {
+    $("mensagem").textContent = "";
+    $("escolher-varios").disabled = true;
+    $("arquivo-info").textContent = t("A janela de escolha abriu (se não a vir, procure na barra de tarefas).");
+    try {
+      const { dados } = await enviar("/api/fila/escolher");
+      if (dados.erro) $("mensagem").textContent = dados.erro;
+      else if (!dados.cancelado) {
+        const bons = dados.caminhos.filter((c) => c.aceite), maus = dados.caminhos.length - bons.length;
+        escolhidos = bons; escolhido = null;
+        $("nome").value = "";
+        $("arquivo-info").innerHTML = `<strong>${t("{n} ficheiro(s)", { n: bons.length })}</strong>, ${tamanho(bons.reduce((s, c) => s + c.tamanho, 0))}: ` +
+          bons.map((c) => escapar(c.caminho.split(/[\\/]/).pop())).join(", ") + (maus ? " " + t("({n} num formato que o Vértice não lê ficaram de fora)", { n: maus }) : "");
+      }
+    } catch (e) { $("mensagem").textContent = t("Não foi possível abrir a janela de escolha. O servidor está ligado?"); }
+    if (!escolhidos.length && !escolhido) $("arquivo-info").textContent = t(t("Nenhum arquivo escolhido."));
+    $("escolher-varios").disabled = false;
+    validar();
+  }
+  async function juntarFila() {
+    $("mensagem").textContent = "";
+    const comum = { tipo: tipoEscolhido(), avancado: lerAvancado(), classificar: $("classificar").checked, projeto: $("destino-nuvem").value };
+    const { status, dados } = escolhidos.length
+      ? await enviar("/api/fila/juntar-varios", { ...comum, caminhos: escolhidos.map((c) => c.caminho) })
+      : await enviar("/api/fila/juntar", { ...comum, caminho: escolhido.caminho, nome: $("nome").value.trim() });
+    if (status !== 200) { $("mensagem").textContent = dados.erro || t("Não foi possível juntar à fila."); return; }
+    if (dados.recusados && dados.recusados.length) {
+      alert(t("Na fila: {n}. Ficaram de fora:", { n: dados.juntos.length }) + "\n- " + dados.recusados.join("\n- "));
+      if (!dados.juntos.length) return;
+    }
+    escolhidos = []; escolhido = null;
+    $("nome").value = ""; $("arquivo-info").textContent = t(t("Nenhum arquivo escolhido."));
+    fecharPainel();
+    verFila();
+  }
+  let tFila = null, filaAntes = "";
+  async function verFila() {
+    clearTimeout(tFila);
+    let f;
+    try { f = await (await fetch("/api/fila")).json(); } catch (e) { tFila = setTimeout(verFila, 5000); return; }
+    mostrarFila(f);
+    const chave = f.itens.map((i) => i.id + i.estado).join("|");
+    if (chave !== filaAntes) {                                   // começou ou acabou uma: avisos e listas
+      if (filaAntes) { acompanhar(); carregarListas(); }
+      filaAntes = chave;
+    }
+    tFila = setTimeout(verFila, f.pendentes ? 3000 : 15000);
+  }
+  let ultimaFila = null;
+  function mostrarFila(f) {
+    ultimaFila = f;
+    $("fila").hidden = !f.itens.length;
+    if (!f.itens.length) return;
+    const conta = (e) => f.itens.filter((i) => i.estado === e).length;
+    const ESTADO = { espera: t("À espera"), a_correr: t("A processar"), feito: t("Feita"), erro: t("Com erro"), cancelado: t("Interrompida") };
+    $("fila-pausar").textContent = f.pausada ? t("Retomar") : t("Pausar");
+    $("fila-pausar").dataset.pausada = f.pausada ? "1" : "";
+    $("fila-pausar").classList.toggle("principal", f.pausada);
+    const feitas = f.itens.filter((i) => i.fim);
+    const total = feitas.reduce((s, i) => s + (i.segundos || 0), 0);
+    $("fila-resumo").textContent = (f.pausada ? t("Pausada: a que está a correr acaba e a seguinte não começa.") + " " : "") +
+      t("{espera} à espera · {correr} a processar · {feitas} feita(s) · {erro} com erro ou interrompida(s)",
+        { espera: conta("espera"), correr: conta("a_correr"), feitas: conta("feito"), erro: conta("erro") + conta("cancelado") }) +
+      (feitas.length ? " · " + t("{duracao} ao todo", { duracao: duracao(total) }) : "") +
+      (f.pendentes ? ". " + t("Enquanto houver trabalho o computador não suspende; a janela do Vértice tem de ficar aberta.") : ".");
+    const esperas = f.itens.filter((i) => i.estado === "espera");
+    $("fila-lista").innerHTML = `<table><tbody>${f.itens.map((i, k) => {
+      const p = i.pedido || {}, pj = projetos.find((x) => x.id === p.projeto);
+      const det = [TIPOS[p.tipo] || "", i.tamanho ? tamanho(i.tamanho) : "", pj ? t("→ projeto {nome}", { nome: pj.nome }) : "", p.substituir ? t("substitui a existente") : ""].filter(Boolean).join(" · ");
+      const quando = i.estado === "a_correr" ? t("{duracao} até agora", { duracao: duracao(i.segundos || 0) }) + (i.ultima ? " · " + i.ultima : "")
+        : i.fim ? `${new Date(i.fim * 1000).toLocaleString(IDIOMA.locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · ${duracao(i.segundos || 0)}` : (i.nota || "");
+      const ie = esperas.indexOf(i);
+      return `<tr>
+        <td class="nome"><strong>${escapar(i.nome)}</strong><span class="det">${escapar(det)}</span><span class="det">${escapar(p.caminho || "")}</span></td>
+        <td><span class="estado-fila ${i.estado}">${ESTADO[i.estado] || i.estado}</span><span class="det">${escapar(quando)}</span>
+          ${i.estado === "feito" && i.resumo ? `<span class="det">${escapar(i.resumo)}</span>` : ""}
+          ${i.estado === "erro" || i.estado === "cancelado" ? `<span class="det">${escapar(i.resumo || "")}</span>${(i.saida || []).length ? `<details><summary class="det">${t("Últimas linhas")}</summary><pre>${escapar(i.saida.join("\n"))}</pre></details>` : ""}` : ""}</td>
+        <td class="acoes">${i.estado === "espera" ? `<button data-fila-mover="${i.id}" data-para="-1" ${ie === 0 ? "disabled" : ""} aria-label="${t("Subir")}">▲</button><button data-fila-mover="${i.id}" data-para="1" ${ie === esperas.length - 1 ? "disabled" : ""} aria-label="${t("Descer")}">▼</button>` : ""}
+          ${i.estado !== "a_correr" ? `<button data-fila-tirar="${i.id}" title="${t("Tirar da fila")}">✕</button>` : ""}
+          ${i.estado === "feito" ? `<a class="botao" href="${link(i.nome + ".copc.laz")}">${t("Abrir")}</a>` : ""}</td></tr>`;
+    }).join("")}</tbody></table>`;
+  }
+  async function acaoFila(url, dados) {
+    const { status, dados: r } = await enviar(url, dados);
+    if (status !== 200 && r.erro) alert(r.erro);
+    verFila();
+  }
+
+  async function processar(substituir = false) {
+    $("mensagem").textContent = "";
+    const pedido = {
+      caminho: escolhido.caminho, tipo: tipoEscolhido(), nome: $("nome").value.trim(),
+      avancado: lerAvancado(), classificar: $("classificar").checked, substituir, projeto: $("destino-nuvem").value,
+    };
+    const { status, dados } = await enviar("/api/processar", pedido);
+    if (status === 409 && dados.nome && !substituir) {
+      if (confirm(t('Já existe uma nuvem chamada "{nome}". Substituir?', { nome: dados.nome }))) return processar(true);
+      return;
+    }
+    if (status !== 200) {
+      $("mensagem").textContent = dados.erro || t("Não foi possível iniciar o processamento.");
+      return;
+    }
+    fecharPainel();
+    acompanhar();
+  }
+
+  // ---------- Acompanhamento ----------
+  async function acompanhar() {
+    clearTimeout(temporizador);
+    let estado;
+    try {
+      estado = await (await fetch("/api/processamento")).json();
+    } catch (e) {
+      return;
+    }
+    mostrarEstado(estado);
+    if (estado.estado === "a_processar") {
+      temporizador = setTimeout(acompanhar, 2000);
+    } else if (estado.estado !== "livre") {
+      carregarListas();
+    }
+  }
+
+  function mostrarEstado(e) {
+    const caixa = $("estado");
+    caixa.classList.remove("erro");
+    ocupado = e.estado === "a_processar";
+    validar();                       // com um trabalho em curso o painel abre-se na mesma, mas só junta à fila
+    $("kp-gerar").disabled = ocupado;
+    document.querySelectorAll("button.kp, button[data-pj-kp], button[data-af]").forEach((b) => (b.disabled = ocupado));
+    $("af-iniciar").disabled = ocupado; $("af-repor").disabled = ocupado;
+    if (e.estado === "livre") {
+      caixa.hidden = true;
+      return;
+    }
+    caixa.hidden = false;
+    const nome = escapar(e.nome || "");
+    const kp = e.acao === "keypoints", af = e.acao === "afinar";
+    const fechar = `<button class="dispensar">${t("Fechar aviso")}</button>`;
+
+    if (e.estado === "a_processar") {
+      const ultima = (e.saida || []).slice(-1)[0] || "";
+      caixa.innerHTML = `
+        <p class="titulo">${af ? (e.repor ? t("A repor a classificação original de {nome}", { nome }) : t("A afinar o solo de {nome}", { nome })) : kp ? t("A gerar keypoints de {nome}", { nome }) : e.acao === "correcoes" ? t("A aplicar correções a {nome}", { nome }) : t("A processar {nome}", { nome })}</p>
+        <p class="suave">${kp || af ? "" : (TIPOS[e.tipo] || "") + ", "}${t("{duracao} até agora.", { duracao: duracao(e.segundos || 0) })}
+          ${escapar(ultima)}</p>
+        <p class="suave">${t("Pode fechar esta página; o trabalho continua enquanto a janela do programa estiver aberta.")}</p>
+        <button id="interromper">${t("Interromper")}</button>`;
+      $("interromper").onclick = async () => {
+        if (confirm(t("Interromper? O que estiver a meio será descartado."))) {
+          await enviar("/api/processamento/cancelar");
+          acompanhar();
+        }
+      };
+    } else if (e.estado === "concluido") {
+      caixa.innerHTML = af
+        ? `<p class="titulo">${e.repor ? t("{nome} voltou à classificação original", { nome }) : t("Solo de {nome} afinado", { nome })}</p>
+           <p class="suave">${escapar(e.resumo || "")}</p>
+           <p class="suave">${t("Se já tinha keypoints desta nuvem, gere-os de novo para usarem a classificação nova.")}</p>
+           <a href="${link(e.nuvem)}">${t("Abrir nuvem")}</a> ${fechar}`
+        : e.acao === "correcoes"
+        ? `<p class="titulo">${t("Correções aplicadas a {nome}", { nome })}</p>
+           <p class="suave">${escapar(e.resumo || "")}</p> ${fechar}`
+        : kp
+        ? `<p class="titulo">${t("Keypoints de {nome} prontos", { nome })}</p>
+           <p class="suave">${escapar(e.resumo || "")}</p>
+           ${(e.destaques || []).map((l) =>
+             `<p class="suave comparacao">${escapar(l)}</p>`).join("")}
+           <button class="principal" ${e.projeto ? `data-pj-pasta="${escapar(e.projeto)}"` : `data-pasta="${escapar(e.nuvem)}"`}>${t("Abrir pasta")}</button> ${fechar}`
+        : `<p class="titulo">${t("{nome} está pronta", { nome })}</p>
+           <p class="suave">${escapar(e.resumo || "")}</p>
+           <a href="${link(e.saida_nome)}">${t("Abrir nuvem")}</a> ${fechar}`;
+    } else if (e.estado === "cancelado") {
+      caixa.innerHTML = `<p class="titulo">${af ? t("Afinamento de {nome} interrompido", { nome }) : kp ? t("Keypoints de {nome} interrompido", { nome }) : t("Processamento de {nome} interrompido", { nome })}</p>
+        <p class="suave">${t("Nada foi gravado.")}</p> ${fechar}`;
+    } else {
+      caixa.classList.add("erro");
+      const saida = (e.saida || []).join("\n");
+      caixa.innerHTML = `
+        <p class="titulo">${af ? t("O afinamento de {nome} falhou (a nuvem ficou como estava)", { nome }) : kp ? t("Os keypoints de {nome} falharam", { nome }) : t("O processamento de {nome} falhou", { nome })}</p>
+        <p class="suave">${t("A mensagem foi esta:")}</p>
+        <pre>${escapar(saida || t("(sem mensagem)"))}</pre> ${fechar}`;
+    }
+    const dispensar = caixa.querySelector(".dispensar");
+    if (dispensar) {
+      dispensar.onclick = async () => {
+        await enviar("/api/processamento/limpar");
+        acompanhar();
+      };
+    }
+  }
+
+  // ---------- Keypoints ----------
+  function abrirKeypoints(nuvem, tipo) {
+    nuvemKp = nuvem;
+    projetoKp = null;
+    $("kp-ordem-campo").hidden = true;
+    $("titulo-kp").textContent = t("Keypoints de {nome}", { nome: nomeLimpo(nuvem) });
+    $("kp-tol").value = tipo === "mls" || tipo === "tls" ? 2 : 5;
+    celulaPadrao();
+    $("kp-mensagem").textContent = "";
+    $("painel-kp").hidden = false;
+    $("painel-kp").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    $("kp-tol").focus();
+  }
+
+  // Keypoints de um projeto: junta as nuvens por prioridade
+  function abrirKeypointsProjeto(id) {
+    const p = projetos.find((x) => x.id === id);
+    if (!p) return;
+    projetoKp = id;
+    nuvemKp = null;
+    const tipoDe = (n) => (todas.find((t) => t.nuvem === n) || {}).tipo;
+    const peso = { tls: 0, mls: 1, drone: 2 };
+    ordemKp = p.nuvens.filter((n) => !p.faltam.includes(n))
+      .sort((a, b) => (peso[tipoDe(a)] ?? 1) - (peso[tipoDe(b)] ?? 1));
+    $("titulo-kp").textContent = t("Keypoints do projeto {nome}", { nome: p.nome });
+    $("kp-tol").value = ordemKp.some((n) => tipoDe(n) === "drone") ? 5 : 2;
+    celulaPadrao();
+    mostrarOrdem();
+    $("kp-ordem-campo").hidden = false;
+    $("kp-mensagem").textContent = "";
+    $("painel-kp").hidden = false;
+    $("painel-kp").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  function mostrarOrdem() {
+    $("kp-ordem").innerHTML = ordemKp.map((n, i) => {
+      const nv = todas.find((x) => x.nuvem === n) || {};
+      return `<div class="ordem-item"><span class="num">${i + 1}</span><span>${escapar(nomeLimpo(n))}</span>
+        <span class="tipo">${TIPOS[nv.tipo] || ""}</span>
+        <span><button data-ordem-subir="${i}" ${i === 0 ? "disabled" : ""} aria-label="${t("Subir")}">▲</button><button
+          data-ordem-descer="${i}" ${i === ordemKp.length - 1 ? "disabled" : ""} aria-label="${t("Descer")}">▼</button></span></div>`;
+    }).join("");
+  }
+
+  function moverOrdem(i, passo) {
+    const j = i + passo;
+    if (j < 0 || j >= ordemKp.length) return;
+    [ordemKp[i], ordemKp[j]] = [ordemKp[j], ordemKp[i]];
+    mostrarOrdem();
+  }
+
+  function celulaPadrao() {
+    const tol = parseFloat($("kp-tol").value) || 5;
+    $("kp-celula").value = Math.max(tol / 10, 0.2).toFixed(2);
+  }
+
+  async function gerarKeypoints() {
+    $("kp-mensagem").textContent = "";
+    const pedido = {
+      ...(projetoKp ? { projeto: projetoKp, ordem: ordemKp } : { nuvem: nuvemKp }),
+      tolerancia_cm: parseFloat($("kp-tol").value),
+      malha: parseFloat($("kp-malha").value),
+      aresta: parseFloat($("kp-aresta").value),
+      celula: parseFloat($("kp-celula").value),
+    };
+    const { status, dados } = await enviar("/api/keypoints", pedido);
+    if (status !== 200) {
+      $("kp-mensagem").textContent = dados.erro || t("Não foi possível iniciar.");
+      return;
+    }
+    $("painel-kp").hidden = true;
+    acompanhar();
+  }
+
+  // ---------- Afinar o solo ----------
+  let nuvemAf = null;
+  async function abrirAfinar(nuvem) {
+    nuvemAf = nuvem;
+    $("titulo-af").textContent = t("Afinar o solo de {nome}", { nome: nomeLimpo(nuvem) });
+    $("af-mensagem").textContent = "";
+    $("af-estado").textContent = "";
+    $("af-repor").hidden = true;
+    $("painel-af").hidden = false;
+    $("painel-af").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    try {
+      const r = await fetch("/api/afinar?nuvem=" + encodeURIComponent(nuvem));
+      const d = await r.json();
+      const f = d.ficha;
+      if (f) {
+        const quando = f.afinado_em ? new Date(f.afinado_em).toLocaleString(IDIOMA.locale) : "";
+        $("af-estado").textContent = t("Já afinada em {quando}, com {cm} cm. Voltar a afinar parte sempre da classificação original, por isso pode experimentar outros valores.", { quando, cm: Math.round(f.limiar_m * 100) });
+        $("af-limiar").value = Math.round(f.limiar_m * 100);
+        $("af-recuperar").value = +(f.recuperar_m * 100).toFixed(1);
+        $("af-verde").value = f.verde;
+      }
+      $("af-repor").hidden = !d.tem_original;
+    } catch (e) { /* sem ficha: valores por defeito */ }
+  }
+  async function iniciarAfinar(repor) {
+    $("af-mensagem").textContent = "";
+    if (repor && !confirm(t("Repor a classificação original? O afinamento deixa de valer."))) return;
+    const pedido = repor ? { nuvem: nuvemAf, repor: true } : {
+      nuvem: nuvemAf,
+      limiar_cm: parseFloat($("af-limiar").value),
+      recuperar_cm: parseFloat($("af-recuperar").value),
+      verde: parseFloat($("af-verde").value),
+      usar_cor: $("af-cor").checked,
+    };
+    const { status, dados } = await enviar("/api/afinar", pedido);
+    if (status !== 200) {
+      $("af-mensagem").textContent = dados.erro || t("Não foi possível iniciar.");
+      return;
+    }
+    $("painel-af").hidden = true;
+    acompanhar();
+  }
+
+  async function abrirPasta(alvo) {
+    const { dados } = await enviar("/api/abrir-pasta", alvo);
+    if (dados.erro) alert(dados.erro);
+  }
+
+  // ---------- Ligações ----------
+  $("abrir-painel").addEventListener("click", () => abrirPainel());
+  $("fechar-painel").addEventListener("click", fecharPainel);
+  $("escolher").addEventListener("click", escolherArquivo);
+  $("escolher-varios").addEventListener("click", escolherVarios);
+  $("juntar-fila").addEventListener("click", juntarFila);
+  $("fila-pausar").addEventListener("click", () => acaoFila("/api/fila/pausar", { pausada: !$("fila-pausar").dataset.pausada }));
+  $("fila-limpar").addEventListener("click", () => acaoFila("/api/fila/limpar"));
+  $("processar").addEventListener("click", () => processar());
+  $("nome").addEventListener("input", validar);
+  document.querySelectorAll("input[name=tipo]").forEach((r) => r.addEventListener("change", () => {
+    preencherAvancado(PREDEF[r.value]);
+    validar();
+  }));
+  $("av-algoritmo").addEventListener("change", mostrarRigidez);
+  $("filtro").addEventListener("input", mostrarTodas);
+  $("kp-gerar").addEventListener("click", gerarKeypoints);
+  $("af-iniciar").addEventListener("click", () => iniciarAfinar(false));
+  $("af-repor").addEventListener("click", () => iniciarAfinar(true));
+  $("af-fechar").addEventListener("click", () => ($("painel-af").hidden = true));
+  $("novo-projeto").addEventListener("click", () => abrirPainelProjeto());
+  $("pj-gravar").addEventListener("click", gravarProjeto);
+  $("pj-fechar").addEventListener("click", () => ($("painel-pj").hidden = true));
+  $("kp-tol").addEventListener("change", celulaPadrao);
+  $("kp-fechar").addEventListener("click", () => ($("painel-kp").hidden = true));
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    if (b.dataset.kp) abrirKeypoints(b.dataset.kp, b.dataset.tipo);
+    if (b.dataset.af) abrirAfinar(b.dataset.af);
+    if (b.dataset.pasta) abrirPasta({ nuvem: b.dataset.pasta });
+    if (b.dataset.pjPasta) abrirPasta({ projeto: b.dataset.pjPasta });
+    if (b.dataset.pjKp) abrirKeypointsProjeto(b.dataset.pjKp);
+    if (b.dataset.ordemSubir) moverOrdem(Number(b.dataset.ordemSubir), -1);
+    if (b.dataset.ordemDescer) moverOrdem(Number(b.dataset.ordemDescer), 1);
+    if (b.dataset.pjEditar) abrirPainelProjeto(b.dataset.pjEditar);
+    if (b.dataset.reproc) reprocessar(b.dataset.reproc);
+    if (b.dataset.pjApagar) apagarProjeto(b.dataset.pjApagar);
+    if (b.dataset.filaMover) acaoFila("/api/fila/mover", { id: b.dataset.filaMover, para: Number(b.dataset.para) });
+    if (b.dataset.filaTirar && confirm(t("Tirar esta tarefa da fila?"))) acaoFila("/api/fila/tirar", { id: b.dataset.filaTirar });
+  });
+
+  fetch("/api/info").then((r) => r.json())
+    .then((i) => { $("pasta-dados").textContent = t("{pasta}, versão {versao}", { pasta: i.dados, versao: i.versao }); pastaPadrao = i.projetos || ""; }).catch(() => {});
+  carregarListas();
+  acompanhar();
+  verFila();
+</script>
+<div class="fundo-gaveta" id="fundo-gaveta" hidden></div>
+<script src="/app/subabas.js"></script>
+<script>
+/* gavetas: fundo escuro, botão de fechar, Esc; contadores nos separadores */
+(() => {
+  const gavetas = { "painel": "fechar-painel", "painel-kp": "kp-fechar", "painel-af": "af-fechar", "painel-pj": "pj-fechar", "painel-imp": "imp-fechar" };
+  const fundo = document.getElementById("fundo-gaveta");
+  const aberta = () => Object.keys(gavetas).find((id) => !document.getElementById(id).hidden);
+  const fechar = () => { const id = aberta(); if (id) document.getElementById(gavetas[id]).click(); };
+  for (const id of Object.keys(gavetas)) {
+    const g = document.getElementById(id);
+    const x = Object.assign(document.createElement("button"), { className: "fechar-gaveta fantasma", type: "button", textContent: "✕" });
+    x.setAttribute("aria-label", t("Fechar")); x.onclick = fechar;
+    g.prepend(x);
+    g.setAttribute("role", "dialog"); g.setAttribute("aria-modal", "true");
+    new MutationObserver(() => { fundo.hidden = !aberta(); }).observe(g, { attributes: true, attributeFilter: ["hidden"] });
+  }
+  fundo.onclick = fechar;
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && aberta()) fechar(); });
+
+  const contar = (alvo, conta, sel) => {
+    const f = () => { const n = document.querySelectorAll(sel).length; document.getElementById(conta).textContent = n || ""; };
+    new MutationObserver(f).observe(document.getElementById(alvo), { childList: true, subtree: true }); f();
+  };
+  contar("projetos", "conta-projetos", "#projetos .projeto");
+  contar("todas", "conta-nuvens", "#todas tbody tr");
+})();
+</script>
+<script src="/app/sobre.js"></script>
+</body>
+</html>

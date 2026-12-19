@@ -1,0 +1,147 @@
+/* =====================================================================
+   janelas.css: janelas e painéis flutuantes com o mesmo aspeto
+   ---------------------------------------------------------------------
+   Superfície: painéis da estrada, rotunda e ligação; secção tipo; implantação.
+   Visualizador: perfil, afinar e corrigir, corte horizontal.
+   Cada módulo continua com o seu CSS; aqui só se acerta o aspeto. Os seletores
+   começam por "body" para ganharem aos estilos que os módulos põem no <head>.
+   Precisa do estilo.css (as cores vêm de lá).
+   ===================================================================== */
+
+/* ---------- a moldura: igual em todas ---------- */
+body #painel-estrada, body #painel-rotunda, body #painel-ligacao,
+body #modal-seccao .caixa, body #modal-impl .caixa,
+body #ct-janela, body #af-janela, body #hz-janela {
+  background: var(--superficie); border: 1px solid var(--linha); border-radius: var(--raio-painel);
+  box-shadow: var(--sombra); color: var(--texto); font: 13px/1.45 var(--letra);
+}
+
+/* ---------- cabeçalho: faixa escura, título, botões discretos e ✕ ---------- */
+body #ct-cabecalho, body #af-cab, body #hz-cab,
+body #modal-seccao header, body #modal-impl h3 {
+  background: var(--fundo-2); border-bottom: 1px solid var(--linha); min-height: 42px;
+  padding: 6px 8px 6px 14px; gap: 6px;
+}
+body #ct-cabecalho strong, body #af-cab strong, body #hz-cab strong, body #modal-seccao header strong {
+  font: 600 14px/1.2 var(--letra-titulo);
+}
+body #modal-impl h3 { margin: -14px -16px 12px; font: 600 14px/1.2 var(--letra-titulo); border-radius: 8px 8px 0 0; }
+body #af-cab .af-estado, body #hz-cab .hz-estado { color: var(--suave); font-size: 12px; }
+body #ct-janela button, body #af-cab button, body #hz-cab button, body #modal-seccao header button {
+  font: inherit; font-size: 12px; color: var(--texto); background: transparent; border: 1px solid transparent;
+  border-radius: var(--raio); padding: 4px 8px; cursor: pointer;
+}
+body #ct-janela button:hover, body #af-cab button:hover, body #hz-cab button:hover, body #modal-seccao header button:hover {
+  background: var(--elevado); border-color: transparent;
+}
+body #ct-fechar, body #af-fechar, body #hz-fechar { font-size: 14px !important; width: 30px; color: var(--suave) !important; }
+body #ct-fechar:hover, body #af-fechar:hover, body #hz-fechar:hover { color: var(--erro) !important; background: rgba(255,138,138,.1) !important; }
+body #ct-janela select { background: var(--campo); border: 1px solid var(--linha); border-radius: var(--raio);
+  color: var(--texto); font-size: 12px; padding: 3px 6px; }
+
+/* rodapés com o estado */
+body #ct-rodape, body #af-rodape, body #hz-rodape, body #modal-seccao footer {
+  background: var(--fundo-2); border-top: 1px solid var(--linha); color: var(--suave);
+}
+body #ct-rodape, body #af-rodape, body #hz-rodape { padding: 5px 14px; }
+
+/* as áreas de desenho continuam escuras, como o canvas da Superfície */
+body #ct-area, body #af-vistas, body #hz-area { background: var(--campo); }
+body #af-area-corte { border-top: 1px solid var(--linha); }
+body .af-rotulo { background: rgba(28,33,38,.85); color: var(--suave); border-radius: var(--raio); }
+body #af-ferr, body #hz-ferr { background: rgba(36,42,48,.96); border-color: var(--linha); border-radius: 6px; padding: 4px; }
+body #af-ferr button:hover:not([aria-pressed=true]), body #hz-ferr button:hover:not([aria-pressed=true]) { background: var(--elevado); }
+
+/* ---------- lado direito das janelas grandes ---------- */
+body #af-lado-dir, body #hz-lado-dir { background: var(--fundo); border-left: 1px solid var(--linha); padding: 14px 16px; }
+body #af-lado-dir h3, body #hz-lado-dir h3,
+body #painel-estrada h4, body #painel-rotunda h4, body #painel-ligacao h4,
+body #modal-seccao h4, body #modal-impl h4 {
+  color: var(--texto); font-size: 13px; font-weight: 600; padding-left: 9px; border-left: 3px solid var(--destaque);
+  line-height: 1.25; margin: 16px 0 8px;
+}
+body #af-lado-dir h3:first-child, body #hz-lado-dir h3:first-child { margin-top: 0; }
+body #painel-estrada h4 small { font-weight: 400; color: var(--suave); }
+body #af-lado-dir label, body #hz-lado-dir label { color: var(--suave); }
+body #af-lado-dir button, body #hz-lado-dir button { background: var(--superficie); border-color: var(--linha); }
+body #af-lado-dir button:hover:not(:disabled), body #hz-lado-dir button:hover:not(:disabled) { background: var(--elevado); border-color: #56616b; }
+body #af-lado-dir button.af-principal { background: var(--destaque); border-color: var(--destaque); color: var(--sobre-destaque); }
+body #af-lado-dir button.af-principal:hover:not(:disabled) { background: var(--destaque-hover); }
+body #hz-lado-dir .hz-2 input { width: 100%; }
+
+/* ---------- campos dentro de janelas e painéis ---------- */
+body #af-lado-dir input[type=number], body #af-lado-dir select,
+body #hz-lado-dir input[type=number], body #hz-lado-dir select, body #hz-lado-dir input[type=text],
+body #painel-estrada input, body #painel-rotunda input, body #painel-rotunda select,
+body #painel-ligacao input, body #painel-ligacao select,
+body #modal-seccao input, body #modal-seccao select, body #modal-seccao textarea,
+body #modal-impl input, body #modal-impl select {
+  background: var(--campo); border: 1px solid var(--linha); border-radius: var(--raio); color: var(--texto);
+}
+body #painel-estrada input:focus, body #painel-rotunda input:focus, body #painel-rotunda select:focus,
+body #painel-ligacao input:focus, body #painel-ligacao select:focus,
+body #modal-seccao input:focus, body #modal-seccao select:focus, body #modal-seccao textarea:focus,
+body #modal-impl input:focus, body #modal-impl select:focus,
+body #af-lado-dir input:focus, body #af-lado-dir select:focus, body #hz-lado-dir input:focus, body #hz-lado-dir select:focus {
+  border-color: var(--destaque); outline: none; box-shadow: 0 0 0 3px var(--destaque-suave);
+}
+body #painel-estrada input[type=checkbox], body #painel-rotunda input[type=checkbox], body #painel-ligacao input[type=checkbox],
+body #modal-seccao input[type=checkbox], body #modal-impl input[type=checkbox] { accent-color: var(--destaque); }
+
+/* ---------- painéis da Superfície: estrada, rotunda, ligação ---------- */
+body #painel-estrada, body #painel-rotunda, body #painel-ligacao { padding: 0 14px 14px; }
+/* o cabeçalho de cada painel fica preso em cima quando se desce */
+body #painel-estrada .pe-cab, body #painel-rotunda .cab, body #painel-ligacao .cab {
+  position: sticky; top: 0; z-index: 2; margin: 0 -14px 4px; padding: 8px 10px 8px 14px; min-height: 44px;
+  background: var(--fundo-2); border-bottom: 1px solid var(--linha); border-radius: 8px 8px 0 0;
+}
+body #painel-estrada .pe-cab strong, body #painel-rotunda .cab strong, body #painel-ligacao .cab strong {
+  font: 600 14px/1.2 var(--letra-titulo);
+}
+body #painel-rotunda.recolhido .cab, body #painel-ligacao.recolhido .cab { margin-bottom: 0; border-bottom: 0; border-radius: 8px; }
+body #painel-rotunda.recolhido, body #painel-ligacao.recolhido { padding-bottom: 0; }
+body #painel-estrada button, body #painel-rotunda button, body #painel-ligacao button,
+body #modal-seccao button, body #modal-impl button { border-radius: var(--raio); }
+body #painel-estrada button.x, body #painel-rotunda button.x, body #painel-ligacao button.x, body #modal-seccao button.x {
+  background: transparent; border-color: transparent; color: var(--suave);
+}
+body #painel-estrada button.x:hover, body #painel-rotunda button.x:hover, body #painel-ligacao button.x:hover, body #modal-seccao button.x:hover {
+  color: var(--erro); background: rgba(255,138,138,.1);
+}
+body #painel-estrada th, body #painel-rotunda th, body #painel-ligacao th, body #modal-seccao th, body #modal-impl th {
+  color: var(--suave); font-weight: 500; font-size: 11px; border-bottom: 1px solid var(--linha-suave); padding-bottom: 4px;
+}
+body #painel-estrada td, body #painel-rotunda td, body #painel-ligacao td { padding: 2px 2px; }
+/* avisos: uma faixa, para não se perderem no meio dos números */
+body #painel-estrada .pe-avisos:not(:empty), body #painel-rotunda .avisos:not(:empty),
+body #painel-ligacao .avisos:not(:empty), body #modal-seccao .avisos:not(:empty) {
+  color: var(--erro); background: rgba(255,138,138,.08); border-left: 3px solid var(--erro);
+  padding: 6px 10px; border-radius: 0 var(--raio) var(--raio) 0;
+}
+body #painel-estrada .pe-acoes, body #painel-rotunda .acoes, body #painel-ligacao .acoes { gap: 6px; margin-top: 10px; }
+
+/* ---------- janelas modais (secção tipo, implantação) ---------- */
+body #modal-seccao, body #modal-impl { background: rgba(10,13,16,.6); }
+body #modal-seccao .caixa { border-radius: 10px; overflow: hidden; }
+body #modal-impl .caixa { border-radius: 10px; }
+body #modal-seccao .esq { background: var(--fundo); border-right-color: var(--linha); }
+body #modal-seccao .comp { background: var(--superficie); border-color: var(--linha); border-radius: 6px; }
+body #modal-seccao .comp:hover { border-color: #4a545d; }
+body #modal-seccao canvas { background: var(--campo); border: 1px solid var(--linha-suave); }
+body #modal-seccao .lista-blocos button[aria-pressed=true], body #modal-seccao .trocos button[aria-pressed=true] {
+  background: var(--destaque-suave); border-color: var(--destaque-linha); color: var(--destaque);
+}
+body #modal-impl .previa { background: var(--campo); border-color: var(--linha); }
+body #modal-impl .acoes { border-top: 1px solid var(--linha-suave); padding-top: 12px; }
+
+/* ---------- Visualizador: as janelas ficam por cima da barra de cima e nunca debaixo dela ---------- */
+body #ct-janela { z-index: 10011; }
+body #af-janela { z-index: 10012; top: max(5vh, 58px); }
+body #hz-janela { z-index: 10013; top: max(7vh, 58px); }
+
+/* rótulos de duas linhas não desalinham as caixas da mesma fila */
+body #painel-rotunda .grelha label, body #modal-impl label.campo, body #modal-seccao .comp .params label { justify-content: flex-end; }
+body #modal-seccao h4 span, body #painel-rotunda h4 span, body #painel-ligacao h4 span, body #modal-impl h4 span { font-weight: 400; color: var(--suave); }
+body #modal-impl h3 button { background: transparent; border-color: transparent; color: var(--suave); }
+body #modal-impl h3 button:hover { color: var(--erro); background: rgba(255,138,138,.1); }
+body #af-lado-dir .af-2, body #hz-lado-dir .hz-2 { align-items: end; }
