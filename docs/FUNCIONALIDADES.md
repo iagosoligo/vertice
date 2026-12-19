@@ -496,10 +496,10 @@ RINEX — o original nunca muda — e `relatorios\`). Tempos sempre em tempo GPS
   de PDF — FORT, NAUS, RNNA, TOPL, UBAT — ficam de fora). `gnss_bin` e `gnss_dados` ficam fora do git, mas o portátil e o
   instalador levam-nos (copiam a pasta `app` inteira). Também descarrega o modelo de velocidades **VEMOS2022** do SIRGAS
   (`gnss_dados\VEMOS2022.TXT`, ITRF2020, grelha de 1°). Enquanto faltar algo, a página mostra uma faixa com o comando.
-  Nas opções da sessão, **Velocidades até 2000,4 (Brasil)**: Automático (VEMOS2022) ou **VEMOS2009**, o modelo que o
-  IBGE-PPP usa (`gnss_dados\VEMOS2009.TXT`, descarrega-se do SIRGAS na primeira vez). Ensaio na base 0027 de obra C:
+  Nas opções da sessão, **Velocidades até 2000,4 (Brasil)**: Automático (VEMOS2022) ou **VEMOS2009**, o modelo
+  anterior do SIRGAS (`gnss_dados\VEMOS2009.TXT`, descarrega-se do SIRGAS na primeira vez). Ensaio na base 0027 de obra C:
   o nosso PPP em ITRF na época bate com o do IBGE a 1,6 cm, mas em SIRGAS2000 ficava a 6,3 cm só pela velocidade
-  (VEMOS2022 13,8/−3,7 mm/a contra 11,6/−2,7 implícitos no IBGE); com o VEMOS2009 fica a 2,8 cm. Na triangulação o
+  (VEMOS2022 13,8/−3,7 mm/a contra 11,6/−2,7 implícitos no IBGE); com o VEMOS2009 ficou a 2,8 cm (não se sabe que modelo o IBGE usa hoje). Na triangulação o
   modelo quase não pesa (estações e base andam juntas).
 - **ReNEP:** `gnss_renep.json` (no git), 46 estações tiradas da tabela oficial da DGT (`ReNEP-Coordenadas.pdf`,
   2026.07.31) e conferidas com as coordenadas planas da própria tabela (≤ 4 mm). Continente em ETRS89 (com PT-TM06 e

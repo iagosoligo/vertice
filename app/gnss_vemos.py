@@ -3,8 +3,8 @@
 
 O ficheiro (VEMOS2022.TXT, do SIRGAS) descarrega-se com `python gnss_preparar.py --vemos` para app\\gnss_dados\\.
 Linhas `lat lon vN vE σN σE` (graus; m/ano), grelha de 1° só onde há dados, referencial ITRF2020.
-Também o VEMOS2009 (linhas `lat lon vN vE`, ITRF2005), o que o IBGE-PPP usa para levar o resultado a 2000,4: escolhe-se
-nas opções da sessão para o PPP bater com o do IBGE (ensaio em obra C: de 6,3 cm para 2,8 cm). Descarrega-se na
+Também o VEMOS2009 (linhas `lat lon vN vE`, ITRF2005), o modelo anterior do SIRGAS, como alternativa nas opções
+da sessão (ensaio numa base: o PPP ficou mais perto do IBGE-PPP, de 6,3 cm para 2,8 cm). Descarrega-se na
 primeira vez que faz falta. Num vetor só conta a
 diferença entre as velocidades do ponto e da estação, por isso o referencial das velocidades não pesa.
 """
