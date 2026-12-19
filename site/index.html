@@ -196,18 +196,43 @@
     <label>Email (para lhe respondermos)<input name="email" type="email"></label>
     <label>É sobre…<select name="tipo"><option>Um erro</option><option>Uma ideia ou pedido</option><option>Uma dúvida</option></select></label>
     <label>Conte o que aconteceu (que separador, o que fez, o que esperava)<textarea name="mensagem" required></textarea></label>
-    <div><button class="botao" type="submit">Enviar</button></div>
-    <p class="nota">Por agora o envio abre uma página do GitHub com a mensagem já escrita (é preciso uma conta gratuita lá).
-       Em breve chegará diretamente, sem conta.</p>
+    <input type="checkbox" name="botcheck" style="display:none" tabindex="-1" autocomplete="off">
+    <div class="botoes"><button class="botao" type="submit" id="form-enviar">Enviar</button><span class="nota" id="form-estado" style="margin:0"></span></div>
+    <p class="nota" id="form-nota"></p>
   </form>
   <script>
-  document.getElementById("form-sugestao").addEventListener("submit", (ev) => {
-    ev.preventDefault();
-    const f = ev.target, tipo = f.tipo.value;
-    const corpo = `**Nome:** ${f.nome.value}\n**Email:** ${f.email.value || "—"}\n\n${f.mensagem.value}`;
-    const rotulo = tipo === "Um erro" ? "erro" : tipo === "Uma dúvida" ? "dúvida" : "ideia";
-    window.open("https://github.com/iagosoligo/vertice/issues/new?title=" + encodeURIComponent(`[${rotulo}] ${f.mensagem.value.slice(0, 60)}`) + "&body=" + encodeURIComponent(corpo), "_blank");
-  });
+  /* Envio por email com o Web3Forms (gratuito, sem conta para quem escreve; o email do destino não aparece no site).
+     WEB3FORMS_CHAVE: a "Access Key" que o web3forms.com manda por email (é pública por natureza: só serve para enviar
+     para o email registado). Sem chave, o envio abre uma Issue no GitHub com a mensagem já escrita. */
+  const WEB3FORMS_CHAVE = "07eb127a-b2bd-4832-a215-bc7dd8c52072";
+  (function () {
+    const f = document.getElementById("form-sugestao"), estado = document.getElementById("form-estado"), botao = document.getElementById("form-enviar");
+    document.getElementById("form-nota").textContent = WEB3FORMS_CHAVE
+      ? "A mensagem chega diretamente ao autor do Vértice. Se deixar o email, respondemos-lhe."
+      : "Por agora o envio abre uma página do GitHub com a mensagem já escrita (é preciso uma conta gratuita lá).";
+    f.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const tipo = f.tipo.value, rotulo = tipo === "Um erro" ? "erro" : tipo === "Uma dúvida" ? "dúvida" : "ideia";
+      const assunto = `[Vértice · ${rotulo}] ${f.mensagem.value.slice(0, 60)}`;
+      if (!WEB3FORMS_CHAVE) {
+        const corpo = `**Nome:** ${f.nome.value}\n**Email:** ${f.email.value || "—"}\n\n${f.mensagem.value}`;
+        window.open("https://github.com/iagosoligo/vertice/issues/new?title=" + encodeURIComponent(assunto) + "&body=" + encodeURIComponent(corpo), "_blank");
+        return;
+      }
+      if (f.botcheck.checked) return;
+      botao.disabled = true; estado.textContent = "A enviar…";
+      try {
+        const r = await fetch("https://api.web3forms.com/submit", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ access_key: WEB3FORMS_CHAVE, subject: assunto, from_name: "Site do Vértice", name: f.nome.value,
+                                 email: f.email.value || undefined, tipo, mensagem: f.mensagem.value }) });
+        const j = await r.json();
+        if (!j.success) throw new Error(j.message || r.status);
+        f.reset(); estado.textContent = "✓ Enviado. Obrigado!";
+      } catch (e) {
+        estado.textContent = "Não foi possível enviar agora. Tente de novo daqui a pouco.";
+      } finally { botao.disabled = false; }
+    });
+  })();
   </script>
 </div></section>
 
