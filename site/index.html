@@ -62,11 +62,11 @@
                    padding:12px 0; border-bottom:1px solid var(--linha); }
   .estado .linha:last-child { border-bottom:0; }
   .estado .nome { font-weight:600; }
-  .estado .carga { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; height:14px; }
-  .estado .carga i { border-radius:3px; background:var(--fundo-2); border:1px solid var(--linha); }
-  .estado .n1 i:nth-child(-n+1) { background:#e0564f; border-color:#e0564f; }
-  .estado .n2 i:nth-child(-n+2) { background:#4b9be8; border-color:#4b9be8; }
-  .estado .n3 i { background:#5cc46b; border-color:#5cc46b; }
+  .carga { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; height:14px; }
+  .carga i { border-radius:3px; background:var(--fundo-2); border:1px solid var(--linha); }
+  .carga.n1 i:nth-child(-n+1) { background:#e0564f; border-color:#e0564f; }
+  .carga.n2 i:nth-child(-n+2) { background:#4b9be8; border-color:#4b9be8; }
+  .carga.n3 i { background:#5cc46b; border-color:#5cc46b; }
   .estado .desc { color:var(--suave); font-size:15px; }
   .estado .desc b { color:var(--texto); font-weight:600; }
   .chaves { display:flex; flex-wrap:wrap; gap:10px 26px; margin:0 0 26px; color:var(--suave); font-size:14px; }
@@ -252,7 +252,7 @@ const VIDEOS = [];
 /* Estado das ferramentas: nivel 0 = planeado, 1 = em desenvolvimento, 2 = pronto a validar, 3 = pronto e validado. */
 const ESTADO = [
   { nome: "Visualizador de nuvens", nivel: 3, texto: "Nuvens de drone e SLAM, marcação de pontos com códigos, cortes e camadas." },
-  { nome: "Pontos, superfícies e volumes", nivel: 2, texto: "Modelos do terreno, curvas, perfis, secções e volumes." },
+  { nome: "Pontos, superfícies e volumes", nivel: 3, texto: "Modelos do terreno, curvas, perfis, secções e volumes." },
   { nome: "Desenho CAD e saídas", nivel: 2, texto: "Desenho com camadas da Biblioteca; DXF, CSV, KML e LandXML." },
   { nome: "Estradas, rotundas e ligações", nivel: 2, texto: "Traçado, perfil, secções tipo e implantação." },
   { nome: "Drenagem e ajustes", nivel: 2, texto: "Coletores, sarjetas, bocas de lobo e ajustes de pormenor." },
