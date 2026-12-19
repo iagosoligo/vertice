@@ -72,6 +72,12 @@
   .chaves { display:flex; flex-wrap:wrap; gap:10px 26px; margin:0 0 26px; color:var(--suave); font-size:14px; }
   .chaves span { display:flex; gap:9px; align-items:center; }
   .chaves .carga { width:60px; height:11px; }
+  .videos { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:20px; }
+  .video { background:var(--sup); border:1px solid var(--linha); border-radius:10px; overflow:hidden; }
+  .video iframe, .video .vazio { display:block; width:100%; aspect-ratio:16/9; border:0; }
+  .video .vazio { display:grid; place-items:center; background:var(--fundo-2); color:var(--suave); font-size:40px; }
+  .video div.t { padding:14px 16px; } .video b { display:block; } .video span { color:var(--suave); font-size:14px; }
+  .video .tipo { display:inline-block; font-size:12px; color:var(--ouro); text-transform:uppercase; letter-spacing:.05em; margin-bottom:4px; }
   @media (max-width:700px) { .estado .linha { grid-template-columns:1fr 90px; } .estado .desc { grid-column:1 / -1; } }
   .passos { counter-reset:p; display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:18px; }
   .passos div { counter-increment:p; padding-left:52px; position:relative; }
@@ -96,7 +102,7 @@
 <body>
 <header><div class="largura">
   <img src="vertice.svg" alt="Vértice">
-  <nav><a href="#funcoes">O que faz</a><a href="#comecar">Começar</a><a href="#estado">Estado</a><a href="#novidades">Novidades</a><a href="#contacto">Sugestões e erros</a></nav>
+  <nav><a href="#funcoes">O que faz</a><a href="#comecar">Começar</a><a href="#estado">Estado</a><a href="#videos">Vídeos</a><a href="#novidades">Novidades</a><a href="#contacto">Sugestões e erros</a></nav>
 </div></header>
 
 <div class="heroi"><div class="largura">
@@ -145,8 +151,8 @@
     <div><b>Crie um projeto</b><p>Importe os seus pontos ou o RINEX e siga o manual incluído no programa (botão “?”).</p></div>
   </div>
   <div class="botoes" style="margin-top:36px">
-    <a class="botao" href="#">⬇ Instalador 0.8.3</a>
-    <a class="botao sec" href="#">Versão portátil (zip)</a>
+    <a class="botao" href="https://github.com/iagosoligo/vertice/releases/latest">⬇ Instalador (em breve)</a>
+    <a class="botao sec" href="https://github.com/iagosoligo/vertice/releases/latest">Versão portátil (em breve)</a>
   </div>
 </div></section>
 
@@ -160,6 +166,13 @@
     <span><span class="carga n3"><i></i><i></i><i></i></span> Pronto e validado</span>
   </div>
   <div class="estado" id="lista-estado"></div>
+</div></section>
+
+<section id="videos"><div class="largura">
+  <h2>Vídeos</h2>
+  <p class="intro">Tutoriais passo a passo e estudos de caso com trabalhos reais, no canal do Vértice no YouTube.</p>
+  <div class="videos" id="lista-videos"></div>
+  <div class="botoes" style="margin-top:30px"><a class="botao sec" id="canal" href="#">▶ Canal no YouTube (em breve)</a></div>
 </div></section>
 
 <section id="novidades"><div class="largura versoes">
@@ -176,13 +189,24 @@
 <section id="contacto"><div class="largura">
   <h2>Sugestões e erros</h2>
   <p class="intro">Encontrou um erro ou falta-lhe alguma coisa? Diga-nos — não precisa de conta em lado nenhum.</p>
-  <form onsubmit="event.preventDefault(); alert('Rascunho: o formulário ainda não envia.');">
+  <form id="form-sugestao">
     <label>O seu nome<input name="nome" required></label>
     <label>Email (para lhe respondermos)<input name="email" type="email"></label>
     <label>É sobre…<select name="tipo"><option>Um erro</option><option>Uma ideia ou pedido</option><option>Uma dúvida</option></select></label>
     <label>Conte o que aconteceu (que separador, o que fez, o que esperava)<textarea name="mensagem" required></textarea></label>
     <div><button class="botao" type="submit">Enviar</button></div>
+    <p class="nota">Por agora o envio abre uma página do GitHub com a mensagem já escrita (é preciso uma conta gratuita lá).
+       Em breve chegará diretamente, sem conta.</p>
   </form>
+  <script>
+  document.getElementById("form-sugestao").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const f = ev.target, tipo = f.tipo.value;
+    const corpo = `**Nome:** ${f.nome.value}\n**Email:** ${f.email.value || "—"}\n\n${f.mensagem.value}`;
+    const rotulo = tipo === "Um erro" ? "erro" : tipo === "Uma dúvida" ? "dúvida" : "ideia";
+    window.open("https://github.com/iagosoligo/vertice/issues/new?title=" + encodeURIComponent(`[${rotulo}] ${f.mensagem.value.slice(0, 60)}`) + "&body=" + encodeURIComponent(corpo), "_blank");
+  });
+  </script>
 </div></section>
 
 <script>
@@ -194,6 +218,10 @@ const CAPTURAS = [
   { img: "img/voos.webp", titulo: "Planeador de voos", texto: "Plano de voo por blocos com as zonas de restrição do DECEA e as linhas elétricas; calcula o GSD, as fotos, o tempo e exporta para o DJI Fly." },
   { img: "img/drenagem.webp", titulo: "Drenagem", texto: "Coletores, caixas e bocas de lobo sobre as curvas de nível, com o perfil longitudinal em baixo: inclinações, soleiras e profundidades." },
 ];
+/* Vídeos do YouTube: { id: o código do vídeo (o que vem depois de "v=" no link), tipo: "Tutorial" ou "Estudo de caso",
+   titulo, texto }. Sem vídeos, aparecem os cartões "em breve". CANAL: o link do canal. */
+const CANAL = "";
+const VIDEOS = [];
 /* Estado das ferramentas: nivel 0 = planeado, 1 = em desenvolvimento, 2 = pronto a validar, 3 = pronto e validado. */
 const ESTADO = [
   { nome: "Visualizador de nuvens", nivel: 3, texto: "Nuvens de drone e SLAM, marcação de pontos com códigos, cortes e camadas." },
@@ -230,6 +258,13 @@ const ESTADO = [
   g.querySelector(".ant").onclick = () => ir(atual - 1, true); g.querySelector(".seg").onclick = () => ir(atual + 1, true);
   palco.onmouseenter = () => (parado = true); palco.onmouseleave = () => (parado = false);
   ir(0, true);
+  const vazios = [{ tipo: "Tutorial", titulo: "Processar uma base GNSS por PPP", texto: "Em breve" },
+                  { tipo: "Tutorial", titulo: "Do levantamento à planta do SIGEF", texto: "Em breve" },
+                  { tipo: "Estudo de caso", titulo: "Nuvem de drone e SLAM num parque industrial", texto: "Em breve" }];
+  document.getElementById("lista-videos").innerHTML = (VIDEOS.length ? VIDEOS : vazios).map((v) =>
+    `<div class="video">${v.id ? `<iframe src="https://www.youtube-nocookie.com/embed/${v.id}" title="${v.titulo}" loading="lazy" allowfullscreen></iframe>` : `<div class="vazio">▶</div>`}
+     <div class="t"><span class="tipo">${v.tipo}</span><b>${v.titulo}</b><span>${v.texto || ""}</span></div></div>`).join("");
+  if (CANAL) { const c = document.getElementById("canal"); c.href = CANAL; c.textContent = "▶ Ver o canal no YouTube"; }
   document.getElementById("lista-estado").innerHTML = ESTADO.map((e) =>
     `<div class="linha"><span class="nome">${e.nome}</span><span class="carga n${e.nivel}" title="${["Planeado", "Em desenvolvimento", "Pronto, a validar", "Pronto e validado"][e.nivel]}"><i></i><i></i><i></i></span><span class="desc">${e.texto}</span></div>`).join("");
 })();
@@ -237,7 +272,7 @@ const ESTADO = [
 
 <footer><div class="largura">
   <span>Vértice — software livre (AGPL-3.0), feito em Viana do Castelo.</span>
-  <span><a href="#">Código-fonte</a> · <a href="#">Manual</a> · <a href="#">Licença</a></span>
+  <span><a href="https://github.com/iagosoligo/vertice">Código-fonte</a> · <a href="https://github.com/iagosoligo/vertice/tree/main/app/manual/pt-PT">Manual</a> · <a href="https://github.com/iagosoligo/vertice/blob/main/LICENSE">Licença</a></span>
 </div></footer>
 </body>
 </html>
