@@ -55,6 +55,15 @@
             const m = mosaico(tz, tx, ty);
             if (m.complete && !m.falhou && m.naturalWidth) ctx.drawImage(m, (tx - x0) * lado, (ty - y0) * lado, lado + 0.5, lado + 0.5);
           }
+        // vetores da rede de bases (com o contorno escuro, para se verem sobre a imagem)
+        for (const l of dados.ligacoes || []) {
+          const a = aEcra(...l.de), b = aEcra(...l.para);
+          for (const [cor, larg] of [["rgba(0,0,0,.7)", l.larga ? 6 : 4], [l.cor, l.larga ? 3 : 1.5]]) {
+            ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b);
+            ctx.setLineDash(l.tracejada ? [8, 6] : []); ctx.lineWidth = larg; ctx.strokeStyle = cor; ctx.stroke();
+          }
+        }
+        ctx.setLineDash([]);
         // estações
         ctx.font = "12px system-ui, sans-serif";
         ctx.textBaseline = "middle";

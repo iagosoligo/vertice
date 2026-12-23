@@ -195,7 +195,7 @@ class GnssRtkRotas(unittest.TestCase):
         cod, r = gnss.tratar_post("/api/gnss/saidas", {"projeto": pid, "acao": "csv"})
         self.assertEqual((cod, r["n"]), (200, 4))
         linhas = Path(r["ficheiro"]).read_text("utf-8").splitlines()
-        self.assertEqual(linhas[0], "Nome,E,N,h,sigma_E,sigma_N,sigma_h,Metodo,Origem,Solucao")
+        self.assertEqual(linhas[0], "Nome,E,N,h,sigma_E,sigma_N,sigma_h,Metodo,Origem,Solucao,Altitude,sigma_Altitude,Ondulacao,Geoide")
         self.assertIn(",PG6,rtk,fixo", linhas[-1])
         self.assertNotIn(";", "".join(linhas))
         r = gnss.tratar_post("/api/gnss/saidas", {"projeto": pid, "acao": "txt"})[1]

@@ -548,6 +548,7 @@ def tratar_post(caminho, pedido):
         **__import__("sigef_gabinete").ROTAS,       # o desenho do imóvel para o CAD do Gabinete
         **__import__("sigef_sigri").ROTAS,          # polígonos para o Mapa do RI (ONR, antigo SIG-RI): shapefile e .zip
         "/api/sigef/certificadas/limpar": limpar_certificadas,
+        "/api/sigef/kml": lambda p: __import__("kml").exportar_sigef(p),             # parcelas para o Google Earth
         "/api/sigef/exportar": lambda p: __import__("sigef_saidas").exportar(p),     # planilha .ods e memorial
         "/api/sigef/abrir": lambda p: __import__("sigef_saidas").abrir(p),
         "/api/sigef/planta-layout": lambda p: __import__("sigef_saidas").planta_layout(p),   # planta editável (página Layout)

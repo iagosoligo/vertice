@@ -16,6 +16,7 @@
       { grupo: IDIOMA.t("Planta e superfície"), nome: IDIOMA.t("Relatório (HTML / PDF)"), sel: "#btn-relatorio", aba: "analise", falta: IDIOMA.t("Abra uma superfície primeiro"),
         dica: IDIOMA.t("Planta, volumes e os perfis guardados, para imprimir em PDF") },
       { grupo: IDIOMA.t("Desenho"), nome: IDIOMA.t("Desenho CAD (DXF)"), sel: "#cad-dxf", aba: "cad", falta: IDIOMA.t("Ainda não há desenho CAD"), dica: IDIOMA.t("As polilinhas, textos e blocos do CAD") },
+      { grupo: IDIOMA.t("Desenho"), nome: IDIOMA.t("Google Earth (KML)"), sel: "#cad-kml", aba: "cad", falta: IDIOMA.t("Abra um projeto primeiro."), dica: IDIOMA.t("O desenho, os pontos, os perfis e as curvas do projeto, para abrir no Google Earth") },
       { grupo: IDIOMA.t("Desenho"), nome: IDIOMA.t("Quadro de áreas das parcelas (CSV)"), sel: "#pc-csv", aba: "parcelas", falta: IDIOMA.t("Ainda não há parcelas") },
       { grupo: IDIOMA.t("Perfil aberto"), nome: IDIOMA.t("Perfil (DXF)"), sel: "#perfil-dxf", visivel: "#painel-perfil", falta: IDIOMA.t("Abra ou desenhe um perfil (Perfis)"),
         dica: IDIOMA.t("Longitudinal com guitarra, transversais e planta do eixo") },

@@ -41,6 +41,8 @@ no Início. Tudo o que você faz é salvo sozinho no projeto, e **Ctrl+Z** / **C
   resultado.
 - **Perfis**: desenhe uma linha (ou dê coordenadas, ou um alinhamento) para ver o perfil longitudinal no painel de
   baixo, com transversais e volumes pelas transversais.
+  A opção **Fechar as pontas como o Civil 3D** soma ainda meio intervalo além do fim da superfície:
+  ligue-a só para comparar com relatórios feitos no Civil 3D.
 
 ## Obra
 

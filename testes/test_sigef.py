@@ -260,6 +260,79 @@ class Modulos(unittest.TestCase):
         self.assertEqual(r, {"escolhido": True, "ligados": []})
 
 
+class Kml(unittest.TestCase):
+    """KML do projeto e do SIGEF: as parcelas vão, e um projeto vazio dá erro em vez de um ficheiro vazio."""
+
+    def ler(self, arq):
+        import xml.etree.ElementTree as ET
+        return ET.parse(arq).getroot(), "{http://www.opengis.net/kml/2.2}"
+
+    def test_parcelas(self):
+        import kml
+        pid = AMB.projeto_sigef("ensaio_kml", atual=True)
+        cod, r = kml.exportar_projeto(pid, {"por_grupo": True})
+        self.assertEqual((cod, r["contagem"]["parcelas"]), (200, 2))          # sem a situação atual
+        raiz, ns = self.ler(Path(r["pasta"]) / r["arquivo"])
+        self.assertEqual(len(raiz.findall(f".//{ns}Polygon")), 2)
+        cod, r = kml.exportar_sigef({"projeto": pid, "parcelas": ["p1"]})
+        self.assertEqual((cod, r["contagem"]["parcelas"]), (200, 1))
+        raiz, ns = self.ler(r["arquivo"])
+        anel = raiz.find(f".//{ns}Polygon//{ns}coordinates").text.split()
+        self.assertEqual((len(anel), anel[0]), (5, anel[-1]))
+        lon, lat, _ = map(float, anel[0].split(","))
+        self.assertTrue(-47 < lon < -46 and -23 < lat < -22, (lon, lat))
+        # Gleba A: a → b "Vizinho", b → e "Gleba B", e → f → a → b "Vizinho" (uma só linha seguida, de 3 lados)
+        divs = [(p.find(f"{ns}name").text, len(p.find(f".//{ns}coordinates").text.split()))
+                for p in raiz.iter(f"{ns}Placemark") if p.find(f"{ns}LineString") is not None]
+        self.assertEqual(sorted(divs), [("Gleba B", 2), ("Vizinho de Ensaio", 4)])
+
+    def test_desenho_do_gabinete(self):
+        import ezdxf
+        import kml
+        pid = AMB.projeto("ensaio_kml_cad")
+        doc = ezdxf.new()
+        doc.modelspace().add_line((331000, 7537800), (331010, 7537800), dxfattribs={"layer": "REF"})
+        dxf = AMB.tmp / "ref.dxf"
+        doc.saveas(dxf)
+        e, n = 331000.0, 7537800.0
+        desenho = {"camadas": [{"nome": "MURO", "cor": "#ff0000"}, {"nome": "OCULTA", "cor": "#00ff00", "visivel": False}],
+                   "linhas": [{"camada": "MURO", "pts": [[e, n, 0], [e + 10, n, 0], [e + 10, n + 10, 0]], "fechada": True, "hatch": {"padrao": "solido"}},
+                              {"camada": "OCULTA", "pts": [[e, n, 0], [e + 10, n, 0]]}],
+                   "textos": [{"camada": "MURO", "texto": "Casa & anexo", "pos": [e, n, 0]}],
+                   "blocos": {"B": {"linhas": [{"camada": "MURO", "pts": [[0, 0, 0], [10, 0, 0]]}]}},
+                   "insercoes": [{"bloco": "B", "pos": [e, n, 0], "rot": 90, "escala": 2}],
+                   "parcelas": [{"nome": "P1", "cor": "#0000ff", "pts": [[e, n], [e + 5, n], [e, n + 5]], "pos": [e, n], "texto": ["P1", "12 m2"]}],
+                   "referencias": [{"tipo": "dxf", "caminho": str(dxf), "nome": "ref.dxf", "visivel": True},
+                                   {"tipo": "dxf", "caminho": "Z:/nao_existe.dxf", "nome": "perdido.dxf", "visivel": True}]}
+        (AMB.pasta(pid) / "obra.json").write_text(json.dumps({"desenho": desenho}), "utf-8")
+        cod, r = kml.exportar_projeto(pid, {})
+        self.assertEqual((cod, r["contagem"]["desenho"], r["falhas"]), (200, 7, ["perdido.dxf"]))
+        raiz, ns = self.ler(Path(r["pasta"]) / r["arquivo"])
+        nomes = [f.find(f"{ns}name").text for f in raiz.iter(f"{ns}Folder")]
+        self.assertEqual(nomes, ["Desenho", "MURO (3)", "OCULTA (1)", "PARCELAS (2)", "ref.dxf · REF (1)"])
+        self.assertEqual(len(raiz.findall(f".//{ns}Polygon")), 1)
+        self.assertEqual(len([v for v in raiz.iter(f"{ns}visibility") if v.text == "0"]), 2)      # a pasta e a linha
+        # o bloco, rodado 90° e ao dobro: 20 m para norte
+        muro = raiz.findall(f".//{ns}Folder/{ns}Folder")[0]
+        a, b = [[float(v) for v in c.split(",")] for c in muro.findall(f"{ns}Placemark")[2].find(f".//{ns}coordinates").text.split()]
+        self.assertAlmostEqual((b[1] - a[1]) * 110750, 20, delta=0.1)
+        self.assertEqual(kml.exportar_projeto(pid, {"desenho": False})[0], 400)
+
+    def test_vazio_sem_cota_e_sistema_errado(self):
+        import kml
+        pid = AMB.projeto("ensaio_kml_vazio")
+        cod, r = kml.exportar_projeto(pid, {})
+        self.assertEqual(cod, 400)
+        self.assertIn("não tem", r["erro"])
+        self.assertEqual(kml.exportar_sigef({"projeto": pid})[0], 400)
+        ponto = {"num": 1, "x": 331000.0, "y": 7537800.0, "z": None, "desc": "sem cota"}
+        texto, c = kml.gerar("x", 31983, [ponto], None, None, [], None)
+        self.assertEqual(c["pontos"], 1)
+        self.assertNotIn("Cota", texto)
+        with self.assertRaises(RuntimeError):
+            kml.gerar("x", 31983, [{**ponto, "x": 1e30, "y": 1e30}], None, None, [], None)
+
+
 if __name__ == "__main__":
     unittest.main()
 

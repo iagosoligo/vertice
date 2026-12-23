@@ -592,8 +592,11 @@ def gravar_com_untwine(pasta_las, saida, pasta_tmp):
         if num and float(num.group(1)) >= proximo:
             aviso(f"    untwine: {float(num.group(1)):.0f}%")
             proximo = (int(float(num.group(1))) // 10 + 1) * 10
-    if proc.wait() != 0 or not Path(saida).is_file():
-        raise RuntimeError("O untwine não conseguiu gravar o COPC final:\n" + "\n".join(ultimas))
+    codigo = proc.wait()
+    if codigo != 0 or not Path(saida).is_file():
+        livre = shutil.disk_usage(pasta_tmp).free / 1e9
+        raise RuntimeError(f"O untwine não conseguiu gravar o COPC final (código {codigo & 0xFFFFFFFF:#x}, "
+                           f"{livre:.0f} GB livres no disco temporário):\n" + "\n".join(ultimas[-6:]))
 
 
 def memoria_do_bloco(bloco, rarear):

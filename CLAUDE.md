@@ -3,7 +3,7 @@
 Programa próprio do Iago (engenheiro geoespacial, Viana do Castelo) para topografia e projeto: nuvens de pontos (drone,
 LiDAR SLAM), pontos de campo (GNSS, estação total), superfícies, volumes e perfis, desenho CAD, cotas, parcelas, estradas,
 rotundas, ligações, drenagem, ajustes de pormenor, relatórios e implantação. Exporta DXF, CSV, KML, LandXML e HTML/PDF;
-o acabamento final faz-se no ZWCAD. Versão 0.8.4. Detalhe de tudo: `docs/FUNCIONALIDADES.md`.
+o acabamento final faz-se no ZWCAD. Versão 0.8.4.6. Detalhe de tudo: `docs/FUNCIONALIDADES.md`.
 
 ## Regras de trabalho
 - **Tudo em português de Portugal**: respostas, comentários no código, textos da interface e mensagens (o separador

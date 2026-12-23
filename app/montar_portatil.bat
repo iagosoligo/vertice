@@ -56,6 +56,10 @@ if errorlevel 1 (
 )
 del "%TEMP%\nuvem_python.zip"
 
+REM Ferramentas e listas do GNSS: descarrega so o que faltar, para o portatil e o instalador as levarem
+python "%ORIGEM%\app\gnss_preparar.py" --falta
+if errorlevel 1 echo AVISO: faltam ferramentas do GNSS; o Vertice descarrega-as ao abrir o separador GNSS.
+
 echo [4/5] A copiar o programa e o Potree...
 robocopy "%ORIGEM%\app" "%DESTINO%\app" /E /XD __pycache__ .git /XF recentes.json voos_recentes.json config.json fila.json *.tmp *.zip editor_superficie.html editor_regras.html consultop.iss consultop.ico consultop.png "Consultop PointCloud.bat" migrar_para_vertice.bat /NFL /NDL /NJH /NJS /NP >nul
 robocopy "%ORIGEM%\potree\build" "%DESTINO%\potree\build" /E /NFL /NDL /NJH /NJS /NP >nul

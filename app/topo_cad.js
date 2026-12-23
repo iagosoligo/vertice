@@ -1175,6 +1175,16 @@
     if (cx === null || !ext) return null;
     return Math.hypot((ext[0] + ext[2]) / 2 - cx, (ext[1] + ext[3]) / 2 - cy);
   }
+  async function exportarKML() {
+    if (!CTX?.projeto) { mensagem(IDIOMA.t("Abra um projeto primeiro."), true); return; }
+    try {
+      mensagem(IDIOMA.t("A preparar o KML…"));
+      await gravarAgora();                        // o KML faz-se do que está gravado
+      const r = await pedir(`/api/projetos/${encodeURIComponent(CTX.projeto)}/kml`, { por_grupo: true, perfis: true, curvas: true, rotulos: true, desenho: true });
+      mensagem(IDIOMA.t("KML gravado, com {n} elementos do desenho: {arquivo}", { n: r.contagem.desenho, arquivo: r.pasta + "\\" + r.arquivo })
+        + (r.falhas?.length ? " " + IDIOMA.t("DXF de referência que não consegui ler: {nomes}.", { nomes: r.falhas.join(", ") }) : ""));
+    } catch (e) { mensagem(IDIOMA.t("Não foi possível exportar o KML: {erro}", { erro: e.message }), true); }
+  }
   function importarDXF() {
     const im = importacao, r = im.r, esc = +cfgDesenho().escala || 500;
     const zDe = (x, y, z) => { if (im.z === "zero") return 0; if (im.z === "sup") { const zs = zSuperficie(x, y); return zs === zs ? zs : z; } return z; };
@@ -1399,7 +1409,7 @@
       ${t && EXT[t]?.painel ? `<div class="opcoes">${EXT[t].painel()}</div>` : ""}
       <p class="nota" style="margin:0 0 6px">${t && FERR[t] ? escapar(FERR[t].ajuda) : IDIOMA.t("Escolha uma ferramenta (ou tecla L para desenhar). Esc cancela; Delete apaga a linha selecionada.")}</p>
       <div class="snaps">${Object.entries(NOMES_SNAP).map(([n, r]) => `<label><input type="checkbox" data-snap="${n}" ${opc.snap[n] ? "checked" : ""}> ${r}</label>`).join("")}</div>
-      <div class="grupo-botoes" style="margin-bottom:6px"><button id="cad-dxf-imp" title="${IDIOMA.t("Trazer linhas, arcos, círculos, splines e textos de um DXF (ZWCAD, AutoCAD, Civil 3D)")}">${IDIOMA.t("Importar DXF…")}</button><button id="cad-dxf" title="${IDIOMA.t("DXF da planta, com as linhas; sem superfície, só o desenho")}">${IDIOMA.t("Exportar DXF")}</button>${t ? `<button id="cad-sair">${IDIOMA.t("Sair do CAD")}</button>` : ""}</div>
+      <div class="grupo-botoes" style="margin-bottom:6px"><button id="cad-dxf-imp" title="${IDIOMA.t("Trazer linhas, arcos, círculos, splines e textos de um DXF (ZWCAD, AutoCAD, Civil 3D)")}">${IDIOMA.t("Importar DXF…")}</button><button id="cad-dxf" title="${IDIOMA.t("DXF da planta, com as linhas; sem superfície, só o desenho")}">${IDIOMA.t("Exportar DXF")}</button><button id="cad-kml" title="${IDIOMA.t("O desenho, os pontos, os perfis e as curvas do projeto, para abrir no Google Earth")}">${IDIOMA.t("Exportar KML")}</button>${t ? `<button id="cad-sair">${IDIOMA.t("Sair do CAD")}</button>` : ""}</div>
       ${htmlImportacao()}
       ${l ? `<div class="sel"><b>${IDIOMA.t("Linha selecionada")}</b>
         <span>${IDIOMA.t("{n} vértices", { n: l.pts.length })} · ${comp(l.fechada ? [...l.pts, l.pts[0]] : l.pts).toFixed(2)} m${l.fechada ? " · " + IDIOMA.t("fechada") : ""} · ${IDIOMA.t("cotas {a} a {b}", { a: Math.min(...l.pts.map((p) => p[2] ?? 0)).toFixed(2), b: Math.max(...l.pts.map((p) => p[2] ?? 0)).toFixed(2) })}</span>
@@ -1471,6 +1481,7 @@
     const $c = (s) => caixa.querySelector(s);
     caixa.querySelectorAll("[data-ferr-cad]").forEach((b) => b.onclick = () => { const n = b.dataset.ferrCad; ferramenta(emCad() && ferr() === n && n !== "selecionar" ? "cad:selecionar" : (n === "linha" ? "cad" : "cad:" + n)); });
     $c("#cad-dxf").onclick = () => $("#btn-exportar").click();
+    $c("#cad-kml").onclick = exportarKML;
     $c("#cad-dxf-imp").onclick = () => entradaDXF.click();
     if (importacao) {
       const im = importacao;

@@ -20,6 +20,7 @@ import gnss_opcoes
 import gnss_referenciais
 import gnss_rtklib
 import gnss_vemos
+import gnss_vizinhas
 import idioma
 
 ABRIR_URL = urllib.request.urlopen     # os testes trocam-no
@@ -115,7 +116,7 @@ def processar(sessao, pasta_gnss, epsg_projeto=None, abrir_url=None):
     xyz_itrf = [float(v) for v in r["xyz"]]
     serie_conv, horas_conv = convergencia(r.get("serie") or [], xyz_itrf, inicio)
 
-    vel = None
+    vel, correcao, xyz_sem = None, None, None
     if regiao == "Brasil":
         try:
             tr = gnss_referenciais.para_sirgas2000(xyz_itrf, t, modelo=gnss_opcoes.modelo_velocidades(o))
@@ -123,17 +124,29 @@ def processar(sessao, pasta_gnss, epsg_projeto=None, abrir_url=None):
             raise ValueError(idioma.t("Ponto calculado: {erro}", erro=erro)) from None
         xyz, vel, par, rede = tr["xyz"], list(tr["velocidade"]), gnss_referenciais.ITRF2020_ITRF2000, "RBMC"
         referencial = "SIRGAS2000 (2000,4)"
+        if o.get("vizinhas"):
+            correcao = gnss_vizinhas.corrigir(sessao, xyz, inicio, fim, gnss_opcoes.modelo_velocidades(o), navs, sp3s, clks,
+                                              antex, abrir)
+            xyz_sem, xyz = xyz, correcao.pop("xyz") or xyz
     else:
         xyz, par, rede = gnss_referenciais.para_etrf2000(xyz_itrf, t), gnss_referenciais.ITRF2020_ETRF2000, "ReNEP"
         referencial = "ETRS89 (ETRF2000)"
     lat, lon, h = gnss_coord.ecef_para_geod(*xyz)
     epsg = gnss_coord.epsg_saida(lat, lon, rede, epsg_projeto, "ETRS89")
     e_, n_ = gnss_coord.projetar(lat, lon, epsg)
+    sigma = gnss_base._sigma_enu(r["cov"], lat, lon)
+    avisos = list(r["avisos"])
+    if correcao and correcao.get("sigma_e") is not None:
+        sigma = [math.hypot(sigma[0], correcao["sigma_e"]), math.hypot(sigma[1], correcao["sigma_n"]), sigma[2]]
+        la, lo, _ = gnss_coord.ecef_para_geod(*xyz_sem)
+        correcao["sem_correcao"] = dict(zip(("e", "n"), gnss_coord.projetar(la, lo, epsg)))
+    elif correcao is not None:
+        avisos.append(idioma.t("PPP sem a correção pelas estações vizinhas (nenhuma serviu): em SIRGAS2000 pode ter um "
+                               "desvio de alguns centímetros em planta, do modelo de velocidades."))
     antes, delta = gnss_base.antes_depois(sessao, epsg, e_, n_, h)
 
     comparacao = comparar(sessao.get("base"), {"epsg": epsg, "e": e_, "n": n_, "h": h})
 
-    avisos = list(r["avisos"])
     if duracao_h < HORAS_MINIMAS:
         avisos.append(idioma.t("Sessão de {h} h: o PPP do RTKLIB não fixa ambiguidades e precisa de {minimo} h "
                                "ou mais para chegar aos centímetros; com menos, esperar decímetros.",
@@ -158,5 +171,5 @@ def processar(sessao, pasta_gnss, epsg_projeto=None, abrir_url=None):
                               "parametros": {k: par[k] for k in ("T", "dT", "R", "dR", "D", "dD", "epoca")}},
             "vemos": gnss_opcoes.modelo_velocidades(o) if regiao == "Brasil" else None, "velocidade_ponto": vel,
             "xyz_itrf2020": xyz_itrf, "xyz": [float(v) for v in xyz], "lat": lat, "lon": lon, "h": h,
-            "sigma_enu": gnss_base._sigma_enu(r["cov"], lat, lon), "q": r["q"], "ns": r["ns"],
+            "sigma_enu": sigma, "correcao": correcao, "q": r["q"], "ns": r["ns"],
             "epsg": epsg, "e": e_, "n": n_, "antes": antes, "delta": delta, "comparacao": comparacao, "avisos": avisos}

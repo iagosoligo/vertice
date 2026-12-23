@@ -268,6 +268,7 @@
         <label><input type="checkbox" id="kml-grupos" checked> Pontos por grupo (pastas e cores)</label>
         <label><input type="checkbox" id="kml-perfis" checked> Perfis e estradas</label>
         <label><input type="checkbox" id="kml-curvas" checked> Curvas de nível</label>
+        <label><input type="checkbox" id="kml-desenho" checked> Desenho do Gabinete</label>
         <label><input type="checkbox" id="kml-rotulos" checked> Números visíveis</label>
       </div>
       <div class="acoes"><button class="principal" id="btn-kml">Exportar KML</button></div>
@@ -505,9 +506,12 @@ $("#btn-kml").onclick = async () => {
   $("#btn-kml").disabled = true; estado(IDIOMA.t("A preparar o KML…"));
   try {
     const r = await pedir(`/api/projetos/${encodeURIComponent(PID)}/kml`, { por_grupo: $("#kml-grupos").checked,
-      perfis: $("#kml-perfis").checked, curvas: $("#kml-curvas").checked, rotulos: $("#kml-rotulos").checked });
+      perfis: $("#kml-perfis").checked, curvas: $("#kml-curvas").checked, rotulos: $("#kml-rotulos").checked, desenho: $("#kml-desenho").checked });
     const c = r.contagem;
-    estado(IDIOMA.t("Gravado {arquivo} na pasta das saídas: {pontos} pontos, {perfis} perfis, {n} estradas, {curvas} curvas (EPSG {epsg}). Abra-o no Google Earth.", { arquivo: r.arquivo, pontos: milhar(c.pontos), perfis: c.perfis, n: c.estradas || 0, curvas: milhar(c.curvas), epsg: r.epsg }));
+    estado(IDIOMA.t("Gravado {arquivo} na pasta das saídas: {pontos} pontos, {perfis} perfis, {n} estradas, {curvas} curvas (EPSG {epsg}). Abra-o no Google Earth.", { arquivo: r.arquivo, pontos: milhar(c.pontos), perfis: c.perfis, n: c.estradas || 0, curvas: milhar(c.curvas), epsg: r.epsg })
+      + (c.parcelas ? " " + IDIOMA.t("Parcelas do SIGEF: {n}.", { n: c.parcelas }) : "")
+      + (c.desenho ? " " + IDIOMA.t("Desenho do Gabinete: {n} elementos.", { n: milhar(c.desenho) }) : "")
+      + (r.falhas?.length ? " " + IDIOMA.t("DXF de referência que não consegui ler: {nomes}.", { nomes: r.falhas.join(", ") }) : ""));
   } catch (e) { estado(IDIOMA.t("Não foi possível exportar o KML: {erro}", { erro: e.message }), true); }
   $("#btn-kml").disabled = false;
 };

@@ -18,6 +18,7 @@ import gnss_descargas
 import gnss_estacoes
 import gnss_opcoes
 import gnss_rtklib
+import gnss_sugestoes
 import gnss_vemos
 import idioma
 
@@ -136,13 +137,19 @@ def processar(sessao, pasta_gnss, epsg_projeto=None):
         altura = c.get("altura_antena") or 0.0
     antena_ok = gnss_rtklib.antena_no_antex(c.get("antena", ""), antex)
     altura_v, antena_usar, altura_explic = gnss_opcoes.altura(o, altura, c.get("antena", ""), antena_ok)
-    vetores, obs_ajuste, avisos = [], [], []
+    vetores, obs_ajuste, avisos, residuos = [], [], [], []
     if o.get("sistemas") not in (None, "auto") and o["sistemas"] != ["G"]:
         avisos.append(idioma.t("Constelações além do GPS: com alguns recetores estragam os vetores longos (decímetros a "
                                "metros). Se os vetores discordarem entre si, experimente só GPS."))
     if duracao_s < 1200:
         avisos.append(idioma.t("Janela de cálculo de {min} min: curta demais para vetores longos (dezenas de km); "
                                "esperar soluções flutuantes e erros de decímetros a metros.", min=round(duracao_s / 60)))
+    cobre = gnss_descargas.falta_efemerides(navs, inicio, fim)
+    if cobre:
+        aviso_nav = (idioma.t("As efemérides transmitidas só cobrem de {a} a {b} (tempo GPS): fora disso não há satélites. Escolha "
+                               "uma janela dentro desse período ou use o PPP.",
+                               a=cobre[0].strftime("%d/%m %H:%M"), b=cobre[1].strftime("%d/%m %H:%M")))
+        avisos.append(aviso_nav)
     for e, est, obs, xyz, vel in preparadas:
         dist = (gnss_coord.distancia_km(c["lat"], c["lon"], est["lat"], est["lon"])
                 if c.get("lat") is not None else None)
@@ -157,6 +164,7 @@ def processar(sessao, pasta_gnss, epsg_projeto=None):
         if r["ok"]:
             la, lo, _ = gnss_coord.ecef_para_geod(*r["xyz"])
             v["sigma_enu"] = _sigma_enu(r["cov"], la, lo)
+            residuos.append(r.get("residuos"))
             obs_ajuste.append({"codigo": e["codigo"], "xyz": r["xyz"], "cov": cov_realista(r["cov"], r["xyz"], dist)})
         else:
             v["erro"] = r.get("erro")
@@ -168,7 +176,7 @@ def processar(sessao, pasta_gnss, epsg_projeto=None):
                 avisos.append(a)
         vetores.append(v)
     if not obs_ajuste:
-        raise ValueError(idioma.t("Nenhum vetor teve solução: ") + "; ".join(f"{v['codigo']}: {v.get('erro')}" for v in vetores))
+        raise ValueError((aviso_nav + " " if cobre else "") + idioma.t("Nenhum vetor teve solução: ") + "; ".join(f"{v['codigo']}: {v.get('erro')}" for v in vetores))
 
     aj = gnss_ajuste.ajustar(obs_ajuste)
     if aj.get("nota"):
@@ -190,6 +198,8 @@ def processar(sessao, pasta_gnss, epsg_projeto=None):
     e_, n_ = gnss_coord.projetar(lat, lon, epsg)
 
     antes, delta = antes_depois(sessao, epsg, e_, n_, h)
+    sugestoes = (gnss_sugestoes.sugerir(residuos, inicio, fim)
+                 if gnss_sugestoes.ha_problema(gnss_sugestoes.estado({"vetores": vetores, "ajuste": aj})) else [])
 
     return {"processada": datetime.now().replace(microsecond=0).isoformat(), "rede": rede,
             "referencial": referencial, "epoca": t,
@@ -200,4 +210,4 @@ def processar(sessao, pasta_gnss, epsg_projeto=None):
             "altura_antena": altura, "antena": c.get("antena", ""),
             "vetores": vetores, "ajuste": aj, "xyz": [float(v) for v in xyz], "lat": lat, "lon": lon, "h": h,
             "sigma_enu": _sigma_enu(aj["cov"], lat, lon), "epsg": epsg, "e": e_, "n": n_, "antes": antes,
-            "delta": delta, "avisos": avisos}
+            "delta": delta, "avisos": avisos, "sugestoes": sugestoes}

@@ -51,7 +51,7 @@ def exportar(arquivo: Path, projeto: str, superficies: list[dict], alinhamentos:
          '  <Units><Metric areaUnit="squareMeter" linearUnit="meter" volumeUnit="cubicMeter" temperatureUnit="celsius" '
          'pressureUnit="milliBars" angularUnit="decimal degrees" directionUnit="decimal degrees"/></Units>',
          f'  <Project name="{html.escape(projeto)}"/>',
-         '  <Application name="Vértice" manufacturer="Vértice" version="0.8.4"/>']
+         '  <Application name="Vértice" manufacturer="Vértice" version="0.8.4.6"/>']
     if superficies:
         L.append("  <Surfaces>")
         for s in superficies:

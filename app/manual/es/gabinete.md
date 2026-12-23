@@ -42,6 +42,8 @@ deshacen y rehacen.
   resultado.
 - **Perfiles**: dibuje una línea (o dé coordenadas, o una alineación) para ver el perfil longitudinal en el panel
   inferior, con transversales y volúmenes por transversales.
+  La opción **Cerrar los extremos como Civil 3D** suma además medio intervalo más allá del final de la superficie:
+  actívela solo para comparar con informes hechos en Civil 3D.
 
 ## Obra
 

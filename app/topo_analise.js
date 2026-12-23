@@ -88,8 +88,13 @@
   // (ex.: superfície = terreno natural, comparar com = levantamento posterior: o que subiu é aterro)
   const CHAVE_SENTIDO = "vol_inverter_" + (new URLSearchParams(location.search).get("projeto") || new URLSearchParams(location.search).get("nuvem") || "");
   A.inverter = localStorage.getItem(CHAVE_SENTIDO) === "1";
-  const sinal = () => (A.inverter ? -1 : 1);
-  const textoSentido = () => A.inverter ? IDIOMA.t("volumes = comparação − superfície (aterro onde a comparação está acima)") : IDIOMA.t("volumes = superfície − comparação (aterro onde a superfície está acima)");
+  // pontas dos volumes pelas transversais: como o Civil 3D (guardado por projeto, como o sentido)
+  const CHAVE_PONTAS = CHAVE_SENTIDO.replace("vol_inverter_", "vol_pontas_civil_");
+  A.pontasCivil = localStorage.getItem(CHAVE_PONTAS) === "1";
+  // contra um projeto (estrada, rotunda, obra) o sentido é sempre projeto − terreno: onde o terreno está acima é corte
+  // (escavação), onde está abaixo é aterro. O "Inverter o sentido" só vale entre superfícies.
+  const sinal = () => (A.ref?.projeto || A.inverter ? -1 : 1);
+  const textoSentido = () => sinal() < 0 ? IDIOMA.t("volumes = comparação − superfície (aterro onde a comparação está acima)") : IDIOMA.t("volumes = superfície − comparação (aterro onde a superfície está acima)");
   function baseTin() {
     if (A.base) return { ix: A.base.ix, arestas: A.base.arestas, nome: A.base.nome };
     return { ix: indiceAtual(), arestas: A.arestasAtual, nome: IDIOMA.t("superfície em edição") };
@@ -210,6 +215,8 @@
     if (auto) { d = Math.sqrt((x1 - x0) * (y1 - y0) / 1.5e6); d = Math.max(0.05, Math.ceil(d * 20) / 20); }
     while (((x1 - x0) / d) * ((y1 - y0) / d) > 4e6) d *= 1.25;
     const nx = Math.max(1, Math.ceil((x1 - x0) / d)), ny = Math.max(1, Math.ceil((y1 - y0) / d));
+    // as células ajustam-se à área: um número certo delas em cada direção, sem contar de mais nem de menos nas bordas
+    const dx = (x1 - x0) / nx, dy = (y1 - y0) / ny;
     const mapa = new Float32Array(nx * ny).fill(NaN);
     let corteV = 0, aterroV = 0, corteN = 0, aterroN = 0, n = 0, maxCorte = 0, maxAterro = 0;
     const ir = A.ref.tipo === "tin" ? A.ref.ix : null, zPlano = A.ref.z;
@@ -217,11 +224,11 @@
     mensagem(IDIOMA.t("A calcular os volumes…"));
     for (let j = 0; j < ny; j++) {
       if (j % 150 === 0) await new Promise(r => setTimeout(r, 0));
-      const y = y0 + (j + 0.5) * d;
+      const y = y0 + (j + 0.5) * dy;
       const xs = A.poligono ? intervalosLinha(A.poligono, y) : null;
       let k = 0;
       for (let i = 0; i < nx; i++) {
-        const x = x0 + (i + 0.5) * d;
+        const x = x0 + (i + 0.5) * dx;
         if (xs) { while (k < xs.length && xs[k] < x) k++; if (k % 2 === 0) continue; }
         const z1 = avaliar(ia, x, y); if (!(z1 === z1)) continue;
         const z2 = ir ? avaliar(ir, x, y) : zPlano; if (!(z2 === z2)) continue;
@@ -231,8 +238,8 @@
       }
     }
     $("#btn-volumes").disabled = false;
-    const a = d * d;
-    A.vol = { x0, y0, d, nx, ny, mapa, area: n * a, corte: corteV * a, aterro: aterroV * a, areaCorte: corteN * a, areaAterro: aterroN * a,
+    const a = dx * dy;
+    A.vol = { x0, y0, d, dx, dy, nx, ny, mapa, area: n * a, corte: corteV * a, aterro: aterroV * a, areaCorte: corteN * a, areaAterro: aterroN * a,
               maxCorte, maxAterro, auto, refNome: A.ref.tipo === "plano" ? IDIOMA.t("plano à cota {zPlano}", { zPlano: fmt(zPlano, 2) }) : A.ref.nome, img: null };
     if (!n) { A.vol = null; mostrarVolumes(); mensagem(IDIOMA.t("Não há área em comum entre as superfícies dentro do limite."), true); return; }
     criarImagemMapa(); mostrarVolumes(); desenhar();
@@ -263,12 +270,12 @@
       dl.innerHTML = `
       <dt>${IDIOMA.t("Projeto")}</dt><dd>${escapar(v.refNome)}</dd>
       <dt>${IDIOMA.t("Área analisada")}</dt><dd>${fmt(v.area)} m²</dd>
-      <dt style="color:#ff8a8a">${IDIOMA.t("Escavação")}</dt><dd style="color:#ff8a8a">${fmt(v.aterro)} m³</dd>
-      <dt>${IDIOMA.t("· área de escavação")}</dt><dd>${fmt(v.areaAterro)} m²</dd>
-      <dt style="color:#7FB8FF">${IDIOMA.t("Aterro")}</dt><dd style="color:#7FB8FF">${fmt(v.corte)} m³</dd>
-      <dt>${IDIOMA.t("· área de aterro")}</dt><dd>${fmt(v.areaCorte)} m²</dd>
-      <dt>${IDIOMA.t("Saldo (escavação − aterro)")}</dt><dd>${fmt(v.aterro - v.corte)} m³</dd>
-      <dt>${IDIOMA.t("Diferença máxima")}</dt><dd>${IDIOMA.t("terreno {maxAterro} m acima · {maxCorte} m abaixo", { maxAterro: fmt(v.maxAterro), maxCorte: fmt(v.maxCorte) })}</dd>`;
+      <dt style="color:#ff8a8a">${IDIOMA.t("Escavação")}</dt><dd style="color:#ff8a8a">${fmt(v.corte)} m³</dd>
+      <dt>${IDIOMA.t("· área de escavação")}</dt><dd>${fmt(v.areaCorte)} m²</dd>
+      <dt style="color:#7FB8FF">${IDIOMA.t("Aterro")}</dt><dd style="color:#7FB8FF">${fmt(v.aterro)} m³</dd>
+      <dt>${IDIOMA.t("· área de aterro")}</dt><dd>${fmt(v.areaAterro)} m²</dd>
+      <dt>${IDIOMA.t("Saldo (escavação − aterro)")}</dt><dd>${fmt(v.corte - v.aterro)} m³</dd>
+      <dt>${IDIOMA.t("Diferença máxima")}</dt><dd>${IDIOMA.t("terreno {maxAterro} m acima · {maxCorte} m abaixo", { maxAterro: fmt(v.maxCorte), maxCorte: fmt(v.maxAterro) })}</dd>`;
       return;
     }
     dl.innerHTML = `
@@ -356,14 +363,15 @@
     for (let k = Math.ceil(pk0 / esp - 1e-9); k * esp - pk0 < L - 1e-6; k++) if (k * esp - pk0 > 1e-6) ds.push(k * esp - pk0);
     ds.push(L);
     if (ds.length > 1000) return null;   // demasiadas
-    for (const d of ds) {
-      let x, y, ux, uy;
-      if (opc.pos) { const r = opc.pos(d); [x, y] = r.xy; ux = Math.cos(r.az); uy = Math.sin(r.az); }
-      else { [x, y] = pontoNaLinha(linha, d); [ux, uy] = direcaoEm(linha, d); }
-      const nx = -uy, ny = ux;   // normal à esquerda
-      out.push({ pk: d, esq, dir, linha: [[x + nx * esq, y + ny * esq], [x - nx * dir, y - ny * dir]] });
-    }
+    for (const d of ds) out.push(transversalEm(linha, d, esq, dir, opc));
     return out;
+  }
+  function transversalEm(linha, d, esq, dir, opc = {}) {
+    let x, y, ux, uy;
+    if (opc.pos) { const r = opc.pos(d); [x, y] = r.xy; ux = Math.cos(r.az); uy = Math.sin(r.az); }
+    else { [x, y] = pontoNaLinha(linha, d); [ux, uy] = direcaoEm(linha, d); }
+    const nx = -uy, ny = ux;   // normal à esquerda
+    return { pk: d, esq, dir, linha: [[x + nx * esq, y + ny * esq], [x - nx * dir, y - ny * dir]] };
   }
   function serieReferencia(linha, L) {
     if (!A.ref) return null;
@@ -387,38 +395,63 @@
   }
   function verticesDe(linha) { const out = []; let acc = 0; for (let i = 1; i < linha.length - 1; i++) { acc += Math.hypot(linha[i][0] - linha[i - 1][0], linha[i][1] - linha[i - 1][1]); out.push(acc); } return out; }
 
-  // Áreas entre a superfície (base) e a referência numa transversal, por amostragem (0,05 m):
-  // aterro onde a superfície está acima da referência, corte onde está abaixo (como nos volumes pela malha)
+  // Áreas entre a superfície (base) e a referência numa transversal, exatas: as duas séries são linhas quebradas, por isso
+  // soma-se troço a troço (e parte-se onde se cruzam). Aterro onde a superfície está acima da referência, corte onde
+  // está abaixo (como nos volumes pela malha). Só contam os troços onde existem as duas.
   function areasTransversal(t) {
     if (!t.serieRef || !t.serieAtual?.length) return null;
-    const W = t.esq + t.dir, n = Math.max(20, Math.ceil(W / 0.05)), h = W / n;
-    let corte = 0, aterro = 0, ant = null, util = 0;
-    for (let k = 0; k <= n; k++) {
-      const d = k * h, za = cotaEm(t.serieAtual, d), zr = cotaEm(t.serieRef, d);
-      const v = za === za && zr === zr ? (za - zr) * sinal() : null;
-      if (ant !== null && v !== null) { const m = (ant + v) / 2; if (m > 0) aterro += m * h; else corte -= m * h; util += h; }
-      ant = v;
+    const trocos = (s) => { const o = []; for (let k = 1; k < s.length; k++) if (s[k - 1] && s[k] && s[k][0] > s[k - 1][0]) o.push([s[k - 1], s[k]]); return o; };
+    const em = ([p, q], d) => p[1] + (q[1] - p[1]) * (d - p[0]) / (q[0] - p[0]);
+    const a = trocos(t.serieAtual), r = trocos(t.serieRef), sg = sinal();
+    let corte = 0, aterro = 0, util = 0;
+    const soma = (v0, v1, h) => { const m = (v0 + v1) / 2 * h; if (m > 0) aterro += m; else corte -= m; };
+    for (let i = 0, j = 0; i < a.length && j < r.length;) {
+      const d0 = Math.max(a[i][0][0], r[j][0][0]), d1 = Math.min(a[i][1][0], r[j][1][0]), h = d1 - d0;
+      if (h > 0) {
+        const v0 = (em(a[i], d0) - em(r[j], d0)) * sg, v1 = (em(a[i], d1) - em(r[j], d1)) * sg;
+        if (v0 * v1 < 0) { const f = v0 / (v0 - v1); soma(v0, 0, f * h); soma(0, v1, (1 - f) * h); } else soma(v0, v1, h);
+        util += h;
+      }
+      if (a[i][1][0] <= r[j][1][0]) i++; else j++;
     }
     return util > 0 ? { corte, aterro } : null;
   }
-  // volumes entre superfícies pelas transversais (método das áreas médias, como numa estrada)
-  function volumesTransversais(P) {
-    const linhas = []; let vc = 0, va = 0, ant = null;
-    for (const t of P.transv || []) {
-      // sem sobreposição das duas superfícies (ex.: a transversal do fim do eixo): área zero, o que fecha o volume
-      // nas pontas com metade do troço, como no método das áreas médias numa estrada
-      const a = t.areasRef || { corte: 0, aterro: 0 };
-      if (ant) { const L = t.pk - ant.pk; vc += (ant.a.corte + a.corte) / 2 * L; va += (ant.a.aterro + a.aterro) / 2 * L; }
-      linhas.push({ pk: t.pk, corte: a.corte, aterro: a.aterro, vol_corte: vc, vol_aterro: va });
-      ant = { pk: t.pk, a };
+  // há as duas superfícies nalgum ponto desta transversal? (por amostragem, rápido)
+  function haSobreposicao(ia, l) {
+    const [p, q] = l, n = 200;
+    for (let k = 0; k <= n; k++) {
+      const x = p[0] + (q[0] - p[0]) * k / n, y = p[1] + (q[1] - p[1]) * k / n, za = avaliar(ia, x, y);
+      if (za === za && (A.ref.tipo === "plano" || !Number.isNaN(avaliar(A.ref.ix, x, y)))) return true;
     }
-    // só as pontas sem dados entram com zero (antes da primeira e depois da última transversal com áreas)
-    const i0 = linhas.findIndex((l) => l.corte || l.aterro), i1 = linhas.length - 1 - [...linhas].reverse().findIndex((l) => l.corte || l.aterro);
-    if (i0 < 0) return null;
-    const uteis = linhas.slice(Math.max(0, i0 - 1), Math.min(linhas.length, i1 + 2));
-    let c0 = uteis[0].vol_corte, a0 = uteis[0].vol_aterro;
-    for (const l of uteis) { l.vol_corte -= c0; l.vol_aterro -= a0; }
-    return uteis.length > 1 ? uteis : null;
+    return false;
+  }
+  // volumes entre superfícies pelas transversais (método das áreas médias, como numa estrada). Onde uma superfície acaba
+  // entre duas transversais, procura-se o sítio (ao mm) e entra aí mais uma secção: o volume fecha na ponta da superfície.
+  // Com A.pontasCivil (opção "Fechar as pontas como o Civil 3D"), as transversais sem superfície contam com área zero e
+  // soma-se o meio intervalo até elas.
+  // nova(d): a transversal na distância d do eixo, com as séries das duas superfícies só quando "completa"
+  function volumesTransversais(P, ia, nova) {
+    const T = P.transv || [], todas = [];
+    T.forEach((t, k) => {
+      const ant = T[k - 1];
+      if (!A.pontasCivil && ant && !ant.areasRef !== !t.areasRef) {
+        let com = t.areasRef ? t.pk : ant.pk, sem = t.areasRef ? ant.pk : t.pk;
+        while (Math.abs(com - sem) > 0.0005) { const m = (com + sem) / 2; if (haSobreposicao(ia, nova(m).linha)) com = m; else sem = m; }
+        const areas = Math.abs(com - (t.areasRef ? t.pk : ant.pk)) > 0.001 ? areasTransversal(nova(com, true)) || { corte: 0, aterro: 0 } : null;   // em bico: área zero
+        if (areas) todas.push({ pk: com, a: areas });
+      }
+      // como o Civil 3D: a transversal sem superfície entra a zeros, se estiver ao lado de uma com áreas
+      todas.push({ pk: t.pk, a: t.areasRef || (A.pontasCivil && (ant?.areasRef || T[k + 1]?.areasRef) ? { corte: 0, aterro: 0 } : null) });
+    });
+    const linhas = []; let vc = 0, va = 0, ant = null;
+    for (const s of todas) {
+      if (s.a) {
+        if (ant?.a) { const L = s.pk - ant.pk; vc += (ant.a.corte + s.a.corte) / 2 * L; va += (ant.a.aterro + s.a.aterro) / 2 * L; }
+        linhas.push({ pk: s.pk, corte: s.a.corte, aterro: s.a.aterro, vol_corte: vc, vol_aterro: va });
+      }
+      ant = s;
+    }
+    return linhas.length > 1 && linhas.some((l) => l.corte || l.aterro) ? linhas : null;
   }
 
   function calcularPerfil() {
@@ -444,7 +477,9 @@
     P.transv = geo.map(t => ({ ...t, serieAtual: ia ? perfilTin(ia, bt.arestas, t.linha) : [], serieRef: serieReferencia(t.linha, t.esq + t.dir),
       extras: extras.map(e => ({ nome: e.nome, cor: e.cor, serie: perfilTin(e.ix, e.arestas, t.linha) })) }));
     if (E && window.SECCAO) window.SECCAO.aplicar(P);   // secção tipo: projeto, áreas e volumes em cada transversal
-    else if (A.ref) { for (const t of P.transv) t.areasRef = areasTransversal(t); P.volTransv = volumesTransversais(P); }
+    else if (A.ref) { for (const t of P.transv) t.areasRef = areasTransversal(t); P.volTransv = volumesTransversais(P, ia, (d, completa) => {
+      const t = transversalEm(linha, d, P.esq, P.dir, al && !al.erro ? { pos: q => window.ESTRADA_GEO.avaliarDiretriz(al.els, q) } : {});
+      return completa ? { ...t, serieAtual: perfilTin(ia, bt.arestas, t.linha), serieRef: serieReferencia(t.linha, t.esq + t.dir) } : t; }); }
     else P.volTransv = null;
     if (!(P.vista < P.transv.length)) P.vista = -1;
     $("#perfil-vista").innerHTML = `<option value="-1">${IDIOMA.t("Longitudinal")}</option>` +
@@ -455,7 +490,7 @@
     $("#perfil-info").textContent = IDIOMA.t("Comprimento {L} m", { L: fmt(L) }) + (zs.length ? IDIOMA.t(" · cotas {zs} a {zs2}", { zs: fmt(minimo(zs), 3), zs2: fmt(maximo(zs), 3) }) : IDIOMA.t(" · fora da superfície")) +
       (P.transv.length ? IDIOMA.t(" · {n} transversais", { n: P.transv.length }) : "") +
       (A.ref ? IDIOMA.t(" · referência: {n}", { n: nomeReferencia() }) : "") +
-      (P.volTransv ? IDIOMA.t(" · pelas transversais: corte {vol_corte} m³, aterro {vol_aterro} m³", { vol_corte: fmt(P.volTransv.at(-1).vol_corte), vol_aterro: fmt(P.volTransv.at(-1).vol_aterro) }) : "");
+      (P.volTransv ? IDIOMA.t(" · pelas transversais: corte {vol_corte} m³, aterro {vol_aterro} m³", { vol_corte: fmt(P.volTransv.at(-1).vol_corte), vol_aterro: fmt(P.volTransv.at(-1).vol_aterro) }) + (A.pontasCivil ? IDIOMA.t(" · pontas como no Civil 3D") : "") : "");
     desenharPerfil(); desenhar();
     autoguardarPerfil();
   }
@@ -627,7 +662,7 @@
       vertices: P.tipo === "alinhamento" ? notaveisAlinhamento(P) : verticesDe(P.linha), linha: P.linha.map(abs),
       exagero: esc === "auto" ? A.exAuto : parseFloat(esc), exagero_transversais: parseFloat($("#tr-exag").value),
       estacas: P.ligar ? P.esp : 20, pk0: pk0De(P),
-      transversais: (P.transv || []).map(t => ({ pk: t.pk + pk0De(P), esq: t.esq, dir: t.dir, serieAtual: t.serieAtual, serieRef: t.serieRef, linha: t.linha.map(abs),
+      transversais: (P.transv || []).map(t => ({ pk: t.pk + pk0De(P), esq: t.esq, dir: t.dir, serieAtual: t.serieAtual, serieRef: t.serieRef, areasRef: t.areasRef || null, linha: t.linha.map(abs),
         extras: (t.extras || []).map(e => ({ nome: e.nome, serie: e.serie })),
         projeto: t.projeto ? { contornos: t.projeto.contornos.map(c => c.pts), pontos: t.projeto.cadeia.map(q => [q.o, q.z, q.codigo || ""]),
           camadas: t.projeto.areas.camadas, leito: t.projeto.areas.leito,
@@ -683,7 +718,7 @@
   /* ================================================================ desenho no mapa */
   window.desenharAnalise = () => {
     if (A.vol && A.vol.img && $("#v-mapa").checked) {
-      const v = A.vol, [sx0, sy0] = paraEcra(v.x0, v.y0 + v.ny * v.d), [sx1, sy1] = paraEcra(v.x0 + v.nx * v.d, v.y0);
+      const v = A.vol, [sx0, sy0] = paraEcra(v.x0, v.y0 + v.ny * v.dy), [sx1, sy1] = paraEcra(v.x0 + v.nx * v.dx, v.y0);
       ctx.save(); ctx.imageSmoothingEnabled = false; ctx.drawImage(v.img, sx0, sy0, sx1 - sx0, sy1 - sy0); ctx.restore();
     }
     const traco = (pts, fechar, cor, larg, preencher) => {
@@ -849,6 +884,12 @@
   $("#perfil-exag").onchange = () => desenharPerfil();
   $("#perfil-guardar").onclick = guardarPerfil;
   $("#perfil-nome").addEventListener("change", e => { if (A.perfil && !A.perfil.estrada && e.target.value.trim()) { A.perfil.nome = e.target.value.trim(); autoguardarPerfil(); } });
+  $("#vol-pontas-civil").checked = A.pontasCivil;
+  $("#vol-pontas-civil").onchange = (e) => {
+    A.pontasCivil = e.target.checked;
+    try { localStorage.setItem(CHAVE_PONTAS, A.pontasCivil ? "1" : "0"); } catch (x) { /* fica só nesta sessão */ }
+    if (A.perfil) calcularPerfil();
+  };
   for (const id of ["#tr-ligar", "#tr-esp", "#tr-esq", "#tr-dir"]) $(id).addEventListener("change", () => {
     if (!A.perfil) return; lerOpcoesTransversais(A.perfil); calcularPerfil();
   });
@@ -908,7 +949,7 @@
   window.ANALISE = { A, calcularPerfil, desenharPerfil, comprimento, pontoNaLinha, pk, cotaEm,
                      lerOpcoesTransversais, mostrarOpcoesTransversais, geometriaTransversais,
                      perfilTin, indiceAtual, preencherReferencias, avaliar, criarIndice, arestasDe, baseTin, terrenoTin,
-                     abrirPerfil, nomeReferencia, lerOpcoesTransversais, fmt, autoguardarPerfil, mostrarOpcoesTransversais, textoSentido,
+                     abrirPerfil, nomeReferencia, lerOpcoesTransversais, fmt, autoguardarPerfil, mostrarOpcoesTransversais, textoSentido, sinal,
                      inverter: (v) => { A.inverter = !!v; try { localStorage.setItem(CHAVE_SENTIDO, v ? "1" : "0"); } catch (e) {}
                        A.vol = null; mostrarVolumes(); if (A.perfil) calcularPerfil(); },
                      escolherBase: async (id) => {   // superfície base dos cálculos (null = a que está em edição)

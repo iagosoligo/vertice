@@ -49,9 +49,9 @@ FICHEIROS = {
                  "topo_propriedades.js", "topo_copias.js", "saidas.js", "topo_api.py", "referencias.py",
                  "estrada_dxf.py", "perfis_dxf.py", "dxf_importar.py", "landxml_cmp.py", "kml.py"],
     # os *_preparar.py são scripts de consola; os relatórios e as monografias ficam para o passo 6 (ficheiros produzidos)
-    "gnss": ["gnss_relatorio.py", "gnss.html", "gnss.js", "gnss_mapa.js", "gnss_geo.js", "gnss.py", "gnss_ajuste.py", "gnss_base.py",
+    "gnss": ["gnss_relatorio.py", "gnss.html", "gnss.js", "gnss_mapa.js", "gnss_geo.js", "gnss.py", "gnss_ajuste.py", "gnss_base.py", "gnss_rede.py",
              "gnss_coord.py", "gnss_descargas.py", "gnss_estacoes.py", "gnss_ppp.py", "gnss_referenciais.py",
-             "gnss_rinex.py", "gnss_rtklib.py", "gnss_vemos.py", "gnss_opcoes.py", "gnss_verificar.py", "gnss_rover.py", "gnss_rtk.py", "gnss_saidas.py", "gnss_satelites.py"],
+             "gnss_rinex.py", "gnss_rtklib.py", "gnss_vemos.py", "gnss_opcoes.py", "gnss_verificar.py", "gnss_rover.py", "gnss_rtk.py", "gnss_saidas.py", "gnss_satelites.py", "gnss_partes.py", "gnss_vizinhas.py"],
     "redes": ["redes_relatorio.py", "redes_monografias.py", "redes.html", "redes.js", "redes.py", "redes_ajuste.py", "redes_ler.py"],
     "voos": ["voos.html", "voos.js", "voos_plano.js", "voos_geo.js", "voos.py", "voos_energia.py", "voos_limites.py",
              "voos_zonas.py", "voos_relatorio.py"],

@@ -38,7 +38,7 @@
       const d0 = (k / m) * W, d1 = ((k + 1) / m) * W;
       const a0 = cota(t.serieAtual, d0), a1 = cota(t.serieAtual, d1), r0 = cota(t.serieRef, d0), r1 = cota(t.serieRef, d1);
       if ([a0, a1, r0, r1].some((v) => v !== v)) continue;
-      const dif = (a0 - r0 + a1 - r1) / 2 * (A.inverter ? -1 : 1); if (Math.abs(dif) < 1e-4) continue;   // mesmo sentido dos volumes
+      const dif = (a0 - r0 + a1 - r1) / 2 * AN.sinal(); if (Math.abs(dif) < 1e-4) continue;   // mesmo sentido dos volumes
       partes.push(`<polygon points="${X(d0)},${Y(a0)} ${X(d1)},${Y(a1)} ${X(d1)},${Y(r1)} ${X(d0)},${Y(r0)}" fill="${dif > 0 ? "rgba(21,101,192,.32)" : "rgba(198,40,40,.32)"}"/>`);
     }
     const linha = (s, cor, tr) => (s || []).reduce((acc, p) => { if (!p) { acc.push([]); return acc; } acc[acc.length - 1].push(`${X(p[0])},${Y(p[1])}`); return acc; }, [[]])

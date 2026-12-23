@@ -6,14 +6,9 @@ in the `gnss` folder; the original RINEX files never change. Times are always GP
 
 ## Before you start
 
-Each computer needs, once and with internet access, the tools and the station lists:
-
-```
-python gnss_preparar.py --tudo
-```
-
-While anything is missing, the page shows a banner with this command. The tab is an optional module
-(⚙ → Modules → GNSS).
+GNSS needs a few tools and lists (RTKLIB, antennas, stations, geoid). The installer already brings almost everything; whatever
+is missing downloads by itself the first time you open this tab, with internet access (about 60 MB). A banner shows the
+progress; if it fails, press **Try again**. The tab is an optional module (⚙ → Modules → GNSS).
 
 ## Importing a session
 
@@ -61,6 +56,14 @@ satellite in that period, **click the name** to remove it entirely and **click a
 in the session options and applied to a copy of the RINEX when you process again (the base, the PPP or the rover; for
 a rover also the base's cuts); the original file does not change. RINEX 3 only.
 
+## Known coordinate of the base
+
+If you already have the coordinate of the mark (station sheet, IBGE-PPP, an earlier job), enter E, N and the height under
+**Known coordinate** and press **Fix the base**. No triangulation or PPP is needed: the rovers and RTK points are computed from
+it, and the ephemerides are downloaded automatically. E and N are in the system shown; the height can be ellipsoidal or the
+geoid elevation. If there is a triangulation or PPP, the difference is shown, to catch mistakes. In **Adjust as a network…**,
+such a base stays fixed and the others adjust to it. **Stop fixing** goes back to the automatic choice.
+
 ## Processing the base
 
 | Button | What it does |
@@ -76,6 +79,29 @@ wrong; with one, there is no redundancy.
 
 The **position used in the field** (E, N and ellipsoidal h) is used to compare before and after; if empty, the one from
 the RINEX header is used. With both triangulation and PPP done, the panel also shows the **Triangulation − PPP** difference.
+
+In Brazil, the PPP is **corrected with nearby RBMC stations**: the PPP of the ticked stations (or the 3 nearest) is computed
+with the whole day, and the horizontal difference from the official coordinates is removed. Without it there is an offset of
+a few centimetres, from the velocity model. It downloads one file per station; turn it off in the processing options.
+
+**Adjust as a network…** (in the list, with two or more processed bases) links the bases that logged at the same time with
+short vectors and adjusts everything together. The bases become consistent with each other; the absolute position improves
+little. Nothing changes until **Accept the network coordinates**, and **Go back to the previous coordinates** undoes it. If
+it warns that the vectors do not agree, first review the triangulations: the network would spread the error of one to the others.
+If you occupied the **same mark on different days**, tick it: the network joins the occupations into one point and shows how
+much they differed (a mistyped antenna height shows up here). The map shows the vectors and **Report…** opens the adjustment
+ready to print.
+
+**Process all bases** (in the list, with two or more) triangulates each one, downloading what is missing.
+When a station is an outlier, **Remove … and process again** says how much the base moved without it.
+
+**Suspicious satellites** shows up when the vectors disagree or do not fix and some satellites have bad data. **Try without
+them** computes again without saving and compares; applying is only recommended if the vectors then agree much better,
+because cutting satellites can also make it worse. It needs two or more stations.
+
+The **Check by parts**, below each result, computes the same session in 2 or 3 pieces and shows how far each one is from
+the whole result. Large differences mean the coordinate depends on the time of day it was measured. It does not catch
+errors that are the same in every part, such as a wrong antenna height. It needs 40 min for triangulation and 2 h for PPP.
 
 The **Comparison** brings together the PPP, the triangulation and **IBGE-PPP**: type the E, N and h from the IBGE
 report to see the differences (they also go into the report).
@@ -93,7 +119,7 @@ it; each session's **Role** is changed in the panel (Base or Rover, and which ba
   happens with wrongly fixed ambiguities or a rover under trees: the panel shows the rover and base L1 signal and
   warns when the rover's is much lower.
 - On the base, **Base coordinate for the rovers** chooses which base coordinate is used: triangulation, Vértice PPP
-  or IBGE-PPP typed by hand (Automatic: IBGE-PPP, else triangulation, else PPP). Changing it updates every point at
+  or IBGE-PPP typed by hand (Automatic: the known one, else IBGE-PPP, triangulation or PPP). Changing it updates every point at
   once, with no reprocessing.
 - The base's **Points (rovers)** table lists the base and the points, with solution, E/N/h and σ; the base
   **Report** includes the points section.
@@ -111,6 +137,10 @@ when you type the IBGE-PPP), the points follow. In a CSV without the base, type 
 A group measured from a network station, with no processed base nearby, stays **without translation**. The **Report**
 shows the Δ and each point before and after.
 
+**Elevations:** next to the ellipsoidal height you get the elevation from the official geoid: IBGE's hgeoHNOR2025 in Brazil
+(or hgeoHNOR2020, to redo older jobs) and GeodPT08 in mainland Portugal. The CSV has both; for the TXT and the project
+points you choose which one goes in Z. SIGEF always takes the ellipsoidal height.
+
 **Final points** gathers the bases, the rovers and the RTK points, with the SIGEF method (PG1 static, PG8 DGPS, PG6 RTK,
 PG9 PPP) and the precisions:
 - **Export CSV / TXT** (in the project's `gnss/saidas/`, with a decimal point);
@@ -123,4 +153,4 @@ PG9 PPP) and the precisions:
 - **RBMC:** result in SIRGAS2000, epoch 2000.4 (stations and base are taken through the session epoch with VEMOS).
 - **ReNEP:** ETRS89 (PT-TM06) on the mainland; ITRF93/PTRA08 in Madeira and the Azores.
 - **PPP:** SIRGAS2000 in Brazil and ETRS89 in mainland Portugal. The IGS final products come out months later; until
-  then the rapid ones are used (a difference of millimetres).
+  then the rapid ones are used (a difference of millimetres). When the final ones are out, Vértice says so in the session, with a button to compute again.

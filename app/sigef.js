@@ -73,7 +73,16 @@
     return l.filter(Boolean);
   }
   const CORES_CONF = ["#ff8a65", "#4dd0e1", "#aed581", "#f48fb1", "#ffd54f", "#9fa8da", "#80cbc4", "#ce93d8"];
-  const corConf = (id) => CORES_CONF[Math.max(0, (sig.confrontantes || []).findIndex((c) => c.id === id)) % CORES_CONF.length];
+  // cada confrontante fica com a sua cor enquanto a página está aberta: criar ou tirar um não muda as dos outros
+  const coresDadas = new Map();
+  function corConf(id) {
+    if (!coresDadas.has(id)) {
+      const usos = CORES_CONF.map(() => 0);
+      for (const c of sig.confrontantes || []) if (coresDadas.has(c.id)) usos[coresDadas.get(c.id)]++;
+      coresDadas.set(id, usos.indexOf(Math.min(...usos)));
+    }
+    return CORES_CONF[coresDadas.get(id)];
+  }
 
   function instantaneo() { pilha.push(JSON.stringify(sig)); if (pilha.length > 100) pilha.shift(); refazer.length = 0; }
   function mudou() { limparSituacaoAtual(); sujo = true; estadoGravar(); atualizarGeo(); tudo(); }
@@ -478,7 +487,7 @@
     $("#f-conf").classList.toggle("ativo", f === "confrontante");
     confIni = null;
     cv.classList.toggle("desenhar", f === "parcela" || f === "confrontante");
-    if (f === "confrontante") { dica(IDIOMA.t("Confrontante: clique no vértice onde começa a divisa e no vértice onde acaba (no sentido horário da parcela). Clicar duas vezes no mesmo vértice = o perímetro todo.")); desenhar(); return; }
+    if (f === "confrontante") { dica(IDIOMA.t("Confrontante: clique no vértice onde começa a divisa e no vértice onde acaba (no sentido horário da parcela). Clicar duas vezes no mesmo vértice = o lado que parte dele ou o perímetro todo.")); desenhar(); return; }
     dica(f === "parcela" ? IDIOMA.t("Clique nos vértices pela ordem (nos pontos do levantamento, nos vértices das parcelas certificadas ou fora deles para um vértice virtual). Clique no primeiro ou Enter para fechar; Backspace desfaz o último; Esc cancela.") : "");
     desenhar();
   }
@@ -647,36 +656,79 @@
       if (!p) return;
       sel = { tipo: "parcela", id: p.id }; confIni = { p: p.id, v: v.id };
       tudo();
-      dica(IDIOMA.t("Início: {v}. Agora clique no vértice onde acaba a divisa com este confrontante (o mesmo vértice = perímetro todo). Esc cancela.",
+      dica(IDIOMA.t("Início: {v}. Agora clique no vértice onde acaba a divisa com este confrontante (o mesmo vértice = só esse lado ou o perímetro todo). Esc cancela.",
         { v: v.codigo || IDIOMA.t("vértice {n}", { n: p.vertices.indexOf(v.id) + 1 }) }));
       return;
     }
     const p = sig.parcelas.find((q) => q.id === confIni.p);
     if (!p.vertices.includes(v.id)) { aviso(IDIOMA.t("Esse vértice não é desta parcela.")); return; }
     const n = p.vertices.length, a = p.vertices.indexOf(confIni.v), b = p.vertices.indexOf(v.id);
-    const k = a === b ? n : (b - a + n) % n, ids = Array.from({ length: k }, (_, i) => p.vertices[(a + i) % n]);
+    const troco = (de, quantos) => Array.from({ length: quantos }, (_, i) => p.vertices[(de + i) % n]);
+    // o mesmo vértice: o perímetro todo só é a proposta enquanto não há confrontantes; depois, só o lado que parte dele.
+    // dois vértices: no sentido horário; o outro lado fica à escolha, para quem clicou ao contrário
+    const comConf = p.vertices.some((id) => ladoDe(p, id).conf);
+    const opcoes = a !== b ? [troco(a, (b - a + n) % n), troco(b, (a - b + n) % n)] : comConf ? [troco(a, 1), troco(a, n)] : [troco(a, n), troco(a, 1)];
     confIni = null;
-    dialogoConfrontante(p, ids).finally(() => ferramenta("confrontante"));
+    dialogoConfrontante(p, opcoes[0], { opcoes }).finally(() => ferramenta("confrontante"));
   }
-  // a janela do confrontante e do tipo de limite para os lados ids (vértices de partida) da parcela p
-  function dialogoConfrontante(p, ids) {
+  // o confrontante a pôr nos lados: o escolhido (selId), um igual que já exista ou um novo. Com dados diferentes dos do
+  // escolhido, todos = true muda-o em todos os lados onde está; false deixa-o como está e usa outro nestes lados
+  function confrontanteCom(selId, dados, todos) {
+    sig.confrontantes = sig.confrontantes || [];
+    const igual = (x) => x.descritivo === dados.descritivo && (x.matricula || "") === dados.matricula && (x.cns || "") === dados.cns;
+    let c = confDe(selId);
+    if (c && !todos && !(igual(c) && (c.cpf || "") === dados.cpf)) c = null;
+    if (c) return Object.assign(c, dados);
+    c = sig.confrontantes.find((x) => x.id !== selId && igual(x) && (!dados.cpf || !x.cpf || x.cpf === dados.cpf));
+    if (c) { if (dados.cpf) c.cpf = dados.cpf; return c; }
+    c = { id: novoId("c"), ...dados }; sig.confrontantes.push(c);
+    return c;
+  }
+  // a janela do confrontante e do tipo de limite para os lados ids (vértices de partida) da parcela p.
+  // opcoes: conjuntos de lados à escolha; todos: aberta para editar o próprio confrontante (lista do painel)
+  function dialogoConfrontante(p, ids, { opcoes = [ids], todos = false } = {}) {
     return new Promise((fim) => {
       const atual = ladoDe(p, ids[0]), confs = sig.confrontantes || [];
       const nome = (id) => V(id)?.codigo || IDIOMA.t("vértice {n}", { n: p.vertices.indexOf(id) + 1 });
-      const ultimo = p.vertices[(p.vertices.indexOf(ids[ids.length - 1]) + 1) % p.vertices.length];
+      const descrever = (l) => l.length === p.vertices.length ? IDIOMA.t("{parcela}: o perímetro todo ({n} lados).", { parcela: p.nome, n: l.length })
+        : IDIOMA.t("{parcela}: {n} lado(s), de {a} até {b}.", { parcela: p.nome, n: l.length, a: nome(l[0]), b: nome(p.vertices[(p.vertices.indexOf(l[l.length - 1]) + 1) % p.vertices.length]) });
       const d = document.createElement("dialog");
       d.innerHTML = `<h2>${IDIOMA.t("Confrontante")}</h2>
-        <p class="suave" style="margin:0 0 6px">${esc(IDIOMA.t("{parcela}: {n} lado(s), de {a} até {b}.", { parcela: p.nome, n: ids.length, a: nome(ids[0]), b: nome(ultimo) }))}</p>
+        ${opcoes.length > 1 ? `<label class="campo">${IDIOMA.t("Lados a mudar")}<select id="dc-lados">${opcoes.map((l, i) => `<option value="${i}">${esc(descrever(l))}</option>`).join("")}</select></label>`
+          : `<p class="suave" style="margin:0 0 6px">${esc(descrever(ids))}</p>`}
+        <p class="alerta" id="dc-troca" hidden></p>
         <label class="campo">${IDIOMA.t("Confrontante")}<select id="dc-sel"><option value="">${IDIOMA.t("— novo confrontante —")}</option>${confs.map((c) => `<option value="${c.id}" ${c.id === atual.conf ? "selected" : ""}>${esc(c.descritivo || IDIOMA.t("(sem nome)"))}${c.matricula ? " — Mat. " + esc(c.matricula) : ""}</option>`).join("")}</select></label>
         <label class="campo">${IDIOMA.t("Descritivo (nome do confrontante, estrada, rio…)")}<input type="text" id="dc-desc"></label>
         <div class="linha-campos"><label class="campo">${IDIOMA.t("CNS do cartório")}<input type="text" id="dc-cns" placeholder="04.729-0"></label><label class="campo">${IDIOMA.t("Matrícula")}<input type="text" id="dc-mat"></label></div>
         <label class="campo">${IDIOMA.t("CPF/CNPJ (só para a planta: assinatura dos confrontantes)")}<input type="text" id="dc-cpf"></label>
         <label class="campo">${IDIOMA.t("Tipo de limite")}<select id="dc-lim"><option value="">—</option>${Object.entries(G.LIMITES).map(([k, n]) => `<option value="${k}" ${k === atual.limite ? "selected" : ""}>${k} — ${esc(IDIOMA.t(n))}</option>`).join("")}</select></label>
-        <p class="tenue">${IDIOMA.t("Mudar o descritivo, o CNS ou a matrícula de um confrontante que já existe muda-o em todos os lados onde está. Rios e estradas costumam não ter CNS nem matrícula.")}</p>
+        <label class="check" id="dc-todos-l" hidden><input type="checkbox" id="dc-todos"> <span id="dc-todos-t"></span></label>
+        <p class="tenue">${IDIOMA.t("Rios e estradas costumam não ter CNS nem matrícula.")}</p>
         <div class="botoes" style="justify-content:space-between"><button id="dc-tirar" class="perigo">${IDIOMA.t("Tirar dos lados")}</button><span style="display:flex;gap:6px"><button id="dc-cancelar">${IDIOMA.t("Cancelar")}</button><button id="dc-ok" class="principal">${IDIOMA.t("Aplicar")}</button></span></div>`;
       document.body.appendChild(d);
       const q = (s) => d.querySelector(s);
-      const encher = () => { const c = confDe(q("#dc-sel").value); q("#dc-desc").value = c?.descritivo || ""; q("#dc-cns").value = c ? c.cns || "" : sig.imovel.cns || ""; q("#dc-mat").value = c?.matricula || ""; q("#dc-cpf").value = c?.cpf || ""; };
+      const encher = () => { const c = confDe(q("#dc-sel").value); q("#dc-desc").value = c?.descritivo || ""; q("#dc-cns").value = c ? c.cns || "" : sig.imovel.cns || ""; q("#dc-mat").value = c?.matricula || ""; q("#dc-cpf").value = c?.cpf || ""; tocado = false; rever(); };
+      const lidos = () => ({ descritivo: q("#dc-desc").value.trim(), cns: q("#dc-cns").value.trim(), matricula: q("#dc-mat").value.trim(), cpf: q("#dc-cpf").value.trim() });
+      let tocado = false;                // o utilizador já mexeu na opção "também nos outros lados"
+      // o que vai acontecer: confrontantes que estes lados perdem, e os outros lados do escolhido se os dados dele mudarem
+      const rever = () => {
+        const c = confDe(q("#dc-sel").value), novo = lidos();
+        const outros = c ? sig.parcelas.reduce((s, r) => s + r.vertices.filter((id) => ladoDe(r, id).conf === c.id && !(r === p && ids.includes(id))).length, 0) : 0;
+        const difere = !!c && ["descritivo", "cns", "matricula", "cpf"].some((k) => (c[k] || "") !== novo[k]);
+        q("#dc-todos-l").hidden = !(difere && outros);
+        q("#dc-todos-t").textContent = IDIOMA.t("Mudar «{nome}» também nos outros {n} lado(s) onde está", { nome: c?.descritivo || "", n: outros });
+        // completar o CNS, a matrícula ou o CPF é do confrontante; outro nome é, em princípio, outro confrontante
+        if (!tocado) q("#dc-todos").checked = todos || (!!c && c.descritivo === novo.descritivo);
+        const perdem = [...new Set(ids.map((id) => ladoDe(p, id).conf).filter((x) => x && x !== c?.id))].map((x) => confDe(x)?.descritivo).filter(Boolean);
+        const t = q("#dc-troca"); t.hidden = !(ids.length > 1 && perdem.length);
+        t.textContent = IDIOMA.t("Estes lados deixam de ter: {nomes}.", { nomes: perdem.join(", ") });
+      };
+      q("#dc-todos").onchange = () => { tocado = true; };
+      ["#dc-desc", "#dc-cns", "#dc-mat", "#dc-cpf"].forEach((s) => q(s).addEventListener("input", rever));
+      if (q("#dc-lados")) q("#dc-lados").onchange = () => {
+        ids = opcoes[+q("#dc-lados").value];
+        q("#dc-sel").value = ladoDe(p, ids[0]).conf || ""; q("#dc-lim").value = ladoDe(p, ids[0]).limite || ""; encher();
+      };
       q("#dc-sel").onchange = encher; encher();
       const fechar = () => { d.close(); d.remove(); fim(); };
       q("#dc-cancelar").onclick = fechar;
@@ -686,14 +738,10 @@
         limparConfrontantes(); mudou(); fechar();
       };
       q("#dc-ok").onclick = () => {
-        const desc = q("#dc-desc").value.trim(), cns = q("#dc-cns").value.trim(), mat = q("#dc-mat").value.trim(), cpf = q("#dc-cpf").value.trim(), lim = q("#dc-lim").value;
-        if (!desc) { q("#dc-desc").focus(); aviso(IDIOMA.t("Escreva o descritivo do confrontante.")); return; }
+        const dados = lidos(), lim = q("#dc-lim").value;
+        if (!dados.descritivo) { q("#dc-desc").focus(); aviso(IDIOMA.t("Escreva o descritivo do confrontante.")); return; }
         instantaneo();
-        sig.confrontantes = sig.confrontantes || [];
-        let c = confDe(q("#dc-sel").value);
-        if (!c) c = sig.confrontantes.find((x) => x.descritivo === desc && (x.matricula || "") === mat && (x.cns || "") === cns);
-        if (!c) { c = { id: novoId("c") }; sig.confrontantes.push(c); }
-        Object.assign(c, { descritivo: desc, cns, matricula: mat, cpf });
+        const c = confrontanteCom(q("#dc-sel").value, dados, q("#dc-todos-l").hidden || q("#dc-todos").checked);
         p.lados = { ...(p.lados || {}) };
         for (const id of ids) p.lados[id] = { ...(p.lados[id] || {}), conf: c.id, ...(lim ? { limite: lim } : {}) };
         limparConfrontantes(); mudou(); fechar();
@@ -964,7 +1012,7 @@
           <button class="mini principal" id="x-tudo" title="${IDIOMA.t("Planilha .ods, memorial de cada parcela (HTML, PDF e .docx para retoques no Word) e planta de cada parcela (DXF e PDF)")}">${IDIOMA.t("Gerar tudo")}</button>
           <button class="mini" id="x-ods" title="${IDIOMA.t("Só a planilha .ods (modelo oficial 1.4)")}">${IDIOMA.t("Só a planilha")}</button>
           <button class="mini" id="x-planta" title="${IDIOMA.t("Só a planta de cada parcela: DXF à escala (para acabar no CAD) e PDF")}">${IDIOMA.t("Só a planta")}</button>
-          <button class="mini" id="x-sigri" title="${IDIOMA.t("Polígono de cada parcela (todas ou as escolhidas, em «Gerar para») para o Mapa do Registro de Imóveis do ONR (antigo SIG-RI): shapefile (.shp, .shx, .dbf, .prj e também num .zip) em SIRGAS 2000, graus decimais, com a altitude")}">SIG-RI</button><button class="mini" id="x-layout" title="${IDIOMA.t("A planta de cada parcela (todas ou as escolhidas, em «Gerar para») como layout editável: mover blocos, mudar textos e tamanhos, e imprimir em PDF/DXF na página Layout")}">${IDIOMA.t("Planta em layout")}</button>
+          <button class="mini" id="x-sigri" title="${IDIOMA.t("Polígono de cada parcela (todas ou as escolhidas, em «Gerar para») para o Mapa do Registro de Imóveis do ONR (antigo SIG-RI): shapefile (.shp, .shx, .dbf, .prj e também num .zip) em SIRGAS 2000, graus decimais, com a altitude")}">SIG-RI</button><button class="mini" id="x-kml" title="${IDIOMA.t("As parcelas (todas ou as escolhidas, em «Gerar para») com os vértices e os confrontantes, para abrir no Google Earth")}">KML</button><button class="mini" id="x-layout" title="${IDIOMA.t("A planta de cada parcela (todas ou as escolhidas, em «Gerar para») como layout editável: mover blocos, mudar textos e tamanhos, e imprimir em PDF/DXF na página Layout")}">${IDIOMA.t("Planta em layout")}</button>
           <button class="mini" id="x-gabinete" title="${IDIOMA.t("Leva o desenho do imóvel (parcelas, vértices, códigos, confrontantes, servidões) para o CAD do Gabinete, em camadas SIGEF_, para editar lá")}">${IDIOMA.t("Enviar para o Gabinete")}</button>
           <button class="mini fantasma" id="x-pasta" title="${IDIOMA.t("Abrir a pasta SIGEF das saídas do projeto")}">${IDIOMA.t("Abrir pasta")}</button>
         </div>
@@ -1080,6 +1128,14 @@
         pedir("/api/sigef/abrir", { projeto: PID, pasta: "SIG-RI" }).catch(() => {});
       } catch (e) { aviso(e.message, "erro"); }
     };
+    $("#x-kml").onclick = async () => {
+      if (sujo) await gravar();
+      try {
+        const r = await pedir("/api/sigef/kml", { projeto: PID, parcelas: idsSaida() });
+        aviso(IDIOMA.t("KML gravado, com {n} parcela(s): {arquivo}", { n: r.contagem.parcelas, arquivo: r.arquivo }), "ok");
+        pedir("/api/sigef/abrir", { projeto: PID }).catch(() => {});
+      } catch (e) { aviso(e.message, "erro"); }
+    };
     $("#x-gabinete").onclick = async () => { if (sujo) await gravar(); if (!sujo) location.href = `/app/topo.html?projeto=${encodeURIComponent(PID)}&sigef=1`; };
     el.querySelectorAll("[data-pl]").forEach((i) => i.onchange = () => {
       const v = i.dataset.pl === "escala" ? (parseInt(i.value.split(":").pop().replace(/\D/g, ""), 10) || "")    // escala: "1:1000" ou "1000"
@@ -1092,12 +1148,12 @@
       const c = confDe(d.dataset.conf);
       const p = sig.parcelas.find((q) => Object.values(q.lados || {}).some((l) => l.conf === c.id)); if (!p) return;
       const ids = p.vertices.filter((id) => ladoDe(p, id).conf === c.id);
-      sel = { tipo: "parcela", id: p.id }; tudo(); dialogoConfrontante(p, ids);
+      sel = { tipo: "parcela", id: p.id }; tudo(); dialogoConfrontante(p, ids, { todos: true });
     });
     el.querySelectorAll("[data-parcela]").forEach((d) => d.onclick = (ev) => {
       if (ev.ctrlKey || ev.metaKey) { alternarEscolhida(d.dataset.parcela); return; }
       escolhidas.clear(); paraEscolhidas = false; sel = { tipo: "parcela", id: d.dataset.parcela }; const p = parcelaSel();
-      enquadrar(p.vertices.map(V).filter(Boolean).map((v) => [v.e, v.n])); tudo();
+      tudo(); enquadrar(p.vertices.map(V).filter(Boolean).map((v) => [v.e, v.n]));      // depois do painel abrir: o mapa encolhe
     });
     $("#b-cert").onclick = async () => {
       aviso(IDIOMA.t("Escolha o arquivo na janela que se abriu (pode estar atrás desta)."));

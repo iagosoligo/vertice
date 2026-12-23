@@ -36,7 +36,7 @@ def main():
         ok &= subprocess.call([n, "--test", "--test-reporter=dot", str(AQUI / "geo.test.js"),
                                  str(AQUI / "idioma.test.js"), str(AQUI / "manual.test.js")]) == 0
     print("\n== Python (unittest)", flush=True)
-    nomes = ["test_idioma", "test_sigef", "test_voos", "test_trajetoria", "test_gnss", "test_gnss_base", "test_gnss_opcoes", "test_gnss_rover", "test_gnss_rtk", "test_gnss_satelites", "test_redes", "test_redes_monografias", "test_ia", "test_nuvem_formatos", "test_perfis"] + ([] if rapido else ["test_interface"])
+    nomes = ["test_idioma", "test_sigef", "test_voos", "test_trajetoria", "test_gnss", "test_gnss_base", "test_gnss_opcoes", "test_gnss_rover", "test_gnss_rtk", "test_gnss_satelites", "test_gnss_partes", "test_gnss_vizinhas", "test_gnss_sugestoes", "test_gnss_rede", "test_geoide", "test_redes", "test_redes_monografias", "test_ia", "test_nuvem_formatos", "test_perfis"] + ([] if rapido else ["test_interface"])
     sys.path.insert(0, str(AQUI))
     suite = unittest.defaultTestLoader.loadTestsFromNames(nomes)
     ok &= unittest.TextTestRunner(verbosity=1).run(suite).wasSuccessful()

@@ -252,12 +252,13 @@
     return { corte, aterro, materiais, leito, camadas };
   }
 
-  // volumes pelo método das áreas médias: secs = [{ d, areas: { corte, aterro } }] por ordem
+  // volumes pelo método das áreas médias: secs = [{ d, areas: { corte, aterro }, quebra? }] por ordem
+  // quebra: entre a secção anterior e esta não há estrada (rotunda, ligação): não se soma nada nesse troço
   function volumes(secs) {
     let vc = 0, va = 0;
     const vm = {};
     return secs.map((s, k) => {
-      if (k > 0) {
+      if (k > 0 && !s.quebra) {
         const a = secs[k - 1], L = s.d - a.d;
         vc += (a.areas.corte + s.areas.corte) / 2 * L; va += (a.areas.aterro + s.areas.aterro) / 2 * L;
         const nomes = new Set([...Object.keys(a.areas.materiais || {}), ...Object.keys(s.areas.materiais || {})]);

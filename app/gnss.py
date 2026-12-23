@@ -12,6 +12,8 @@ Rotas:
   POST /api/gnss/apagar    {projeto, id}
   POST /api/gnss/processar {projeto, id}          (fase 2a: base por triangulação → sessao.base)
   POST /api/gnss/ppp       {projeto, id}          (fase 2b: base por PPP → sessao.ppp; descarrega os produtos)
+  POST /api/gnss/sessao    … fixa: {e, n, z, cota: "h"|"H", nota} | null  (coordenada conhecida da base; gnss_rover.fixa)
+  POST /api/gnss/preparar  (descarrega as ferramentas e listas que faltem neste computador; pode demorar minutos)
   POST /api/gnss/ibge_ppp  {projeto, id}          (abre a página do IBGE-PPP e mostra o RINEX no Explorador)
   POST /api/gnss/relatorio {projeto, id, abrir?}  → gnss/relatorios/<id>.html (e abre-o)
   POST /api/gnss/sessao    … antes: {e, n, h} | null  (posição usada no campo, no sistema de saída da base)
@@ -30,10 +32,12 @@ Fase 4 (gnss_rtk.py, gnss_saidas.py); o estado traz também `rtk` (levantamentos
   POST /api/gnss/rtk/apagar    {projeto, id}
   POST /api/gnss/rtk/relatorio {projeto, id, abrir?} → gnss/relatorios/rtk_<id>.html
   POST /api/gnss/saidas        {projeto, acao: csv|txt|pontos|sigef, abrir?}
+  POST /api/gnss/partes        {projeto, id, metodo: base|ppp} → sessao[metodo].partes (gnss_partes.py)
   POST /api/gnss/satelites     {projeto, id} → {mapa} (satélites × tempo; os cortes gravam-se em opcoes.cortes)
 Processar e PPP verificam primeiro a sessão (se ainda não foi verificada) e recusam-se se a antena se mexeu sem se ter
 escolhido uma janela.
 """
+import math
 import shutil
 import tempfile
 import uuid
@@ -44,14 +48,18 @@ import gnss_base
 import gnss_descargas
 import gnss_estacoes
 import gnss_opcoes
+import gnss_partes
 import gnss_ppp
 import gnss_referenciais
+import gnss_rede
 import gnss_relatorio
 import gnss_preparar
+import geoide
 import gnss_rinex
 import gnss_rover
 import gnss_rtk
 import gnss_saidas
+import gnss_sugestoes
 import gnss_satelites
 import gnss_verificar
 import projeto_dados
@@ -90,9 +98,27 @@ def _com_proximas(s, d=None):
             out["ponto"] = gnss_rover.coordenadas(s, base) if base else None
         else:
             out["coord_base_rovers"] = gnss_rover.coordenada_base(s)
+            if s.get("fixa"):
+                out["fixa_dif"] = gnss_rover.conferir_fixa(s)
+        _com_altitudes(out, (d or {}).get("geoide"))
     except Exception:  # noqa: BLE001 — uma coordenada estragada não pode impedir a página de abrir
         pass
     return out
+
+
+def _com_altitude(x, modelo):
+    """Cópia do resultado (base, PPP ou rover) com `altitude` {H, sigma, n, modelo, datum} ou None; não se grava."""
+    if not isinstance(x, dict) or x.get("lat") is None or x.get("h") is None:
+        return x
+    s = x.get("sigma_enu")
+    return dict(x, altitude=geoide.altitudes([(x["lat"], x["lon"], x["h"], s[2] if s else None)], modelo)[0])
+
+
+def _com_altitudes(s, modelo):
+    for k in ("base", "ppp", "ponto"):
+        if s.get(k):
+            s[k] = _com_altitude(s[k], modelo)
+    return s
 
 
 def estado(q):
@@ -101,7 +127,7 @@ def estado(q):
         return 404, {"erro": idioma.t("Projeto não encontrado.")}
     d = _ler(pasta)
     return 200, {"sessoes": [_com_proximas(s, d) for s in d["sessoes"]], **_rtk_e_pontos(pasta, d),
-                 "ferramentas": gnss_preparar.ferramentas()}
+                 "rede": _rede_pagina(d), "sistemas": _sistemas(pasta, d), "ferramentas": gnss_preparar.ferramentas()}
 
 
 # ---------------------------------------------------------------- fase 4: RTK e saídas
@@ -118,7 +144,22 @@ def _rtk_e_pontos(pasta, d):
         pontos = gnss_saidas.pontos(d, epsg)
     except Exception:  # noqa: BLE001 — um levantamento estragado não pode impedir a página de abrir
         pass
-    return {"rtk": rtk, "pontos": pontos}
+    return {"rtk": rtk, "pontos": pontos, "altitudes": {"modelo": d.get("geoide") or "auto", "cota": d.get("cota_saida") or "h"}}
+
+
+def alterar_altitudes(pedido):
+    """{projeto, modelo: "auto" | "hgeoHNOR2020", cota: "h" | "H"}: o geoide do Brasil e o Z do TXT e dos pontos."""
+    pasta = _pasta(pedido.get("projeto"))
+    if pasta is None:
+        return 404, {"erro": idioma.t("Projeto não encontrado.")}
+    d = _ler(pasta)
+    for chave, campo, validos in (("modelo", "geoide", ("auto",) + geoide.MODELOS_BRASIL), ("cota", "cota_saida", ("h", "H"))):
+        if chave in pedido:
+            if pedido[chave] not in validos:
+                return 400, {"erro": idioma.t("Opção inválida: {opcao}.", opcao=chave)}
+            d[campo] = pedido[chave]
+    _gravar(pasta, d)
+    return 200, {"sessoes": [_com_proximas(s, d) for s in d["sessoes"]], **_rtk_e_pontos(pasta, d)}
 
 
 def _escolher_csv_rtk():
@@ -246,17 +287,23 @@ def saidas(pedido):
     lista = gnss_saidas.pontos(d, _epsg_projeto(pasta))
     if not lista:
         return 400, {"erro": idioma.t("Ainda não há pontos GNSS: processe uma base, os rovers ou importe RTK.")}
-    acao = pedido.get("acao")
+    acao, cota = pedido.get("acao"), d.get("cota_saida") or "h"
+    if cota == "H" and acao in ("txt", "pontos"):
+        sem = gnss_saidas.sem_altitude(lista)
+        if sem:                                  # não se misturam alturas elipsoidais com altitudes
+            return 400, {"erro": idioma.t("Sem altitude do geoide (fora da área do modelo ou grelha por preparar): {lista}. "
+                                          "Escolha a altura elipsoidal ou tire esses pontos.",
+                                          lista=", ".join(sem[:10]) + (" …" if len(sem) > 10 else ""))}
     if acao in ("csv", "txt"):
         destino = pasta / "saidas" / f"pontos_gnss.{acao}"
         destino.parent.mkdir(parents=True, exist_ok=True)
-        destino.write_text(gnss_saidas.texto(lista, acao), "utf-8", newline="\n")
+        destino.write_text(gnss_saidas.texto(lista, acao, cota), "utf-8", newline="\n")
         if pedido.get("abrir"):
             import subprocess
             subprocess.Popen(["explorer", "/select," + str(destino.resolve())])
         return 200, {"ficheiro": str(destino), "n": len(lista)}
     if acao == "pontos":
-        return gnss_saidas.enviar_pontos(pedido.get("projeto"), lista)
+        return gnss_saidas.enviar_pontos(pedido.get("projeto"), lista, cota)
     if acao == "sigef":
         return gnss_saidas.enviar_sigef(pasta.parent, lista)
     return 400, {"erro": idioma.t("Saída desconhecida.")}
@@ -391,6 +438,26 @@ def alterar(pedido):
                 s["ibge"] = {k: float(a[k]) for k in ("e", "n", "h")}
             except (TypeError, ValueError, KeyError):
                 return 400, {"erro": idioma.t("Resultado do IBGE-PPP inválido (E, N e h em metros).")}
+    if "fixa" in pedido:
+        a = pedido["fixa"]
+        if a is None:
+            s.pop("fixa", None)
+            if s.get("coord_rovers") == "fixa":
+                s["coord_rovers"] = "auto"
+        else:
+            try:
+                e_, n_, z_ = (float(a[k]) for k in ("e", "n", "z"))
+                if not all(math.isfinite(v) for v in (e_, n_, z_)):
+                    raise ValueError
+            except (TypeError, ValueError, KeyError):
+                return 400, {"erro": idioma.t("Coordenada conhecida inválida (E, N e altura em metros).")}
+            try:
+                s["fixa"] = gnss_rover.fixa(s, e_, n_, z_, "H" if a.get("cota") == "H" else "h", str(a.get("nota") or "").strip()[:200],
+                                            _epsg_projeto(pasta), d.get("geoide"))
+            except ValueError as e:
+                return 400, {"erro": str(e)}
+            s["coord_rovers"] = "fixa"
+        gnss_rede.fixa_mudou(d["sessoes"])
     if isinstance(pedido.get("estacoes"), list):
         s["estacoes"] = [{"rede": str(e.get("rede")), "codigo": str(e.get("codigo")).upper()}
                          for e in pedido["estacoes"] if isinstance(e, dict) and e.get("rede") in ("RBMC", "ReNEP")]
@@ -560,6 +627,19 @@ def ppp(pedido):
     return 200, {"sessao": _com_proximas(s, d)}
 
 
+def _efemerides_da_fixa(base):
+    """Uma base com a coordenada conhecida não precisa de estações: as efemérides para os seus vetores vêm sozinhas."""
+    if not base or not (base.get("fixa") or {}).get("xyz"):
+        return
+    desc = base.get("descargas") or []
+    if any(x.get("tipo") == "efemerides" and x.get("estado") == "ok" for x in desc):
+        return
+    t = gnss_rover._tempos(base)
+    if t:
+        novas = gnss_descargas.descarregar(gnss_descargas.ficheiros_efemerides(*t) + [gnss_descargas.ficheiro_antex()])
+        base["descargas"] = [x for x in desc if x.get("tipo") == "estacao"] + novas
+
+
 def rover(pedido):
     """Um rover ({id}) ou todos os rovers de uma base ({base_id}). Um rover que falha não para os outros."""
     pasta = _pasta(pedido.get("projeto"))
@@ -580,6 +660,7 @@ def rover(pedido):
     erros = []
     for s in lista:
         base = _sessao(d, s.get("base_id"))
+        _efemerides_da_fixa(base)
         if base:
             _verificar_se_falta(s, pasta, d)
         try:
@@ -592,6 +673,15 @@ def rover(pedido):
     if len(lista) == 1 and erros:
         return 400, {"erro": lista[0]["rover_erro"], "sessao": _com_proximas(lista[0], d)}
     return 200, {"sessoes": [_com_proximas(x, d) for x in lista], "sessao": _com_proximas(lista[-1], d), "erros": erros}
+
+
+def finais(pedido):
+    """{projeto} → {ids}: as sessões com PPP de órbitas rápidas cujas finais já saíram (pergunta ao servidor)."""
+    pasta = _pasta(pedido.get("projeto"))
+    if pasta is None:
+        return 404, {"erro": idioma.t("Projeto não encontrado.")}
+    return 200, {"ids": [s["id"] for s in _ler(pasta)["sessoes"]
+                         if isinstance(s.get("ppp"), dict) and gnss_descargas.finais_sairam(s["ppp"].get("produtos"))]}
 
 
 def ibge_ppp(pedido):
@@ -609,6 +699,108 @@ def ibge_ppp(pedido):
     return 200, {"ok": True, "url": URL_IBGE_PPP}
 
 
+def partes(pedido):
+    """Controlo por partes do resultado (metodo: base | ppp) → sessao[metodo].partes (gnss_partes)."""
+    pasta = _pasta(pedido.get("projeto"))
+    if pasta is None:
+        return 404, {"erro": idioma.t("Projeto não encontrado.")}
+    s = _sessao(_ler(pasta), pedido.get("id"))
+    if s is None:
+        return 404, {"erro": idioma.t("Sessão não encontrada.")}
+    metodo = "ppp" if pedido.get("metodo") == "ppp" else "base"
+    try:
+        r = gnss_partes.calcular(s, pasta, metodo, _epsg_projeto(pasta))
+    except ValueError as e:
+        return 400, {"erro": str(e)}
+    d = _ler(pasta)                               # demora: volta-se a ler, para não apagar o que mudou entretanto
+    s2 = _sessao(d, pedido.get("id"))
+    if s2 is None or (s2.get(metodo) or {}).get("processada") != s[metodo].get("processada"):
+        return 400, {"erro": idioma.t("O resultado mudou durante o cálculo: repita o controlo por partes.")}
+    s2[metodo]["partes"] = r
+    _gravar(pasta, d)
+    return 200, {"sessao": _com_proximas(s2, d)}
+
+
+def ensaiar_cortes(pedido):
+    """{projeto, id}: a triangulação outra vez, com os cortes sugeridos → {ensaio, cortes}. Não grava nada."""
+    pasta = _pasta(pedido.get("projeto"))
+    if pasta is None:
+        return 404, {"erro": idioma.t("Projeto não encontrado.")}
+    s = _sessao(_ler(pasta), pedido.get("id"))
+    if s is None:
+        return 404, {"erro": idioma.t("Sessão não encontrada.")}
+    sug = (s.get("base") or {}).get("sugestoes")
+    if not sug:
+        return 400, {"erro": idioma.t("Não há cortes sugeridos para esta base.")}
+    o = gnss_opcoes.normalizar({}, s.get("opcoes"))
+    if o != gnss_opcoes.normalizar({}, s["base"].get("opcoes_sessao")):
+        return 400, {"erro": idioma.t("As opções mudaram desde o último cálculo: processe a base primeiro.")}
+    o["cortes"] = list(o.get("cortes") or []) + [{k: c.get(k) for k in ("sat", "inicio", "fim")} for c in sug]
+    try:
+        novo = gnss_base.processar(dict(s, opcoes=o), pasta, _epsg_projeto(pasta))
+    except ValueError as e:
+        return 400, {"erro": str(e)}
+    return 200, {"ensaio": gnss_sugestoes.comparar(s["base"], novo), "cortes": o["cortes"]}
+
+
+def _sistemas(pasta, d):
+    """{id: [EPSG, referencial]} em que se escreve a coordenada conhecida de cada base."""
+    epsg, out = _epsg_projeto(pasta), {}
+    for s in d["sessoes"]:
+        try:
+            out[s["id"]] = list(gnss_rover.sistema(s, epsg))
+        except Exception:  # noqa: BLE001 — só informa
+            pass
+    return out
+
+
+def _rede_pagina(d):
+    try:
+        return gnss_rede.para_pagina(d)
+    except Exception:  # noqa: BLE001 — uma rede estragada não pode impedir a página de abrir
+        return {"bases": [], "pares": [], "reocupacoes": [], "ultima": None, "aceite": False}
+
+
+def rede(pedido):
+    """{projeto, acao: "ajustar" (ids, mesmos) | "aceitar" | "anular" | "relatorio"}. Ajustar só guarda a proposta (`rede` no gnss.json); as
+    coordenadas das bases só mudam ao aceitar. Devolve {rede, sessoes}."""
+    pasta = _pasta(pedido.get("projeto"))
+    if pasta is None:
+        return 404, {"erro": idioma.t("Projeto não encontrado.")}
+    d, acao = _ler(pasta), pedido.get("acao")
+    try:
+        if acao == "ajustar":
+            for s in d["sessoes"]:
+                if s.get("id") in (pedido.get("ids") or []):
+                    _efemerides_da_fixa(s)
+            r = gnss_rede.calcular(d["sessoes"], pedido.get("ids") or [], pasta, pedido.get("mesmos") or [])
+            d = _ler(pasta)                 # o cálculo demora: não apagar o que mudou entretanto
+            d["rede"] = r
+        elif acao == "aceitar":
+            if not d.get("rede"):
+                return 400, {"erro": idioma.t("Ajuste a rede primeiro.")}
+            gnss_rede.aceitar(d["sessoes"], d["rede"])
+        elif acao == "anular":
+            gnss_rede.anular(d["sessoes"])
+        elif acao == "relatorio":
+            if not d.get("rede"):
+                return 400, {"erro": idioma.t("Ajuste a rede primeiro.")}
+            proj = projeto_dados._ler_json(pasta.parent / "projeto.json", {}) or {}
+            destino = pasta / "relatorios" / "rede.html"
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            destino.write_text(gnss_relatorio.html_rede(_rede_pagina(d), proj.get("nome") or pedido.get("projeto"), d["sessoes"]), "utf-8")
+            if pedido.get("abrir", True):
+                import os
+                os.startfile(str(destino))
+            return 200, {"ok": True, "ficheiro": str(destino)}
+        else:
+            return 400, {"erro": idioma.t("Opção inválida: {opcao}.", opcao="acao")}
+    except ValueError as e:
+        return 400, {"erro": str(e)}
+    _gravar(pasta, d)
+    return 200, {"rede": _rede_pagina(d), "sessoes": [_com_proximas(s, d) for s in d["sessoes"]], **_rtk_e_pontos(pasta, d)}
+
+
 def relatorio(pedido):
     pasta = _pasta(pedido.get("projeto"))
     if pasta is None:
@@ -621,14 +813,14 @@ def relatorio(pedido):
         s = _sessao(d, s.get("base_id"))
         if s is None:
             return 400, {"erro": idioma.t("Escolha a sessão da base deste rover.")}
-    if not s.get("base") and not s.get("ppp"):
+    if not s.get("base") and not s.get("ppp") and not s.get("fixa"):
         return 400, {"erro": idioma.t("A base desta sessão ainda não foi processada (nem por triangulação nem por PPP).")}
     proj = projeto_dados._ler_json(pasta.parent / "projeto.json", {}) or {}
     destino = pasta / "relatorios" / f"{s['id']}.html"
     destino.parent.mkdir(parents=True, exist_ok=True)
-    rovers = [(x, gnss_rover.coordenadas(x, s)) for x in d["sessoes"]
+    rovers = [(x, _com_altitude(gnss_rover.coordenadas(x, s), d.get("geoide"))) for x in d["sessoes"]
               if x.get("papel") == "rover" and x.get("base_id") == s["id"]]
-    destino.write_text(gnss_relatorio.html(s, proj.get("nome") or pedido.get("projeto"), rovers), "utf-8")
+    destino.write_text(gnss_relatorio.html(_com_altitudes(dict(s), d.get("geoide")), proj.get("nome") or pedido.get("projeto"), rovers), "utf-8")
     if pedido.get("abrir", True):
         import os
         os.startfile(str(destino))
@@ -655,7 +847,10 @@ def tratar_post(caminho, pedido):
              "/api/gnss/verificar": verificar, "/api/gnss/rover": rover,
              "/api/gnss/rtk/importar": rtk_importar, "/api/gnss/rtk/alterar": rtk_alterar,
              "/api/gnss/rtk/apagar": rtk_apagar, "/api/gnss/rtk/relatorio": rtk_relatorio, "/api/gnss/saidas": saidas,
-             "/api/gnss/satelites": satelites}
+             "/api/gnss/satelites": satelites, "/api/gnss/partes": partes,
+             "/api/gnss/altitudes": alterar_altitudes, "/api/gnss/finais": finais,
+             "/api/gnss/ensaiar_cortes": ensaiar_cortes, "/api/gnss/rede": rede,
+             "/api/gnss/preparar": lambda _: (200, gnss_preparar.preparar_falta())}
     if caminho in rotas:
         return rotas[caminho](pedido)
     return 404, {"erro": idioma.t("Pedido desconhecido.")}

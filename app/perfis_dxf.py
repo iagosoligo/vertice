@@ -452,7 +452,9 @@ def _transversais(D: Desenho, lista: list[dict], ex: float, y_topo: float) -> in
                 D.texto(" · ".join(f"{m} {float(v):.3f} m²" for m, v in ar["materiais"].items()),
                         (X(0), base_y - h * 0.4 - (filas) * h * 6 - h * 1.6), "PERFIL_AREAS", AL.TOP_CENTER, escala=0.5)
         elif t.get("serieRef"):
-            c, a = areas(t["serieAtual"], t["serieRef"], 0, esq + dr)
+            # as áreas da página já trazem o sentido escolhido ("inverter o sentido"); sem elas, corte onde o terreno está acima
+            ar = t.get("areasRef")
+            c, a = (float(ar["corte"]), float(ar["aterro"])) if ar else areas(t["serieAtual"], t["serieRef"], 0, esq + dr)
             D.texto(idioma.t("Corte {corte} m² · Aterro {aterro} m²", corte=f"{c:.2f}", aterro=f"{a:.2f}"), (X(0), Y(ztopo) + h * 0.6), "PERFIL_AREAS",
                     AL.MIDDLE_CENTER, escala=0.8)
 

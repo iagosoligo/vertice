@@ -90,8 +90,20 @@
       t.serieRef = r.cadeia.map((q) => [q.o + t.esq, q.z]);
     }
     const com = (P.transv || []).filter((t) => t.projeto);
-    P.volumes = com.length ? SG.volumes(com.map((t) => ({ d: t.pk, areas: t.projeto.areas }))) : null;
+    P.volumes = com.length ? SG.volumes(secsVolumes(est, com.map((t) => ({ d: t.pk, areas: t.projeto.areas })), rs.excluir)) : null;
     P.avisosSeccao = [...avisos];
+  }
+
+  // secções para os volumes: onde a estrada é interrompida (rotunda, ligação) entram as secções das bocas e o troço
+  // do meio não conta (as terras dessa zona são da rotunda ou da ligação)
+  function secsVolumes(est, secs, excluir) {
+    if (!excluir.length) return secs;
+    const bocas = excluir.flatMap(([a, b]) => [[a, a - 0.01], [b, b + 0.01]]).filter(([, d]) => d > 0);
+    let extra = [];
+    try { extra = seccoesNos(est, bocas.map((q) => q[1])).map((s, k) => ({ ...s, d: bocas[k][0] })); } catch (e) { /* fica sem as bocas */ }
+    const L = G.diretriz(est.pis, est.pk0).comprimento;
+    const todas = [...secs, ...extra.filter((s) => s.areas && !s.semTerreno && s.d < L)].map((s) => ({ d: s.d, areas: s.areas })).sort((a, b) => a.d - b.d);
+    return todas.map((s, k) => ({ ...s, quebra: k > 0 && excluir.some(([a, b]) => a < s.d - 1e-6 && b > todas[k - 1].d + 1e-6) }));
   }
 
   /* ================================================================ corredor (de 5 em 5 m) */
@@ -633,7 +645,7 @@
       const r0 = ter.length > 1 ? SG.calcularSeccao(sec, BLOCOS, z0, ter, c) : SG.calcularSeccao(sec, BLOCOS, z0, [[-500, z0], [500, z0]], c);
       const r = aplicarRestricoes(r0, rs, d, ter.length > 1 ? ter : [[-500, z0], [500, z0]]);
       if (!r) return { d, excluido: true };
-      return { d, pontos: r.cadeia.map((q) => ({ ...q, xy: xy(q.o) })), areas: r.areas };
+      return { d, pontos: r.cadeia.map((q) => ({ ...q, xy: xy(q.o) })), areas: r.areas, semTerreno: ter.length < 2 };
     });
   }
   /* ---- secção do bordo (ligações e rotundas): a parte da secção da estrada para fora do bordo pavimentado

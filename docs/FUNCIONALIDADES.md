@@ -489,13 +489,16 @@ Pós-processamento GNSS estático do projeto, em fases (desenho: `docs/superpowe
 Módulo à escolha ("GNSS", em ⚙ → Módulos). Os dados ficam em `projetos\<id>\gnss\` (`gnss.json`, `brutos\` com as cópias dos
 RINEX — o original nunca muda — e `relatorios\`). Tempos sempre em tempo GPS.
 
-- **Preparar cada computador (uma vez, com internet):** `python gnss_preparar.py --tudo` (no `nuvem`). Põe em
+- **Preparar cada computador (sozinho, uma vez, com internet):** ao abrir, a página pede `/api/gnss/preparar`
+  (`gnss_preparar.preparar_falta`), que descarrega só o que falta; a faixa mostra o andamento e, se falhar, **Tentar de novo**. O
+  `montar_portatil.bat` corre `--falta` antes de copiar: num computador novo só fica por descarregar o ANTEX (cerca de 60 MB). Os
+  testes desligam-no com `VERTICE_SEM_PREPARAR`. À mão: `python gnss_preparar.py --tudo` (no `nuvem`). Põe em
   `app\gnss_bin\` o **RTKLIB-EX 2.5.1** (rtklibexplorer, BSD-2: `rnx2rtkp`, `convbin`) e o **crx2rnx** (RNXCMP 4.2.0 da
   GSI), descarrega o ANTEX `igs20.atx` para a cache e faz a lista da **RBMC** (`app\gnss_dados\rbmc.json`) a partir dos
   descritivos em PDF do IBGE (coordenadas oficiais SIRGAS2000, época 2000,4; 212 estações; 5 descritivos noutro formato
   de PDF — FORT, NAUS, RNNA, TOPL, UBAT — ficam de fora). `gnss_bin` e `gnss_dados` ficam fora do git, mas o portátil e o
   instalador levam-nos (copiam a pasta `app` inteira). Também descarrega o modelo de velocidades **VEMOS2022** do SIRGAS
-  (`gnss_dados\VEMOS2022.TXT`, ITRF2020, grelha de 1°). Enquanto faltar algo, a página mostra uma faixa com o comando.
+  (`gnss_dados\VEMOS2022.TXT`, ITRF2020, grelha de 1°). 
   Nas opções da sessão, **Velocidades até 2000,4 (Brasil)**: Automático (VEMOS2022) ou **VEMOS2009**, o modelo
   anterior do SIRGAS (`gnss_dados\VEMOS2009.TXT`, descarrega-se do SIRGAS na primeira vez). Ensaio na base 0027 de obra C:
   o nosso PPP em ITRF na época bate com o do IBGE a 1,6 cm, mas em SIRGAS2000 ficava a 6,3 cm só pela velocidade
@@ -551,6 +554,8 @@ RINEX — o original nunca muda — e `relatorios\`). Tempos sempre em tempo GPS
     ambiguidades **flutuantes** (o RTKLIB não as fixa em PPP) → aviso abaixo de 4 h.
   - **Produtos** (`gnss_descargas.ficheiros_precisas`): SP3 + CLK do IGS no BKG, o **final** se já saiu (meses depois)
     senão o **rápido** (dia seguinte), cada um guardado na cache com o seu nome; sessão de hoje → erro claro.
+    Ao abrir a página, para os PPP feitos com os rápidos pergunta-se ao BKG (HEAD, sem descarregar) se os finais desses dias
+    já saíram (`finais_sairam`, `/api/gnss/finais`); se sim, aviso na lista e no PPP, com **Calcular com as finais**.
   - **Referenciais** (`gnss_referenciais.py`, Helmert de 14 parâmetros conferidas com o PROJ): Brasil → ITRF2020 levado
     a 2000,4 com o VEMOS e passado a ITRF2000 = **SIRGAS2000** (como o IBGE-PPP); Portugal continental → **ETRF2000**
     (EPSG:10586). Madeira, Açores e o resto do mundo → erro (sem fórmula oficial simples para o PTRA08).
@@ -629,6 +634,81 @@ RINEX — o original nunca muda — e `relatorios\`). Tempos sempre em tempo GPS
 - **Ensaio real (2026-12-18):** o CSV de 28/5 de obra C tem a base no mesmo marco da base A processada: ligou-se
   sozinha com Δ = 1,6 cm E, 4,6 cm N, −5,8 cm h (a base do RTK veio da SPC1 a 47 km); 380 pontos exportados. Os 20
   rovers de 3/6 dão o mesmo que os de 4/6 (sinal 28–35 contra 42–46 dB-Hz, fase incoerente → DGPS).
+- **Controlo por partes** (`gnss_partes.py`, rota `/api/gnss/partes`, botão por baixo do resultado da triangulação e do
+  PPP): a mesma sessão em 3 pedaços iguais (2 se não couberem 3; mínimo por pedaço 20 min na triangulação e 1 h no PPP),
+  com as opções, a altura e as estações do resultado. Mostra a diferença de cada pedaço para o resultado e a maior entre
+  pedaços; fica em `sessao.base.partes` / `sessao.ppp.partes` (perde-se ao processar de novo) e vai no relatório.
+- **Bancada de validação** (`gnss_bancada.py`, linha de comandos): trata estações permanentes como pontos desconhecidos e
+  compara com a coordenada oficial (`--caso ALVO:DIA:ESTAÇÕES --horas 1,2,4,24 --partes --sem-rede --csv`).
+  Resultado de 2026-12-22 (221 cálculos no Automático; EESC, MGIN, SJSP e SPC1 em 3 dias, vetores de dezenas a centenas de
+  km; BRAZ só em PPP; sem as sessões da tarde e noite de 2026-06-03, ver abaixo). Erro mediano / máximo, em cm:
+
+  | Duração | Triangulação, planta | Triangulação, altura | PPP, planta | PPP, altura |
+  |---|---|---|---|---|
+  | 1 h | 1,2 / 10,4 | 2,7 / 10,8 | 4,8 / 51,4 | 2,1 / 175,1 |
+  | 2 h | 1,2 / 2,3 | 1,6 / 4,8 | 3,6 / 47,8 | 2,8 / 20,5 |
+  | 4 h | 0,9 / 2,4 | 1,7 / 4,2 | 3,4 / 6,0 | 1,6 / 10,3 |
+  | 24 h | 0,8 / 1,9 | 1,6 / 2,7 | 3,2 / 4,1 | 1,2 / 2,4 |
+
+  - **O PPP tem um desvio que não passa com o tempo:** com o VEMOS2022, 1,5 a 4,1 cm para sul (24 h). Com o VEMOS2009 passa
+    a 0,8 a 2,0 cm para norte nas estações de SP e MG (−0,3 cm na BRAZ) e a mediana em planta a 24 h desce de 3,2 para
+    2,2 cm. É a velocidade acumulada desde 2000,4; na triangulação quase não pesa.
+  - **σ do PPP otimista:** 0,4 a 0,5 cm em planta a 24 h, contra 3 cm de erro. O da triangulação cobriu sempre o erro (≤ 2σ).
+  - **O controlo por partes é um alarme, não uma medida do erro:** não acompanha os erros pequenos (correlação ≈ 0) nem vê
+    desvios fixos. Nas sessões com erros grandes que se puderam partir, as partes discordaram mais de 15 cm em planta ou
+    30 cm em altura; mas houve sessões boas em que também discordaram.
+  - **Efemérides incompletas:** o BRDC de 2026-06-03 do BKG acaba às 18 h; as triangulações das 20–24 h saíram flutuantes com
+    0,3 a 1,8 m de erro (σ de 1,3 m) e as das 22–24 h sem solução. A triangulação avisa agora do período coberto
+    (`gnss_descargas.falta_efemerides`), e um BRDC guardado antes de o dia acabar volta-se a pedir.
+- **Correção do PPP pelas RBMC vizinhas** (`gnss_vizinhas.py`, só Brasil; opção `vizinhas`, ligada por omissão — **muda os PPP
+  calculados de novo**, os guardados ficam como estavam): PPP do dia inteiro das RBMC marcadas (ou das 3 mais próximas até
+  500 km), com o mesmo modelo de velocidades; soma-se ao ponto a média (oficial − PPP) pelo inverso da distância, só em E/N.
+  Ficam de fora estações sem dados ou com mais de 15 cm de diferença; sem nenhuma, aviso e PPP sem correção. σ em planta com
+  a incerteza da correção. O PPP de cada estação e dia fica em `gnss_cache/ppp_vizinhas/`. A tabela acima é sem ela. Com ela
+  (EESC, MGIN, SJSP, SPC1; mediana / máximo em planta, cm): 2 h 1,4 / 6,4; 4 h 1,2 / 3,1; 24 h 0,9 / 1,8.
+  Com as mesmas estações na triangulação, os dois métodos deixam de ser inteiramente independentes em planta.
+- **Coordenada conhecida da base** (`gnss_rover.fixa`; `fixa` na sessão): E, N no sistema de saída (o `EPSG` aparece na página) e
+  h elipsoidal ou altitude do geoide. Põe `coord_rovers` = "fixa"; os rovers e os RTK calculam-se sem triangulação nem PPP, e as
+  efemérides e o ANTEX descarregam-se ao processar o rover. Sem σ: a precisão dos pontos é só a do vetor. Confere-se com a
+  triangulação (aviso acima de 10 cm em planta ou 20 cm em altura), com o PPP ou, à falta deles, com o cabeçalho (100 m). Nas
+  saídas o método do SIGEF vai como PG1, com aviso para confirmar. Na rede, estas bases ficam fixas e, no grupo delas, as
+  triangulações às estações oficiais só servem de conferência; mudar uma conhecida faz caducar as redes aceites. Ensaio: PRPI fixa
+  na coordenada oficial, UFPR como rover (12,5 km, 2024-01-17, duas sessões de 2 h): erro do rover 0,3 e 1,1 cm em planta e
+  0,6 e 0,7 cm em altura.
+- **Rede de bases** (`gnss_rede.py`, `/api/gnss/rede`; botão **Ajustar em rede…**): vetores curtos entre as bases com
+  20 min ou mais em comum e até 50 km, só os independentes (a árvore mais curta), e um MMQ com os vetores às estações oficiais,
+  que ficam fixas. Os vetores longos de m bases simultâneas à mesma estação pesam como um só. Vetores sem solução fixa ficam de
+  fora. O ajuste é uma proposta (`rede` no `gnss.json`); **Aceitar** grava `rede` em cada base e põe-na em uso
+  (`coord_rovers`), sem tocar na triangulação; reprocessar uma base faz caducar a dela. Avisa se o χ² passa o limite.
+  Cada triangulação pesa segundo o seu próprio σ₀: a que não passa no teste pesa pouco, e a página diz qual é.
+  **Mesmo ponto em dias diferentes**: bases a menos de 1 m que nunca gravaram juntas; se o utilizador marcar que são o mesmo
+  marco, são uma só incógnita. O mapa mostra os vetores (amarelo entre bases, vermelho tracejado os que ficaram de fora) e
+  **Relatório…** gera `relatorios/rede.html`.
+  Ensaio com a RBMC (PRPI–UFPR 12,5 km, GUAI–MSMN 18 km, POAL–RSSL 31 km; 8 combinações de par e dia, de 2023 a 2026; sessões
+  de 1, 2 e 4 h; 66 com vetor fixo entre as bases, 6 sem ele), mediana / 90 % / máximo: erro entre as duas bases em planta
+  1,6/12,9/22,3 → 0,9/2,3/22,3 cm e em altura 4,3/9,6/110 → 4,1/9,8/91 cm; erro absoluto em planta 1,8/9,1/23,9 → 1,8/3,7/24,8
+  e em altura 3,2/7,8/112 → 3,3/7,7/108 cm. O mesmo marco em dois dias (354 pares): planta 2,0/13,3/45,9 → 1,9/3,4/16,4 e altura
+  3,1/7,4/50,8 → 2,3/5,6/13,8 cm. Limites: em 5 das 66 o vetor curto, dado como fixo, tinha mais de 5 cm de erro em planta ou 15 em
+  altura; quando é ele que está mal a rede estraga a altura, e o χ² só avisou numa. Com o peso, os números saíram das
+  triangulações guardadas (os vetores curtos foram reconstituídos), não de uma nova passagem completa pelo RTKLIB.
+- **Satélites suspeitos** (`gnss_sugestoes.py`; só na triangulação com dois ou mais vetores): pelos resíduos do RTKLIB, em
+  blocos de 10 min, os satélites com a fase 3× acima dos outros ou com saltos seguidos, em todos os vetores. Só aparecem se um
+  vetor não fixou ou se a maior discordância passa de 8 cm. **Experimentar sem eles** (`/api/gnss/ensaiar_cortes`) não grava;
+  recomenda-se aplicar se a discordância descer mais de 30 % sem perder vetores fixos. No máximo 3 satélites, e sobram 6 ou mais.
+  Ensaio (SPC1 e MGIN, 2024-06-04, 1 h e 2 h, 2 ou 4 satélites estragados de propósito, 32 sessões): o corte às cegas piorou
+  mais de 2 cm em planta em 5; com sinais de problema houve 4, e a regra recomendou os 3 que melhoraram (3D: 28→22, 15→9 e
+  5→1 cm; no primeiro a planta piorou, de 6 para 12 cm) e rejeitou o que piorou. A regra foi afinada nestes mesmos dados e os estragos são simulados: falta vê-la no campo.
+- **Altitudes pelo geoide** (`geoide.py`; grelhas com `python gnss_preparar.py --geoide`): altitude = h − ondulação.
+  Brasil: hgeoHNOR2025 (altitude normal, Imbituba; Santana dentro do polígono do Amapá) ou, à escolha, o hgeoHNOR2020;
+  Portugal continental: GeodPT08 (Cascais; © DGT + FCUL, CC BY 4.0). Madeira, Açores e fora das grelhas: sem altitude.
+  Calcula-se ao mostrar (não se grava) para a base, o PPP, os rovers e os pontos finais; σ = o de h com o do modelo.
+  O CSV ganhou quatro colunas no fim (Altitude, sigma_Altitude, Ondulacao, Geoide); no TXT e nos pontos do projeto o Z continua
+  a ser a altura elipsoidal, salvo escolha (chaves `geoide` e `cota_saida` do `gnss.json`); se algum ponto não tiver altitude,
+  recusa em vez de misturar. O SIGEF usa a elipsoidal. Verificação em Portugal: contra as altitudes da tabela da ReNEP
+  (41 estações) mediana 0,0 cm e 73 % a menos de 4 cm (as maiores diferenças, MERT, TAVI e GUAD, 17 a 25 cm); igual ao PROJ.
+  No Brasil falta conferir com uma RN; entre os modelos de 2025 e 2020, nas 212 RBMC, −1 cm de média e 12 cm de dispersão.
+- **Processar todas as bases** (lista da esquerda, com duas ou mais): descarrega o que falta e faz a triangulação de cada uma.
+  **Tirar … e processar de novo**: aparece com três ou mais vetores quando uma estação puxa mal e diz quanto a base mudou.
 - **Satélites × tempo, com cortes** (`gnss_satelites.py`, rota `/api/gnss/satelites`; secção em cada sessão, base
   ou rover, a seguir à Verificação): uma linha por satélite em ≤ 360 colunas de tempo, cor pelo sinal médio (verde ≥ 40,
   laranja 30–40, vermelho < 30 dB-Hz, cinzento sem sinal no RINEX), traços brancos nos **saltos de ciclo** (LLI da fase
@@ -913,9 +993,12 @@ Os textos da página estão em **português do Brasil**.
   descrição com o número seguinte livre; origem/código opcional), com os sigmas já na tabela do SIGEF. Sem H não entram.
 - **Confrontantes e tipo de limite** (por lado, do vértice para o seguinte, como as linhas da folha "perimetro"):
   ferramenta **Confrontante** (C) — clicar no vértice onde começa a divisa e no vértice onde acaba (sentido horário; o
-  mesmo vértice duas vezes = perímetro todo) e escolher ou criar o confrontante (descritivo, CNS, matrícula) e o tipo de
-  limite (LA1–LA7, LN1–LN6). Os confrontantes são uma lista do imóvel: mudar um muda-o em todos os lados; os que ficam
-  sem lados saem sozinhos. Na tabela da parcela cada lado tem o limite e o confrontante (para acertos). No mapa, cada
+  mesmo vértice duas vezes = só o lado que parte dele ou o perímetro todo; em "Lados a mudar" escolhe-se, também para
+  quem clicou no sentido contrário) e escolher ou criar o confrontante (descritivo, CNS, matrícula) e o tipo de
+  limite (LA1–LA7, LN1–LN6). Os confrontantes são uma lista do imóvel: ao pôr outro nome num que está noutros
+  lados, só mudam os lados escolhidos (nasce um confrontante novo), salvo se se marcar "Mudar também nos outros lados"
+  (já marcado ao completar CNS, matrícula ou CPF, e ao abrir pela lista do painel). A janela avisa quais os confrontantes
+  que os lados perdem. Os que ficam sem lados saem sozinhos; a cor dos outros não muda. Na tabela da parcela cada lado tem o limite e o confrontante (para acertos). No mapa, cada
   divisa com a cor do confrontante (tracejada nos limites naturais) e o nome, a matrícula e o limite por fora.
   A parcela tem também número ("001") e lado (Externo).
 - **Cálculos (SGL):** geodésicas → geocêntricas → plano topográfico local com origem no centro dos vértices (média de
@@ -997,6 +1080,11 @@ Os textos da página estão em **português do Brasil**.
     planilha real do exemplo. Avisa o que falta (códigos, métodos, limites, confrontantes, altitudes). O CPF/CNPJ e o
     número da parcela são campos de formulário com máscara por cima da célula: preenchem-se a célula e o campo (com a
     máscara de CNPJ quando tem 14 algarismos), senão a planilha mostrava-os vazios.
+  - **KML** (botão "KML" nas saídas; `kml.exportar_sigef`): as parcelas (todas ou as escolhidas) com os vértices e as divisas
+    por confrontante, em `<saídas>\SIGEF\`. O KML da página Projeto também as leva, tal como o desenho do
+    Gabinete (linhas, textos, blocos, parcelas e cotas, uma pasta por camada; e os DXF de referência à vista). No Gabinete,
+    "Exportar KML" (CAD e Saídas) grava primeiro e faz o mesmo ficheiro. Sem nada para exportar, dá erro em
+    vez de gravar um ficheiro vazio.
   - **SIG-RI** (botão "SIG-RI" nas saídas; `sigef_sigri.py`): o polígono da parcela escolhida (ou de todas) para o
     Mapa do Registro de Imóveis do ONR, como pede o manual "Mapa 2 – Profissional Técnico" v1.0 (16/11/2026, o novo
     site): só **shapefile** (.shp, .shx, .dbf, .prj com o mesmo nome), em SIRGAS 2000 com as coordenadas em graus
@@ -1470,6 +1558,18 @@ baixo) com elementos em mm de papel: linhas e polígonos (cor, espessura, tracej
 
 ### Análise, Perfis e Obra
 - **Análise:** volumes pela malha, "inverter o sentido", relatório HTML/PDF com os perfis e as transversais.
+  - "Inverter o sentido" só vale entre superfícies. Contra um projeto (estrada, rotunda, obra), corte é sempre onde o
+    terreno está acima do projeto, no painel, na mensagem, nas cores do mapa e nas transversais.
+  - As células da malha ajustam-se à área comum (ou ao retângulo do polígono): num sólido simples o volume é exato com qualquer malha.
+  - As áreas das transversais são exatas (troço a troço, não por amostras) e as do DXF são as do ecrã e do relatório.
+    Conferidas com um relatório de volumes do Civil 3D de uma obra real: diferenças típicas abaixo de 0,1 %.
+  - Volumes pelas transversais: onde uma superfície acaba (ou tem uma falha) entre duas transversais, entra mais uma
+    secção nesse sítio e o volume fecha aí, em vez de somar meio intervalo para lá. A opção **Fechar as pontas como o
+    Civil 3D** (Análise › Perfis, desligada por omissão, guardada por projeto neste computador) soma esse meio intervalo,
+    para comparar com relatórios do Civil 3D; o perfil e o relatório indicam quando está ligada.
+  - O quadro de volumes de uma estrada não soma o troço interrompido por uma rotunda ou ligação; entram as secções das
+    duas bocas. Conferido com sólidos de volume conhecido (`geo.test.js`, `VolumesExatos` e, entre
+    duas superfícies, `VolumesDuasSuperficies` em `test_interface.py`).
 - **Perfis vivos:** desenhados, por coordenadas ou por alinhamento; PK, pontos, mover pontos; zoom no gráfico; criar estrada a partir de um perfil.
 - **Obra:** estradas (diretriz, rasante, secção tipo, pavimento, sobreelevação), rotundas, ligações e implantação.
   - **Clotoides assimétricas:** cada PI tem A de entrada e A de saída (vazio = igual, simétrica); T1 ≠ T2 calculados de forma exata.

@@ -41,6 +41,8 @@ on the Home page. Everything you do is saved in the project automatically, and *
   press **Calculate volumes**. The cut and fill map and the **Report** (HTML to print as PDF) show the result.
 - **Profiles**: draw a line (or give coordinates, or an alignment) to see the long section in the dock, with cross
   sections and volumes by cross sections.
+  The **Close the ends like Civil 3D** option also adds half an interval beyond the end of the surface:
+  turn it on only to compare with reports made in Civil 3D.
 
 ## Works
 

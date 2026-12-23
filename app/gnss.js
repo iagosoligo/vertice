@@ -13,7 +13,7 @@
 (function () {
   "use strict";
   const PROJETO = new URLSearchParams(location.search).get("projeto");
-  const E = { sessoes: [], rtk: [], pontos: [], mapas: {}, ferramentas: {}, atual: null, ocupado: false, opcoesAbertas: false };
+  const E = { sessoes: [], rtk: [], pontos: [], finais: new Set(), ensaios: {}, mapas: {}, ferramentas: {}, atual: null, ocupado: false, opcoesAbertas: false };
   const $ = (id) => document.getElementById(id);
   const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   let mapa = null;
@@ -46,21 +46,48 @@
     const min = Math.round((new Date(c.fim + "Z") - new Date(c.inicio + "Z")) / 60000), h = Math.floor(min / 60), m = min % 60;
     return h ? `${h} h ${String(m).padStart(2, "0")} min` : `${m} min`;
   }
+  const sessaoPorId = (id) => E.sessoes.find((s) => s.id === id) || null;
   const sessao = () => E.sessoes.find((s) => s.id === E.atual) || null;
   const roversDe = (b) => E.sessoes.filter((s) => s.papel === "rover" && s.base_id === b.id)
     .sort((a, b2) => String(a.cabecalho?.inicio || "").localeCompare(String(b2.cabecalho?.inicio || "")));
 
+  /* ---------------------------------------------------------------- preparação deste computador (gnss_preparar.py) */
+  function faixaPreparar() {
+    const f = E.ferramentas || {}, faixa = $("faixa-preparar"), p = E.preparacao;
+    const nomes = { rnx2rtkp: "RTKLIB", crx2rnx: "crx2rnx", antex: IDIOMA.t("antenas (ANTEX, cerca de 60 MB)"), rbmc: IDIOMA.t("estações da RBMC"), vemos: IDIOMA.t("velocidades (VEMOS)"), geoide: IDIOMA.t("modelos de geoide") };
+    const falta = Object.keys(nomes).filter((k) => !f[k]);
+    faixa.hidden = !falta.length;
+    if (!falta.length) { faixa.innerHTML = ""; return; }
+    if (!p) { preparar(); return; }
+    const lista = falta.map((k) => nomes[k]).join(", ");
+    faixa.innerHTML = p.curso
+      ? esc(IDIOMA.t("A descarregar o que falta para o GNSS: {lista}. É só na primeira vez e pode demorar alguns minutos.", { lista }))
+      : `${esc(IDIOMA.t("Não foi possível descarregar: {lista}. Confirme a ligação à internet.", { lista }))}
+        ${Object.values(p.erros || {}).length ? `<div class="tenue">${esc(Object.values(p.erros).join(" · "))}</div>` : ""}
+        <div class="botoes"><button id="btn-preparar">${IDIOMA.t("Tentar de novo")}</button></div>`;
+    $("btn-preparar")?.addEventListener("click", preparar);
+  }
+
+  // só o que falta, sem perguntar: a página usa-se na mesma enquanto descarrega
+  async function preparar() {
+    E.preparacao = { curso: true };
+    faixaPreparar();
+    try {
+      const r = await pedir("/api/gnss/preparar", {});
+      E.preparacao = { erros: r.erros };
+    } catch (e) { E.preparacao = { erros: { geral: e.message } }; }
+    await carregar(true);
+    faixaPreparar();
+  }
+
   /* ---------------------------------------------------------------- lista da esquerda */
   function desenharLista() {
-    const f = E.ferramentas || {};
-    const falta = ["rnx2rtkp", "crx2rnx", "antex", "rbmc", "vemos"].filter((k) => !f[k]);
-    $("faixa-preparar").hidden = !falta.length;
-    $("faixa-preparar").innerHTML = falta.length ? `Falta preparar o GNSS (${esc(falta.join(", "))}): no ambiente <code>${IDIOMA.t("nuvem")}</code>, <code>${IDIOMA.t("python gnss_preparar.py --tudo")}</code>.` : "";
+    faixaPreparar();
     const item = (s) => {
       const c = s.cabecalho || {}, rv = s.papel === "rover";
       const estado = rv ? (s.rover ? (s.rover.solucao === "dgps" ? " · ✗" : s.rover.q === 1 ? " · ✓" : " · ~") : s.rover_erro ? " · ✗" : "") : "";
       return `<div class="sessao${s.id === E.atual ? " atual" : ""}${rv ? " rover" : ""}" data-id="${esc(s.id)}">
-        <b>${rv ? "↳ " : ""}${esc(s.nome)}</b><span class="tenue">${rv ? IDIOMA.t("rover") + " · " : ""}${esc(rv ? hms(c.inicio) : (c.inicio || "").slice(0, 10))} · ${esc(duracao(c))}${c.avisos?.length ? " · ⚠" : ""}${estado}</span></div>`;
+        <b>${rv ? "↳ " : ""}${esc(s.nome)}</b><span class="tenue">${rv ? IDIOMA.t("rover") + " · " : ""}${esc(rv ? hms(c.inicio) : (c.inicio || "").slice(0, 10))} · ${esc(duracao(c))}${c.avisos?.length ? " · ⚠" : ""}${estado}${E.finais.has(s.id) ? " · " + IDIOMA.t("órbitas finais disponíveis") : ""}</span></div>`;
     };
     const bases = E.sessoes.filter((s) => s.papel !== "rover");
     const soltos = E.sessoes.filter((s) => s.papel === "rover" && !bases.some((b) => b.id === s.base_id));
@@ -73,6 +100,9 @@
         <span class="tenue">${IDIOMA.t("{n} pontos RTK", { n })}${sem ? " · ⚠" : ""}</span></div>`;
     }).join("");
     $("btn-saidas").classList.toggle("principal", E.atual === "saidas");
+    $("btn-todas").hidden = bases.length < 2;
+    $("btn-rede").hidden = bases.length < 2;
+    $("btn-rede").classList.toggle("principal", E.atual === "rede");
   }
 
   /* ---------------------------------------------------------------- painel da direita */
@@ -81,6 +111,7 @@
     const s = sessao(), el = $("painel");
     if (String(E.atual).startsWith("rtk:")) { painelRtk(el); return; }
     if (E.atual === "saidas") { painelSaidas(el); return; }
+    if (E.atual === "rede") { painelRede(el); return; }
     if (!s) { el.innerHTML = `<section><p class="suave">${IDIOMA.t("Escolha ou importe uma sessão.")}</p></section>`; return; }
     const c = s.cabecalho || {}, marcadas = new Set((s.estacoes || []).map((e) => `${e.rede}:${e.codigo}`));
     const desc = s.descargas || [];
@@ -110,7 +141,7 @@
       </section>
       ${blocoVerificacao(s)}
       ${blocoSatelites(s)}
-      ${s.papel === "rover" ? blocoOpcoes(s) + blocoRover(s) : `<section>
+      ${s.papel === "rover" ? blocoOpcoes(s) + blocoRover(s) : `${blocoFixa(s)}<section>
         <h2>${IDIOMA.t("Estações de referência")}</h2>
         ${(s.proximas || []).length ? `<table class="dados estacoes">${s.proximas.map((e) => `
           <tr><td><input type="checkbox" data-est="${esc(e.rede)}:${esc(e.codigo)}" ${marcadas.has(`${e.rede}:${e.codigo}`) ? "checked" : ""}></td>
@@ -129,10 +160,16 @@
     $("s-nome").addEventListener("change", (ev) => alterar({ nome: ev.target.value }));
     $("s-altura").addEventListener("change", (ev) => alterar({ altura_antena: ev.target.value }));
     $("btn-apagar").addEventListener("click", apagar);
+    ligarFixa();
     $("btn-descarregar")?.addEventListener("click", descarregar);
     $("btn-processar")?.addEventListener("click", processar);
     $("btn-relatorio")?.addEventListener("click", relatorio);
     $("btn-ppp")?.addEventListener("click", calcularPpp);
+    $("btn-ensaiar-cortes")?.addEventListener("click", ensaiarCortes);
+    $("btn-aplicar-cortes")?.addEventListener("click", aplicarCortes);
+    $("btn-finais")?.addEventListener("click", calcularComFinais);
+    for (const b of document.querySelectorAll("[data-tirar]")) b.addEventListener("click", () => tirarEstacao(b.dataset.tirar));
+    for (const b of document.querySelectorAll("[data-partes]")) b.addEventListener("click", () => calcularPartes(b.dataset.partes));
     $("btn-ibge-ppp")?.addEventListener("click", () => pedir("/api/gnss/ibge_ppp", { projeto: PROJETO, id: E.atual }).catch((e) => aviso(e.message, "erro")));
     ["antes-e", "antes-n", "antes-h"].forEach((id) => $(id)?.addEventListener("change", gravarAntes));
     ligarVerificacao(el); ligarSatelites(el, s); ligarOpcoes(el); ligarComparacao(el); ligarPapel(el); ligarRovers(el);
@@ -142,11 +179,25 @@
     }));
   }
 
+  // Os vetores do último ajuste: entre bases (amarelo; vermelho tracejado = fora do ajuste) e às estações oficiais (finos).
+  function desenharMapaRede(enquadrar) {
+    const u = E.rede?.ultima, onde = (id) => { const x = u?.bases.find((b) => b.id === id) || sessaoPorId(id)?.base; return x?.lon != null ? [x.lon, x.lat] : null; };
+    const longos = (u?.longos || []).filter((l) => l.lon != null && onde(l.id));
+    const est = new Map(longos.map((l) => [`${l.rede}:${l.estacao}`, { rede: l.rede, codigo: l.estacao, lat: l.lat, lon: l.lon }]));
+    const ligacoes = [
+      ...longos.map((l) => ({ de: [l.lon, l.lat], para: onde(l.id), cor: l.w > 3 ? "#ff9d4d" : "#cfe8ff" })),
+      ...(u?.vetores || []).filter((v) => onde(v.a) && onde(v.b)).map((v) => ({ de: onde(v.a), para: onde(v.b), cor: v.usado ? "#ffd84d" : "#ff6b6b", larga: true, tracejada: !v.usado })),
+    ];
+    mapa.definir({ sessoes: E.sessoes, estacoes: [...est.values()], atual: null, marcadas: new Set(est.keys()), ligacoes });
+    if (enquadrar) mapa.enquadrar((E.rede?.bases || []).map(onde).filter(Boolean));
+  }
+
   function desenharMapa(enquadrar) {
     if (!mapa) return;
+    if (E.atual === "rede") { desenharMapaRede(enquadrar); return; }
     const s = sessao();
     const estacoes = s?.proximas || [];
-    mapa.definir({ sessoes: E.sessoes, estacoes, atual: E.atual, marcadas: new Set((s?.estacoes || []).map((e) => `${e.rede}:${e.codigo}`)) });
+    mapa.definir({ ligacoes: [], sessoes: E.sessoes, estacoes, atual: E.atual, marcadas: new Set((s?.estacoes || []).map((e) => `${e.rede}:${e.codigo}`)) });
     if (enquadrar) {
       const c = s?.cabecalho || {};
       const pts = c.lat != null ? [[c.lon, c.lat], ...estacoes.slice(0, 3).map((e) => [e.lon, e.lat])]
@@ -160,8 +211,8 @@
   /* ---------------------------------------------------------------- ações */
   async function carregar(manterAtual = true) {
     const d = await pedir(`/api/gnss/estado?projeto=${encodeURIComponent(PROJETO)}`);
-    E.sessoes = d.sessoes; E.ferramentas = d.ferramentas; E.rtk = d.rtk || []; E.pontos = d.pontos || [];
-    const existe = E.sessoes.some((s) => s.id === E.atual) || E.atual === "saidas" || E.rtk.some((r) => "rtk:" + r.id === E.atual);
+    E.sessoes = d.sessoes; E.ferramentas = d.ferramentas; E.rtk = d.rtk || []; E.pontos = d.pontos || []; E.altitudes = d.altitudes || {}; E.rede = d.rede; E.sistemas = d.sistemas || {};
+    const existe = E.sessoes.some((s) => s.id === E.atual) || E.atual === "saidas" || E.atual === "rede" || E.rtk.some((r) => "rtk:" + r.id === E.atual);
     if (!manterAtual || !existe) E.atual = E.sessoes[0]?.id || null;
     desenharTudo(true);
   }
@@ -376,7 +427,7 @@
 
   /* ---------------------------------------------------------------- opções de processamento (gnss_opcoes.py) */
   const PADRAO = { sistemas: "auto", elmask: "auto", intervalo: "auto", inicio: null, fim: null, ionosfera: "auto", troposfera: "auto",
-    ambiguidades: "auto", ratio: 3, altura_ref: "arp", raio: null, borda: null, pco: null, ignorar_movimento: false, cortes: [], velocidades: "auto" };
+    ambiguidades: "auto", ratio: 3, altura_ref: "arp", raio: null, borda: null, pco: null, ignorar_movimento: false, cortes: [], velocidades: "auto", vizinhas: true };
   const opcoesDe = (s) => ({ ...PADRAO, ...(s.opcoes || {}) });
   const ehAuto = (o) => Object.keys(PADRAO).every((k) => JSON.stringify(o[k] ?? null) === JSON.stringify(PADRAO[k] ?? null));
 
@@ -399,6 +450,7 @@
         <label class="campo">${IDIOMA.t("Ionosfera")}${sel("op-ionosfera", o.ionosfera, [["auto", IDIOMA.t("Automático (pelo comprimento)")], ["brdc", IDIOMA.t("Klobuchar (transmitida)")], ["est-stec", IDIOMA.t("estimada (STEC)")], ["dual-freq", IDIOMA.t("livre da ionosfera (L1/L2)")]])}</label>
         <label class="campo">${IDIOMA.t("Troposfera")}${sel("op-troposfera", o.troposfera, [["auto", IDIOMA.t("Automático (pelo comprimento)")], ["saas", IDIOMA.t("Saastamoinen")], ["est-ztd", IDIOMA.t("atraso zenital estimado")]])}</label>
         <label class="campo">${IDIOMA.t("Velocidades até 2000,4 (Brasil)")}${sel("op-velocidades", o.velocidades, [["auto", IDIOMA.t("Automático (VEMOS2022)")], ["VEMOS2022", "VEMOS2022"], ["VEMOS2009", IDIOMA.t("VEMOS2009 (modelo anterior do SIRGAS)")]])}</label>
+        <label title="${IDIOMA.t("O modelo de velocidades deixa um desvio de alguns centímetros em planta; calcula-se o PPP das RBMC vizinhas no mesmo dia e desconta-se a diferença para a coordenada oficial")}"><input type="checkbox" id="op-vizinhas" ${o.vizinhas !== false ? "checked" : ""}> ${IDIOMA.t("PPP: corrigir pelas RBMC vizinhas (Brasil)")}</label>
         <div class="duas">
           <label class="campo">${IDIOMA.t("Ambiguidades")}${sel("op-ambiguidades", o.ambiguidades, [["auto", IDIOMA.t("Automático (fix-and-hold)")], ["fix-and-hold", "fix-and-hold"], ["continuous", IDIOMA.t("contínuo")], ["instantaneous", IDIOMA.t("instantâneo")], ["off", IDIOMA.t("flutuante (não fixar)")]])}</label>
           <label class="campo">${IDIOMA.t("Limiar do ratio")}<input id="op-ratio" type="number" min="1" max="100" step="0.1" value="${esc(o.ratio ?? 3)}"></label></div>
@@ -430,6 +482,7 @@
     $("op-intervalo").addEventListener("change", () => mudarOpcoes({ intervalo: valor("op-intervalo") }));
     ["ionosfera", "troposfera", "ambiguidades"].forEach((k) => $(`op-${k}`).addEventListener("change", () => mudarOpcoes({ [k]: valor(`op-${k}`) })));
     $("op-velocidades").addEventListener("change", (ev) => mudarOpcoes({ velocidades: ev.target.value }));
+    $("op-vizinhas").addEventListener("change", (ev) => mudarOpcoes({ vizinhas: ev.target.checked }));
     $("op-ratio").addEventListener("change", () => mudarOpcoes({ ratio: valor("op-ratio") || 3 }));
     $("op-altura-ref").addEventListener("change", () => mudarOpcoes({ altura_ref: valor("op-altura-ref") }));
     $("op-raio")?.addEventListener("change", () => mudarOpcoes({ raio: valor("op-raio") || null }));
@@ -458,6 +511,47 @@
     if (x.altura_explicacao) partes.push(IDIOMA.t("altura: {explicacao}, {h} m", { explicacao: x.altura_explicacao, h: num(x.altura_vertical) }));
     const mudou = x.opcoes_sessao && JSON.stringify(opcoesDe({ opcoes: x.opcoes_sessao })) !== JSON.stringify(opcoesDe(s));
     return `<p class="tenue">${esc(partes.join(" · "))}</p>${mudou ? `<div class="alerta">⚠ ${IDIOMA.t("As opções mudaram depois deste cálculo: volte a calcular para as aplicar.")}</div>` : ""}`;
+  }
+
+  /* ---------------------------------------------------------------- coordenada conhecida da base (gnss_rover.fixa) */
+  function blocoFixa(s) {
+    const f = s.fixa, d = s.fixa_dif, v = E.fixaRascunho?.id === s.id ? E.fixaRascunho : { e: f?.e, n: f?.n, z: f?.z, cota: f?.cota || "h", nota: f?.nota };
+    const contra = { triangulacao: IDIOMA.t("triangulação"), ppp: IDIOMA.t("PPP do Vértice"), cabecalho: IDIOMA.t("posição aproximada do RINEX") };
+    // a posição do cabeçalho tem metros de erro: só denuncia enganos grandes
+    const longe = d && (d.contra === "cabecalho" ? d.planta > 100 || Math.abs(d.h) > 100 : d.planta > 0.1 || Math.abs(d.h) > 0.2);
+    return `<section id="bloco-fixa"><h2>${IDIOMA.t("Coordenada conhecida")}</h2>
+      ${f ? `<div class="bom">${IDIOMA.t("Base fixa em E {e} · N {n} · h {h} m (EPSG {epsg}).", { e: num(f.e), n: num(f.n), h: num(f.h), epsg: f.epsg })}</div>`
+        : `<p class="tenue">${IDIOMA.t("Já tem a coordenada deste marco? Escreva-a: a base fica fixa nela e os rovers e os RTK calculam-se a partir daí, sem triangulação nem PPP.")}</p>`}
+      ${E.sistemas?.[s.id]?.[0] ? `<p class="tenue">${IDIOMA.t("Sistema: {ref} · EPSG {epsg}", { ref: esc(E.sistemas[s.id][1] || ""), epsg: esc(E.sistemas[s.id][0]) })}</p>` : ""}
+      <table class="dados">
+        <tr><th>E (m)</th><td><input id="fixa-e" type="number" step="0.001" value="${esc(v.e ?? "")}"></td></tr>
+        <tr><th>N (m)</th><td><input id="fixa-n" type="number" step="0.001" value="${esc(v.n ?? "")}"></td></tr>
+        <tr><th><select id="fixa-cota"><option value="h">${IDIOMA.t("h elipsoidal (m)")}</option><option value="H" ${v.cota === "H" ? "selected" : ""}>${IDIOMA.t("altitude do geoide (m)")}</option></select></th>
+          <td><input id="fixa-z" type="number" step="0.001" value="${esc(v.z ?? "")}"></td></tr>
+        <tr><th>${IDIOMA.t("Origem")}</th><td><input id="fixa-nota" type="text" value="${esc(v.nota ?? "")}" placeholder="${IDIOMA.t("monografia, relatório…")}"></td></tr>
+      </table>
+      ${f?.geoide ? `<p class="tenue">${IDIOMA.t("Altitude {H} m + ondulação {n} m ({modelo})", { H: num(f.z), n: num(f.geoide.n), modelo: esc(f.geoide.modelo) })}</p>` : ""}
+      ${d ? `<div class="${longe ? "alerta" : "tenue"}" id="fixa-dif">${longe ? "⚠ " : ""}${IDIOMA.t("Diferença para a {fonte}: E {e} · N {n} · h {h} m.", { fonte: contra[d.contra], e: num(d.e), n: num(d.n), h: num(d.h) })}${longe ? " " + IDIOMA.t("Confira a coordenada, o sistema e o tipo de altura.") : ""}</div>` : ""}
+      <div class="botoes"><button id="btn-fixar" ${E.ocupado ? "disabled" : ""}>${f ? IDIOMA.t("Atualizar") : IDIOMA.t("Fixar a base")}</button>
+        ${f ? `<button id="btn-soltar" class="fantasma" ${E.ocupado ? "disabled" : ""}>${IDIOMA.t("Deixar de fixar")}</button>${s.base || s.ppp ? "" : `<button id="btn-relatorio">${IDIOMA.t("Relatório…")}</button>`}` : ""}</div>
+    </section>`;
+  }
+
+  function ligarFixa() {
+    if (!$("btn-fixar")) return;
+    const ler = () => ({ id: E.atual, e: $("fixa-e").value.trim(), n: $("fixa-n").value.trim(), z: $("fixa-z").value.trim(), cota: $("fixa-cota").value, nota: $("fixa-nota").value });
+    // o que se está a escrever não se perde se o painel se redesenhar
+    ["fixa-e", "fixa-n", "fixa-z", "fixa-cota", "fixa-nota"].forEach((id) => $(id).addEventListener("input", () => { E.fixaRascunho = ler(); }));
+    $("btn-fixar").addEventListener("click", async () => {
+      const v = ler();
+      if ([v.e, v.n, v.z].some((x) => x === "" || !isFinite(Number(x)))) { aviso(IDIOMA.t("Escreva E, N e a altura."), "erro"); return; }
+      try {
+        await pedir("/api/gnss/sessao", { projeto: PROJETO, id: E.atual, fixa: { e: Number(v.e), n: Number(v.n), z: Number(v.z), cota: v.cota, nota: v.nota } });
+        E.fixaRascunho = null;
+        await carregar(true);
+      } catch (e) { aviso(e.message, "erro"); }
+    });
+    $("btn-soltar")?.addEventListener("click", () => { E.fixaRascunho = null; alterar({ fixa: null }, true); });
   }
 
   /* ---------------------------------------------------------------- comparação (triangulação, PPP, IBGE-PPP) */
@@ -521,6 +615,14 @@
     </section>`;
   }
 
+  // a altitude pelo geoide (geoide.py), nas tabelas dos resultados
+  function linhasAltitude(x) {
+    const a = x.altitude;
+    if (!a) return "";
+    return `<tr><th>${IDIOMA.t("Altitude ({datum})", { datum: esc(a.datum) })}</th><td><b>${num(a.H)} m</b>${a.sigma != null ? ` · σ ${mm(a.sigma)} mm` : ""}<br>
+      <span class="tenue">${IDIOMA.t("ondulação {n} m · {modelo}", { n: num(a.n), modelo: esc(a.modelo) })}</span></td></tr>`;
+  }
+
   function resultadoPpp(q, b, sessaoAtual) {
     const s = q.sigma_enu || [], d = q.delta, cmp = b && q.comparacao;
     const rapido = (q.produtos || []).some((x) => x.qualidade !== "final");
@@ -528,6 +630,8 @@
       <h3 style="margin:12px 0 4px">${IDIOMA.t("PPP")}</h3>
       ${resumoOpcoes(q, sessaoAtual)}
       ${(q.avisos || []).map((x) => `<div class="alerta">⚠ ${esc(x)}</div>`).join("")}
+      ${rapido && E.finais.has(sessaoAtual.id) ? `<div class="alerta">${IDIOMA.t("Já saíram as órbitas finais do IGS para esta sessão; este PPP usou as rápidas.")}
+        <div class="botoes"><button id="btn-finais" ${E.ocupado ? "disabled" : ""}>${IDIOMA.t("Calcular com as finais")}</button></div></div>` : ""}
       ${(q.convergencia || []).length > 2 ? `${grafico(q.convergencia.map((p) => [p[0], Math.hypot(p[1], p[2]), p[3]]), ["#5fb4ff", "#ffb347"], { limite: 0.5, rotuloX: IDIOMA.t("horas"), rotuloY: IDIOMA.t("diferença para o final (m)") })}
         <p class="tenue">${q.convergencia_h != null ? IDIOMA.t("Convergência: abaixo de 10 cm em planta a partir de {h} h (azul: planta; laranja: altura).", { h: num(q.convergencia_h, 2) }) : ""}</p>` : ""}
       <table class="dados">
@@ -536,12 +640,52 @@
         <tr><th>${IDIOMA.t("Latitude")}</th><td>${esc(gms(q.lat))}</td></tr>
         <tr><th>${IDIOMA.t("Longitude")}</th><td>${esc(gms(q.lon))}</td></tr>
         <tr><th>${IDIOMA.t("h elipsoidal")}</th><td>${num(q.h)} m</td></tr>
+        ${linhasAltitude(q)}
         <tr><th>${IDIOMA.t("E / N (EPSG {epsg})", { epsg: q.epsg })}</th><td>${num(q.e)} / ${num(q.n)}</td></tr>
-        <tr><th>σ E / N / h</th><td>${IDIOMA.t("{s} / {s2} / {s3} mm", { s: mm(s[0]), s2: mm(s[1]), s3: mm(s[2]) })} <span class="tenue">${IDIOMA.t("(do RTKLIB, otimistas)")}</span></td></tr>
+        <tr><th>σ E / N / h</th><td>${IDIOMA.t("{s} / {s2} / {s3} mm", { s: mm(s[0]), s2: mm(s[1]), s3: mm(s[2]) })} <span class="tenue">${q.correcao?.sigma_e != null ? IDIOMA.t("(planta: com a incerteza da correção; altura: do RTKLIB, otimista)") : IDIOMA.t("(do RTKLIB, otimistas)")}</span></td></tr>
         ${d ? `<tr><th>Δ E / N / h</th><td>${num(d.e)} / ${num(d.n)} / ${num(d.h)} m</td></tr>
         <tr><th>${IDIOMA.t("Δ horizontal")}</th><td><b>${num(d.horizontal)} m</b></td></tr>` : ""}
         ${cmp ? `<tr><th>${IDIOMA.t("Triangulação − PPP")}</th><td>${num(cmp.e)} / ${num(cmp.n)} / ${num(cmp.h)} m · <b>${num(cmp.horizontal)} m</b> ${IDIOMA.t("em planta")}</td></tr>` : ""}
-      </table>`;
+      </table>
+      ${blocoVizinhas(q)}
+      ${blocoPartes(q, "ppp")}`;
+  }
+
+  // correção do PPP pelas estações vizinhas (gnss_vizinhas.py)
+  function blocoVizinhas(q) {
+    const c = q.correcao, cm = (v) => (v == null ? "—" : num(v * 100, 1));
+    if (!c) return q.regiao === "Brasil" ? `<p class="tenue">${IDIOMA.t("Sem a correção pelas estações vizinhas: em planta pode haver um desvio de alguns centímetros.")}</p>` : "";
+    return `${c.e != null ? `<p>${IDIOMA.t("Correção pelas estações vizinhas já aplicada: E {e} cm · N {n} cm.", { e: cm(c.e), n: cm(c.n) })}</p>` : ""}
+      <table class="dados" id="tabela-vizinhas"><tr><th>${IDIOMA.t("Estação")}</th><th class="num">${IDIOMA.t("Oficial − PPP E/N/h (cm)")}</th></tr>
+        ${c.estacoes.map((v) => `<tr><td><b>${esc(v.codigo)}</b> <span class="tenue">${IDIOMA.t("{dist_km} km", { dist_km: num(v.dist_km, 1) })}</span></td>
+          <td class="num"${v.erro ? ` style="color:#ff6b6b"` : ""}>${v.erro ? esc(v.erro) : `${cm(v.e)} / ${cm(v.n)} / ${cm(v.h)}`}</td></tr>`).join("")}</table>`;
+  }
+
+  // controlo por partes (gnss_partes.py): a sessão calculada em 2 ou 3 pedaços, contra a solução inteira
+  function blocoPartes(r, metodo) {
+    const c = r.partes, cm = (v) => (v == null ? "—" : num(v * 100, 1));
+    const ocupado = E.ocupado === "partes-" + metodo;
+    const botao = `<div class="botoes"><button data-partes="${metodo}" ${E.ocupado || !r.janela ? "disabled" : ""} title="${IDIOMA.t("Calcula a mesma sessão em 2 ou 3 pedaços, com as mesmas opções, e compara-os com o resultado")}">${ocupado ? IDIOMA.t("A calcular as partes…") : c ? IDIOMA.t("Repetir o controlo por partes") : IDIOMA.t("Controlo por partes")}</button></div>`;
+    if (!c) return botao;
+    return `${botao}
+      <table class="dados" data-tabela-partes="${metodo}">
+        <tr><th>${IDIOMA.t("Parte (tempo GPS)")}</th><th class="num">${IDIOMA.t("Diferença E/N/h (cm)")}</th><th>${metodo === "base" ? IDIOMA.t("Fixos") : IDIOMA.t("Convergiu")}</th></tr>
+        ${c.partes.map((p) => `<tr><td>${esc(p.inicio.slice(11, 16))}–${esc(p.fim.slice(11, 16))}</td>
+          ${p.erro ? `<td colspan="2" style="color:#ff6b6b">${esc(p.erro)}</td>` : `<td class="num">${cm(p.e)} / ${cm(p.n)} / ${cm(p.h)}</td>
+          <td>${metodo === "base" ? `${p.fixos}/${p.vetores}` : p.convergencia_h != null ? IDIOMA.t("{h} h", { h: num(p.convergencia_h, 1) }) : IDIOMA.t("não")}</td>`}</tr>`).join("")}
+      </table>
+      ${c.planta != null ? `<p>${IDIOMA.t("Entre partes: até {p} cm em planta e {h} cm em altura.", { p: cm(c.planta), h: cm(c.altura) })}</p>` : ""}
+      <p class="tenue">${IDIOMA.t("Mostra quanto o resultado depende da hora. Não apanha o que é igual em todas as partes, como uma altura de antena errada.")}</p>`;
+  }
+
+  async function calcularPartes(metodo) {
+    E.ocupado = "partes-" + metodo; desenharPainel();
+    try {
+      const r = await pedir("/api/gnss/partes", { projeto: PROJETO, id: E.atual, metodo });
+      substituir(r.sessao);
+      aviso(IDIOMA.t("Controlo por partes calculado."), "ok");
+    } catch (e) { aviso(e.message, "erro"); }
+    E.ocupado = false; desenharPainel();
   }
 
   function resultadoBase(b, sessaoAtual) {
@@ -567,11 +711,47 @@
         <tr><th>${IDIOMA.t("Latitude")}</th><td>${esc(gms(b.lat))}</td></tr>
         <tr><th>${IDIOMA.t("Longitude")}</th><td>${esc(gms(b.lon))}</td></tr>
         <tr><th>${IDIOMA.t("h elipsoidal")}</th><td>${num(b.h)} m</td></tr>
+        ${linhasAltitude(b)}
         <tr><th>${IDIOMA.t("E / N (EPSG {epsg})", { epsg: b.epsg })}</th><td>${num(b.e)} / ${num(b.n)}</td></tr>
         <tr><th>σ E / N / h</th><td>${IDIOMA.t("{s} / {s2} / {s3} mm", { s: mm(s[0]), s2: mm(s[1]), s3: mm(s[2]) })}</td></tr>
         ${d ? `<tr><th>Δ E / N / h</th><td>${num(d.e)} / ${num(d.n)} / ${num(d.h)} m</td></tr>
         <tr><th>${IDIOMA.t("Δ horizontal")}</th><td><b>${num(d.horizontal)} m</b> <span class="tenue">${b.antes?.origem === "utilizador" ? IDIOMA.t("(antes: posição do campo)") : IDIOMA.t("(antes: cabeçalho)")}</span></td></tr>` : ""}
-      </table>`;
+      </table>
+      ${(b.vetores || []).filter((v) => v.ok).length > 2 && !aj.nota ? [...puxa].map((k) => `<div class="botoes"><button data-tirar="${esc(k)}" ${E.ocupado ? "disabled" : ""} title="${IDIOMA.t("Desmarca a estação, volta a processar e diz quanto mudou")}">${IDIOMA.t("Tirar {codigo} e processar de novo", { codigo: esc(k) })}</button></div>`).join("") : ""}
+      ${blocoSugestoes(b, sessaoAtual)}
+      ${blocoPartes(b, "base")}`;
+  }
+
+  /* cortes sugeridos pelos resíduos (gnss_sugestoes.py): ensaiam-se antes de se aplicarem */
+  function blocoSugestoes(b, s) {
+    if (!(b.sugestoes || []).length) return "";
+    const cm = (v) => (v == null ? "—" : num(v * 100, 1));
+    const raz = { fase: IDIOMA.t("resíduo da fase alto"), saltos: IDIOMA.t("saltos de ciclo") };
+    const x = E.ensaios[s.id]?.processada === b.processada ? E.ensaios[s.id] : null, r = x?.ensaio;
+    const lado = (e) => `${IDIOMA.t("{a} de {b} fixos", { a: e.fixos, b: e.vetores })} · ${cm(e.discordancia)} cm`;
+    return `<div id="sugestoes-cortes"><h3 style="margin:12px 0 4px">${IDIOMA.t("Satélites suspeitos")}</h3>
+      <p class="tenue">${IDIOMA.t("Os vetores não concordam bem e estes satélites têm maus dados. Cortar nem sempre melhora: experimente e compare.")}</p>
+      <table class="dados">${b.sugestoes.map((c) => `<tr><td><b>${esc(c.sat)}</b></td>
+        <td>${c.inicio ? esc(hms(c.inicio)) : IDIOMA.t("início")} – ${c.fim ? esc(hms(c.fim)) : IDIOMA.t("fim")}</td><td>${c.razoes.map((k) => esc(raz[k] || k)).join(", ")}</td></tr>`).join("")}</table>
+      ${r ? `<table class="dados"><tr><th></th><th>${IDIOMA.t("Vetores · maior discordância")}</th></tr>
+          <tr><th>${IDIOMA.t("Como está")}</th><td>${lado(r.antes)}</td></tr><tr><th>${IDIOMA.t("Com os cortes")}</th><td>${lado(r.depois)}</td></tr>
+          ${r.delta ? `<tr><th>${IDIOMA.t("A base muda E/N/h")}</th><td>${cm(r.delta.e)} / ${cm(r.delta.n)} / ${cm(r.delta.h)} cm</td></tr>` : ""}</table>
+        <p>${r.melhor ? "✓ " + IDIOMA.t("Os vetores concordam bem melhor: recomenda-se aplicar.") : "✗ " + IDIOMA.t("Não melhorou: recomenda-se deixar como está.")}</p>` : ""}
+      <div class="botoes">${r ? `<button id="btn-aplicar-cortes" class="${r.melhor ? "principal" : "fantasma"}" ${E.ocupado ? "disabled" : ""}>${r.melhor ? IDIOMA.t("Aplicar os cortes") : IDIOMA.t("Aplicar mesmo assim")}</button>`
+        : `<button id="btn-ensaiar-cortes" ${E.ocupado ? "disabled" : ""}>${E.ocupado === "ensaio" ? IDIOMA.t("A experimentar…") : IDIOMA.t("Experimentar sem eles")}</button>`}</div></div>`;
+  }
+
+  async function ensaiarCortes() {
+    const s = sessao();
+    E.ocupado = "ensaio"; desenharPainel();
+    try { E.ensaios[s.id] = { ...(await pedir("/api/gnss/ensaiar_cortes", { projeto: PROJETO, id: s.id })), processada: s.base.processada }; }
+    catch (e) { aviso(e.message, "erro"); }
+    E.ocupado = false; desenharPainel();
+  }
+
+  async function aplicarCortes() {
+    await mudarOpcoes({ cortes: E.ensaios[E.atual].cortes });
+    await processar();
   }
 
   /* ---------------------------------------------------------------- rovers (fase 3: gnss_rover.py) */
@@ -590,7 +770,7 @@
     $("s-base")?.addEventListener("change", (ev) => ev.target.value && alterar({ base_id: ev.target.value }, true));
   }
 
-  const NOMES_FONTE = () => ({ triangulacao: IDIOMA.t("triangulação"), ppp: IDIOMA.t("PPP do Vértice"), ibge: IDIOMA.t("IBGE-PPP") });
+  const NOMES_FONTE = () => ({ triangulacao: IDIOMA.t("triangulação"), ppp: IDIOMA.t("PPP do Vértice"), ibge: IDIOMA.t("IBGE-PPP"), rede: IDIOMA.t("rede de bases"), fixa: IDIOMA.t("coordenada conhecida") });
   const solucao = (r) => (!r ? "—" : r.solucao === "dgps" ? `<span style="color:#ff6b6b">${IDIOMA.t("DGPS (código)")}</span>`
     : r.q === 1 ? IDIOMA.t("fixa") : `<span style="color:#ffb347">${IDIOMA.t("flutuante")}</span>`);
 
@@ -601,9 +781,9 @@
     const cm = (v) => (v == null ? "—" : num(v * 100, 1));
     return `<section><h2>${IDIOMA.t("Ponto (rover)")}</h2>
       <p class="tenue">${base ? (cb ? IDIOMA.t("Base {nome}: coordenada pelo {fonte} (escolhe-se na sessão da base).", { nome: base.nome, fonte: NOMES_FONTE()[cb.fonte] || cb.fonte })
-        : IDIOMA.t("A base {nome} ainda não tem coordenada: processe-a primeiro.", { nome: base.nome })) : IDIOMA.t("Escolha a sessão da base deste rover.")}</p>
+        : IDIOMA.t("A base {nome} ainda não tem coordenada: processe-a ou escreva a coordenada conhecida.", { nome: base.nome })) : IDIOMA.t("Escolha a sessão da base deste rover.")}</p>
       <div class="botoes"><button id="btn-rover" class="principal" ${base && cb && !E.ocupado ? "" : "disabled"} title="${IDIOMA.t("Vetor do RTKLIB da base (fixa) para este ponto, com a confirmação pelo código diferencial")}">${E.ocupado === "rover" ? IDIOMA.t("A processar…") : IDIOMA.t("Processar o rover")}</button>
-        ${base && (base.base || base.ppp) ? `<button id="btn-relatorio" title="${IDIOMA.t("Relatório da base com os pontos do rover")}">${IDIOMA.t("Relatório…")}</button>` : ""}</div>
+        ${base && (base.base || base.ppp || base.fixa) ? `<button id="btn-relatorio" title="${IDIOMA.t("Relatório da base com os pontos do rover")}">${IDIOMA.t("Relatório…")}</button>` : ""}</div>
       ${s.rover_erro && !r ? `<div class="alerta">⚠ ${esc(s.rover_erro)}</div>` : ""}
       ${r ? `${resumoOpcoes(r, s)}
         ${(r.avisos || []).map((x) => `<div class="alerta">⚠ ${esc(x)}</div>`).join("")}
@@ -615,6 +795,7 @@
           ${p ? `<tr><th>${IDIOMA.t("Latitude")}</th><td>${esc(gms(p.lat))}</td></tr>
           <tr><th>${IDIOMA.t("Longitude")}</th><td>${esc(gms(p.lon))}</td></tr>
           <tr><th>${IDIOMA.t("h elipsoidal")}</th><td>${num(p.h)} m</td></tr>
+          ${linhasAltitude(p)}
           <tr><th>${IDIOMA.t("E / N (EPSG {epsg})", { epsg: p.epsg })}</th><td><b>${num(p.e)} / ${num(p.n)}</b></td></tr>
           <tr><th>σ E / N / h</th><td>${IDIOMA.t("{s} / {s2} / {s3} cm", { s: cm(sg[0]), s2: cm(sg[1]), s3: cm(sg[2]) })} <span class="tenue">${p.sigma_base_enu ? IDIOMA.t("(vetor {a} / {b} / {c} cm + base)", { a: cm(sv[0]), b: cm(sv[1]), c: cm(sv[2]) }) : IDIOMA.t("(só o vetor)")}</span></td></tr>` : ""}
         </table>` : `<p class="tenue">${IDIOMA.t("Calcula o ponto com um vetor da base (fixa) para o rover, na janela em que os dois gravaram.")}</p>`}
@@ -625,10 +806,11 @@
     const lista = roversDe(s);
     if (!lista.length) return "";
     const cb = s.coord_base_rovers, esc2 = s.coord_rovers || "auto", nomes = NOMES_FONTE();
-    const ops = [["auto", IDIOMA.t("Automático (IBGE-PPP, senão triangulação, senão PPP)")], ["triangulacao", nomes.triangulacao], ["ppp", nomes.ppp], ["ibge", nomes.ibge]];
+    const ops = [["auto", IDIOMA.t("Automático (conhecida, senão IBGE-PPP, triangulação ou PPP)")], ...(s.fixa ? [["fixa", nomes.fixa]] : []), ["triangulacao", nomes.triangulacao], ["ppp", nomes.ppp], ["ibge", nomes.ibge], ...(s.rede ? [["rede", nomes.rede]] : [])];
     return `<section><h2>${IDIOMA.t("Pontos (rovers)")} <span class="folga"></span><button id="btn-rovers" class="principal" ${cb && !E.ocupado ? "" : "disabled"}>${E.ocupado === "rovers" ? IDIOMA.t("A processar…") : IDIOMA.t("Processar todos")}</button></h2>
       <label class="campo">${IDIOMA.t("Coordenada da base para os rovers")}<select id="s-coord-rovers">${ops.map(([v, r]) => `<option value="${v}" ${v === esc2 ? "selected" : ""}>${esc(r)}</option>`).join("")}</select></label>
       <p class="tenue">${cb ? IDIOMA.t("Em uso: {fonte} · E {e} · N {n} · h {h} m. Mudar a escolha muda logo os pontos (não é preciso processar de novo).", { fonte: nomes[cb.fonte] || cb.fonte, e: num(cb.e), n: num(cb.n), h: num(cb.h) }) : IDIOMA.t("A base ainda não tem essa coordenada.")}</p>
+      ${esc2 === "rede" && cb?.fonte !== "rede" ? `<div class="alerta">⚠ ${IDIOMA.t("A base ou uma coordenada conhecida mudou depois da rede: usa-se a triangulação até ajustar a rede outra vez.")}</div>` : ""}
       <table class="dados"><tr><th>${IDIOMA.t("Ponto")}</th><th>${IDIOMA.t("Solução")}</th><th class="num">E / N / h (m)</th><th class="num">${IDIOMA.t("σ planta / h (cm)")}</th></tr>
         ${cb ? `<tr><td><b>${esc(s.nome)}</b> <span class="tenue">${IDIOMA.t("base")}</span></td><td>${esc(nomes[cb.fonte] || cb.fonte)}</td><td class="num">${num(cb.e)}<br>${num(cb.n)}<br>${num(cb.h)}</td>
           <td class="num">${cb.sigma_enu ? `${num(Math.hypot(cb.sigma_enu[0], cb.sigma_enu[1]) * 100, 1)} / ${num(cb.sigma_enu[2] * 100, 1)}` : "—"}</td></tr>` : ""}
@@ -657,6 +839,107 @@
     E.ocupado = false; desenharLista(); desenharPainel();
   }
 
+  async function tirarEstacao(codigo) {
+    const s = sessao(), a = s.base;
+    await alterar({ estacoes: (s.estacoes || []).filter((e) => e.codigo !== codigo) });
+    await processar();
+    const b = E.sessoes.find((x) => x.id === s.id)?.base;
+    if (!b || b.processada === a.processada && b.vetores.length === a.vetores.length || b.epsg !== a.epsg) return;
+    const cm = (v) => num(v * 100, 1);
+    aviso(IDIOMA.t("Sem {codigo} a base mudou {e} / {n} / {h} cm (E/N/h).", { codigo, e: cm(b.e - a.e), n: cm(b.n - a.n), h: cm(b.h - a.h) }), "ok");
+  }
+
+  // todas as bases com estações marcadas, uma a uma: descarrega o que falta e processa a triangulação
+  /* ---------------------------------------------------------------- rede de bases (gnss_rede.py) */
+  function painelRede(el) {
+    const rd = E.rede || { bases: [], pares: [], ultima: null }, u = rd.ultima, nome = (id) => sessaoPorId(id)?.nome || "?";
+    const c1 = (v) => num(v * 100, 1), enu = (v) => (v ? `${c1(v[0])}<br>${c1(v[1])}<br>${c1(v[2])}` : "—");
+    const reoc = rd.reocupacoes || [], chave = (r) => `${r.a}|${r.b}`;
+    const comPar = new Set([...rd.pares, ...reoc].flatMap((p) => [p.a, p.b]));
+    if (!E.redeMesmos) E.redeMesmos = new Set((u?.reocupacoes || []).map(chave));
+    if (!E.redeIds) E.redeIds = new Set(u ? u.bases.map((b) => b.id) : comPar);
+    const sel = [...E.redeIds].filter((id) => comPar.has(id));
+    const ibge = u ? u.bases.filter((b) => sessaoPorId(b.id)?.coord_base_rovers?.fonte === "ibge").map((b) => b.nome) : [];
+    const fracas = (u?.bases || []).filter((b) => b.fraca).map((b) => b.nome);
+    const mau = u?.chi2 && u.chi2.valor > u.chi2.sup;
+    el.innerHTML = `<section><h2>${IDIOMA.t("Rede de bases")}</h2>
+      <p class="tenue">${IDIOMA.t("Liga as bases que gravaram ao mesmo tempo com vetores curtos e ajusta tudo junto, com as estações oficiais fixas. As bases ficam coerentes entre si; a posição absoluta melhora pouco.")}</p>
+      ${rd.bases.length < 2 ? `<div class="alerta">⚠ ${IDIOMA.t("São precisas duas bases, com triangulação ou com coordenada conhecida.")}</div>`
+        : !rd.pares.length && !reoc.length ? `<div class="alerta">⚠ ${IDIOMA.t("Nenhum par destas bases gravou ao mesmo tempo durante 20 min a menos de 50 km.")}</div>`
+        : `${rd.bases.map((id) => `<label class="linha" style="display:block"><input type="checkbox" data-rede="${esc(id)}" ${E.redeIds.has(id) && comPar.has(id) ? "checked" : ""} ${comPar.has(id) ? "" : "disabled"}> ${esc(nome(id))}${comPar.has(id) ? "" : ` <span class="tenue">${IDIOMA.t("(sem ligação às outras)")}</span>`}${(rd.fixas || []).includes(id) ? ` <span class="tenue">${IDIOMA.t("· fixa")}</span>` : ""}</label>`).join("")}
+        ${reoc.length ? `<p class="tenue">${IDIOMA.t("São o mesmo ponto, ocupado em dias diferentes? Marque só se for o mesmo marco: a rede junta as ocupações num só ponto.")}</p>
+        ${reoc.map((r) => `<label class="linha" style="display:block"><input type="checkbox" data-mesmo="${esc(chave(r))}" ${E.redeMesmos.has(chave(r)) ? "checked" : ""}> ${esc(nome(r.a))} = ${esc(nome(r.b))} <span class="tenue">${IDIOMA.t("(a {d} cm)", { d: num(r.dist_m * 100, 1) })}</span></label>`).join("")}` : ""}
+        ${!rd.pares.length ? "" : `<table class="dados"><tr><th>${IDIOMA.t("Par")}</th><th class="num">${IDIOMA.t("Distância")}</th><th class="num">${IDIOMA.t("Tempo comum")}</th></tr>
+          ${rd.pares.map((p) => `<tr><td>${esc(nome(p.a))} – ${esc(nome(p.b))}</td><td class="num">${num(p.dist_km, 1)} km</td><td class="num">${esc(minutos(p.comum_s))}</td></tr>`).join("")}</table>`}
+        <div class="botoes"><button id="btn-rede-ajustar" class="principal" ${E.ocupado || sel.length < 2 ? "disabled" : ""}>${E.ocupado === "rede" ? IDIOMA.t("A ajustar…") : IDIOMA.t("Ajustar a rede")}</button></div>`}
+      ${rd.aceite ? `<div class="bom">${IDIOMA.t("As coordenadas da rede estão aceites.")}</div><div class="botoes"><button id="btn-rede-anular" ${E.ocupado ? "disabled" : ""}>${IDIOMA.t("Voltar às coordenadas de antes")}</button></div>` : ""}</section>
+      ${u ? `<section><h2>${IDIOMA.t("Resultado")} <span class="tenue">· ${esc(hora(u.processada))}</span></h2>
+        ${u.caduca ? `<div class="alerta">⚠ ${IDIOMA.t("As bases mudaram desde o ajuste: ajuste a rede outra vez.")}</div>` : ""}
+        ${mau ? `<div class="alerta" id="rede-mau">⚠ ${IDIOMA.t("Os vetores não batem entre si dentro da precisão esperada: pode estar errada uma das triangulações ou um dos vetores entre bases, e a rede espalha esse erro. Reveja-os antes de aceitar; com só duas bases, os resíduos não dizem qual está mal.")}</div>` : ""}
+        ${!fracas.length ? "" : `<div class="alerta" id="rede-fracas">⚠ ${fracas.length === u.bases.length ? IDIOMA.t("Nenhuma destas triangulações passa no seu próprio teste: a rede não corrige isso. Reveja-as antes de aceitar.")
+          : IDIOMA.t("A triangulação destas bases não passa no seu próprio teste, por isso pesa menos na rede: {lista}", { lista: esc(fracas.join(", ")) })}</div>`}
+        ${u.fora.length ? `<div class="alerta">⚠ ${IDIOMA.t("Ficaram de fora, sem vetor fixo: {lista}", { lista: esc(u.fora.join(", ")) })}</div>` : ""}
+        ${ibge.length ? `<div class="alerta">⚠ ${IDIOMA.t("Estas bases usam agora o IBGE-PPP, que não entra na rede; ao aceitar passam a usar a rede: {lista}", { lista: esc(ibge.join(", ")) })}</div>` : ""}
+        <table class="dados" id="rede-bases"><tr><th>${IDIOMA.t("Base")}</th><th class="num">E / N / h (m)</th><th class="num">${IDIOMA.t("rede − triangulação (cm)")}</th><th class="num">σ (cm)</th></tr>
+          ${u.bases.map((b) => `<tr><td>${esc(b.nome)}</td><td class="num">${num(b.e)}<br>${num(b.n)}<br>${num(b.h)}</td><td class="num">${b.delta ? ["e", "n", "h"].map((k) => c1(b.delta[k])).join("<br>") : "—"}</td><td class="num">${b.fixa ? IDIOMA.t("fixa") : b.sigma_enu.map(c1).join("<br>")}</td></tr>`).join("")}</table>
+        ${u.reocupacoes?.length ? `<table class="dados"><tr><th>${IDIOMA.t("Mesmo ponto em dias diferentes")}</th><th class="num" style="white-space:normal">${IDIOMA.t("diferença antes E / N / h (cm)")}</th></tr>
+          ${u.reocupacoes.map((r) => `<tr><td>${esc(r.nomes.join(" – "))}</td><td class="num">${enu(r.dif)}</td></tr>`).join("")}</table>` : ""}
+        ${!u.vetores.length ? "" : `<table class="dados"><tr><th>${IDIOMA.t("Vetor entre bases")}</th><th class="num" style="white-space:normal">${IDIOMA.t("desencontro antes E / N / h (cm)")}</th><th class="num" style="white-space:normal">${IDIOMA.t("resíduo E / N / h (cm)")}</th></tr>
+          ${u.vetores.map((v) => `<tr><td>${esc(v.nomes.join(" – "))}${v.usado ? "" : `<br><span class="tenue">⚠ ${esc(v.erro || "")}</span>`}</td><td class="num">${enu(v.desencontro)}</td><td class="num">${enu(v.residuo)}</td></tr>`).join("")}</table>`}
+        <table class="dados"><tr><th>${IDIOMA.t("Vetor à estação oficial")}</th><th class="num">${IDIOMA.t("resíduo E / N / h (cm)")}</th></tr>
+          ${u.longos.map((l) => `<tr><td>${l.w > 3 ? "⚠ " : ""}${esc(l.estacao)} → ${esc(l.nome)}</td><td class="num">${enu(l.residuo)}</td></tr>`).join("")}</table>
+        ${u.bases.some((b) => b.fixa) ? `<p class="tenue">${IDIOMA.t("As bases com coordenada conhecida ficam fixas; no seu grupo, as estações oficiais só servem de conferência.")}</p>` : ""}
+        <p class="tenue">${u.gl ? `σ₀ ${num(u.sigma0, 2)} · ${IDIOMA.t("{n} graus de liberdade", { n: u.gl })}` : IDIOMA.t("Sem medições a mais para conferir: compare com a triangulação de cada base.")}</p>
+        <div class="botoes"><button id="btn-rede-aceitar" class="principal" ${E.ocupado || u.caduca ? "disabled" : ""} title="${IDIOMA.t("As bases e os seus rovers passam a usar a coordenada da rede; a triangulação fica guardada")}">${mau || (fracas.length && fracas.length === u.bases.length) ? IDIOMA.t("Aceitar mesmo assim") : IDIOMA.t("Aceitar as coordenadas da rede")}</button><button id="btn-rede-relatorio">${IDIOMA.t("Relatório…")}</button></div></section>` : ""}`;
+    el.querySelectorAll("[data-rede]").forEach((x) => x.addEventListener("change", () => { E.redeIds[x.checked ? "add" : "delete"](x.dataset.rede); desenharPainel(); }));
+    el.querySelectorAll("[data-mesmo]").forEach((x) => x.addEventListener("change", () => E.redeMesmos[x.checked ? "add" : "delete"](x.dataset.mesmo)));
+    $("btn-rede-ajustar")?.addEventListener("click", () => pedirRede("ajustar", { ids: sel, mesmos: [...E.redeMesmos].map((k) => k.split("|")) }));
+    $("btn-rede-relatorio")?.addEventListener("click", () => pedir("/api/gnss/rede", { projeto: PROJETO, acao: "relatorio" }).then(() => aviso(IDIOMA.t("Relatório aberto."), "ok")).catch((e) => aviso(e.message, "erro")));
+    $("btn-rede-aceitar")?.addEventListener("click", () => pedirRede("aceitar"));
+    $("btn-rede-anular")?.addEventListener("click", () => pedirRede("anular"));
+  }
+
+  async function abrirRede() {
+    E.atual = "rede"; E.redeIds = null; E.redeMesmos = null;
+    try { E.rede = (await pedir(`/api/gnss/estado?projeto=${encodeURIComponent(PROJETO)}`)).rede; } catch (e) { aviso(e.message, "erro"); }
+    desenharTudo(true);
+  }
+
+  async function pedirRede(acao, mais = {}) {
+    E.ocupado = "rede"; desenharPainel();
+    try {
+      const r = await pedir("/api/gnss/rede", { projeto: PROJETO, acao, ...mais });
+      E.rede = r.rede; E.sessoes = r.sessoes; lerRtk(r);
+      if (acao !== "ajustar") aviso(acao === "aceitar" ? IDIOMA.t("As coordenadas da rede estão aceites.") : IDIOMA.t("Coordenadas de antes repostas."), "ok");
+    } catch (e) { aviso(e.message, "erro"); }
+    E.ocupado = false; desenharTudo(false);
+  }
+
+  async function processarTodas() {
+    const antes = E.atual, bases = E.sessoes.filter((s) => s.papel !== "rover" && (s.estacoes || []).length), erros = [];
+    if (!bases.length) { aviso(IDIOMA.t("Nenhuma base tem estações marcadas."), "erro"); return; }
+    E.ocupado = "todas";
+    const botao = $("btn-todas");
+    botao.disabled = true;
+    for (const [i, s] of bases.entries()) {
+      botao.textContent = IDIOMA.t("A processar {i} de {n}…", { i: i + 1, n: bases.length });
+      desenharPainel();
+      try {
+        const chaves = (s.estacoes || []).every((e) => (s.descargas || []).some((d) => d.codigo === e.codigo && d.estado === "ok"));
+        if (!chaves || !(s.descargas || []).every((d) => d.estado === "ok")) {
+          const r = await pedir("/api/gnss/descarregar", { projeto: PROJETO, id: s.id });
+          substituir(r.sessao);
+        }
+        substituir((await pedir("/api/gnss/processar", { projeto: PROJETO, id: s.id })).sessao);
+      } catch (e) { if (e.dados?.sessao) substituir(e.dados.sessao); erros.push(`${s.nome}: ${e.message}`); }
+    }
+    E.ocupado = false; E.atual = antes;
+    botao.disabled = false; botao.textContent = IDIOMA.t("Processar todas as bases");
+    await carregar(true);
+    aviso(IDIOMA.t("Bases processadas: {ok} de {n}.", { ok: bases.length - erros.length, n: bases.length }), erros.length ? "erro" : "ok");
+    erros.forEach((x) => aviso(x, "erro"));
+  }
+
   async function processar() {
     E.ocupado = "processar"; desenharPainel();
     try {
@@ -666,6 +949,23 @@
       aviso(IDIOMA.t("Base processada."), "ok");
     } catch (e) { if (e.dados?.sessao) substituir(e.dados.sessao); aviso(e.message, "erro"); }
     E.ocupado = false; desenharPainel();
+  }
+
+  // já saíram as órbitas finais para algum PPP feito com as rápidas? (em segundo plano, ao abrir a página)
+  async function procurarFinais() {
+    if (!E.sessoes.some((s) => (s.ppp?.produtos || []).some((x) => x.qualidade !== "final"))) return;
+    try { E.finais = new Set((await pedir("/api/gnss/finais", { projeto: PROJETO })).ids); } catch { return; }
+    if (E.finais.size && !E.ocupado) { desenharLista(); if (E.finais.has(E.atual)) desenharPainel(); }
+  }
+
+  async function calcularComFinais() {
+    const id = E.atual, a = sessao().ppp;
+    await calcularPpp();
+    const q = E.sessoes.find((s) => s.id === id)?.ppp;
+    if (!q || q === a || (q.produtos || []).some((x) => x.qualidade !== "final") || q.epsg !== a.epsg) return;
+    E.finais.delete(id); desenharLista(); desenharPainel();
+    const cm = (v) => num(v * 100, 1);
+    aviso(IDIOMA.t("Com as órbitas finais o PPP mudou {e} / {n} / {h} cm (E/N/h).", { e: cm(q.e - a.e), n: cm(q.n - a.n), h: cm(q.h - a.h) }), "ok");
   }
 
   async function calcularPpp() {
@@ -747,7 +1047,7 @@
   const NOMES_SOL = () => ({ fixo: IDIOMA.t("fixa"), flutuante: IDIOMA.t("flutuante"), dgps: "DGPS", autonomo: IDIOMA.t("autónoma") });
   const cm = (v) => (v == null ? "—" : num(v * 100, 1));
   const lista10 = (l) => (l.length > 10 ? IDIOMA.t("{lista} e mais {n}", { lista: l.slice(0, 10).join(", "), n: l.length - 10 }) : l.join(", "));
-  const lerRtk = (r) => { E.rtk = r.rtk || E.rtk; E.pontos = r.pontos || E.pontos; };
+  const lerRtk = (r) => { E.rtk = r.rtk || E.rtk; E.pontos = r.pontos || E.pontos; E.altitudes = r.altitudes || E.altitudes; };
 
   function painelRtk(el) {
     const lev = E.rtk.find((r) => "rtk:" + r.id === E.atual);
@@ -802,17 +1102,23 @@
   }
 
   function painelSaidas(el) {
-    const P = E.pontos, sol = NOMES_SOL();
+    const P = E.pontos, sol = NOMES_SOL(), A = E.altitudes || {};
+    const op = (v, atual, texto) => `<option value="${v}" ${v === atual ? "selected" : ""}>${texto}</option>`;
     const orig = { base: IDIOMA.t("base"), rover: IDIOMA.t("rover"), rtk: "RTK" };
     el.innerHTML = `<section><h2>${IDIOMA.t("Pontos finais")}</h2>
       <p class="tenue">${IDIOMA.t("Bases (coordenada escolhida para os rovers), rovers e pontos RTK transladados. Método do SIGEF: PG1 estático, PG8 DGPS, PG6 RTK, PG9 PPP.")}</p>
+      <div class="duas">
+        <label class="campo">${IDIOMA.t("Z do TXT e dos pontos")}<select id="sai-cota">${op("h", A.cota, IDIOMA.t("Altura elipsoidal (h)"))}${op("H", A.cota, IDIOMA.t("Altitude (geoide)"))}</select></label>
+        <label class="campo">${IDIOMA.t("Geoide no Brasil")}<select id="sai-geoide">${op("auto", A.modelo, IDIOMA.t("Automático (hgeoHNOR2025)"))}${op("hgeoHNOR2020", A.modelo, "hgeoHNOR2020")}</select></label>
+      </div>
+      <p class="tenue">${IDIOMA.t("O CSV leva sempre as duas. O SIGEF pede a altura elipsoidal: não envie altitudes para os pontos que vão para lá.")}</p>
       <div class="botoes"><button id="sai-csv" ${P.length ? "" : "disabled"}>${IDIOMA.t("Exportar CSV")}</button><button id="sai-txt" ${P.length ? "" : "disabled"}>${IDIOMA.t("Exportar TXT")}</button>
         <button id="sai-pontos" class="principal" ${P.length ? "" : "disabled"} title="${IDIOMA.t("Entram como uma importação \"GNSS\": um novo envio substitui o anterior")}">${IDIOMA.t("Enviar para os pontos do projeto")}</button>
         <button id="sai-sigef" ${P.length ? "" : "disabled"} title="${IDIOMA.t("Os σ e o método de cada ponto vão para o SIGEF: os vértices criados nesses pontos ficam com eles")}">${IDIOMA.t("Enviar para o SIGEF")}</button></div>
       ${P.length ? `<table class="dados" style="margin-top:8px"><tr><th>${IDIOMA.t("Ponto")}</th><th>${IDIOMA.t("Método")}</th><th class="num">E / N / h (m)</th><th class="num">${IDIOMA.t("σ planta / h (cm)")}</th></tr>
         ${P.map((p) => `<tr><td>${esc(p.nome)}<br><span class="tenue">${esc(orig[p.origem] || p.origem)}${p.solucao ? " · " + esc(sol[p.solucao] || NOMES_FONTE()[p.solucao] || p.solucao) : ""}</span></td>
           <td>${esc(p.metodo)}${p.avisos.length ? ` <span title="${esc(p.avisos.join(" · "))}">⚠</span>` : ""}</td>
-          <td class="num">${num(p.e)}<br>${num(p.n)}<br>${num(p.h)}</td>
+          <td class="num">${num(p.e)}<br>${num(p.n)}<br>${num(p.h)}${p.altitude ? `<br><b title="${IDIOMA.t("Altitude ({datum})", { datum: esc(p.altitude.datum) })} · ${esc(p.altitude.modelo)}">${num(p.altitude.H)}</b>` : ""}</td>
           <td class="num">${p.sigma ? `${cm(Math.hypot(p.sigma[0], p.sigma[1]))} / ${cm(p.sigma[2])}` : "—"}</td></tr>`).join("")}</table>`
         : `<p class="suave">${IDIOMA.t("Ainda não há pontos GNSS: processe uma base, os rovers ou importe RTK.")}</p>`}</section>`;
     const saida = async (acao) => {
@@ -828,6 +1134,15 @@
         }
       } catch (e) { aviso(e.message, "erro"); }
     };
+    const mudar = async (campos) => {
+      try {
+        const r = await pedir("/api/gnss/altitudes", { projeto: PROJETO, ...campos });
+        E.sessoes = r.sessoes; lerRtk(r);
+      } catch (e) { aviso(e.message, "erro"); }
+      desenharPainel();
+    };
+    $("sai-cota").addEventListener("change", (ev) => mudar({ cota: ev.target.value }));
+    $("sai-geoide").addEventListener("change", (ev) => mudar({ modelo: ev.target.value }));
     ["csv", "txt", "pontos", "sigef"].forEach((a) => $("sai-" + a).addEventListener("click", () => saida(a)));
   }
 
@@ -843,11 +1158,13 @@
       },
     });
     $("btn-importar").addEventListener("click", importar);
+    $("btn-todas").addEventListener("click", processarTodas);
+    $("btn-rede").addEventListener("click", abrirRede);
     $("lista-sessoes").addEventListener("click", (ev) => { const d = ev.target.closest(".sessao"); if (d) selecionar(d.dataset.id); });
     $("lista-rtk").addEventListener("click", (ev) => { const d = ev.target.closest(".sessao"); if (d) selecionar(d.dataset.id); });
     $("btn-rtk").addEventListener("click", importarRtk);
     $("btn-saidas").addEventListener("click", () => { E.atual = "saidas"; carregar(true).catch((e) => aviso(e.message, "erro")); });
-    carregar(false).catch((e) => aviso(e.message, "erro"));
+    carregar(false).then(procurarFinais).catch((e) => aviso(e.message, "erro"));
   });
 
   window.GNSS = { estado: () => E, recarregar: carregar, selecionar };

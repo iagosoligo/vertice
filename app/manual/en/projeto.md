@@ -34,7 +34,7 @@ the plan. On the plan, the group higher up wins.
 
 ## Google Earth
 
-**Export KML** saves the points, the profile lines and the contours to the outputs folder, clamped to the Google Earth
+**Export KML** saves the points, the Office drawing, the SIGEF parcels, the profile lines and the contours to the outputs folder, clamped to the Google Earth
 terrain. It needs the project's coordinate system.
 
 ## Settings (⚙)

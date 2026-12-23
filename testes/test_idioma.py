@@ -243,6 +243,17 @@ class FicheirosProduzidos(unittest.TestCase):
         self.assertTrue(any("Length 100.00 m" in s for s in en), en)    # números com ponto
         self.assertFalse([s for s in en if "Perfil" in s or "Cotas" in s], en)
 
+    def test_transversais_dxf_seguem_a_pagina(self):
+        """As áreas das transversais no DXF são as da página (com o sentido escolhido), não um cálculo à parte."""
+        import perfis_dxf
+        idioma.escolher("pt-PT")
+        t = {"pk": 0, "linha": [[0, -10], [0, 10]], "esq": 10, "dir": 10, "serieAtual": [[0, 12], [20, 12]], "serieRef": [[0, 10], [20, 10]]}
+        for areas, texto in ((None, "Corte 40.00 m² · Aterro 0.00 m²"), ({"corte": 0, "aterro": 40}, "Corte 0.00 m² · Aterro 40.00 m²")):
+            P = {"nome": "P1", "comprimento": 100, "serieAtual": [[0, 12], [100, 12]], "linha": [[0, 0], [100, 0]], "transversais": [{**t, "areasRef": areas}]}
+            pasta = self.tmp / ("a" if areas else "b")
+            r = perfis_dxf.exportar(P, pasta, "base", {})
+            self.assertIn(texto, [s for arq in r["arquivos"] for s in self._textos(pasta / arq)])
+
     def test_rotunda_dxf(self):
         import rotunda_dxf
         R = {"nome": "", "centro": [0, 0], "Re": 20, "Ri": 12, "Rg": 8, "arcos": [{"a0": 0, "a1": 300}], "ramos": []}

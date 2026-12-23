@@ -43,6 +43,7 @@ class Ambiente:
         appdata.mkdir()
         os.environ["APPDATA"] = str(appdata)
         os.environ["VERTICE_PERFIL_PASTA"] = str(appdata / "Vertice")
+        os.environ["VERTICE_SEM_PREPARAR"] = "1"          # o GNSS não descarrega ferramentas durante os testes
         os.environ["VERTICE_SIGEF_CREDENCIADO"] = str(appdata / "Vertice" / "sigef_credenciado.json")
         (appdata / "Vertice").mkdir()
         (appdata / "Vertice" / "idioma.json").write_text('{"idioma": "pt-PT"}', "utf-8")   # os testes correm em pt-PT

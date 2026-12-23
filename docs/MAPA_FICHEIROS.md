@@ -143,6 +143,12 @@
 | `gnss_opcoes.py` | 9 | Opções de processamento da sessão (também os cortes de satélites): validar, regras do Automático (só GPS; ionosfera/troposfera pelo comprimento do vetor; intervalo), janela, altura (ARP, centro de fase, inclinada, PCO à mão). |
 | `gnss_verificar.py` | 9 | Verificação dos dados: posição simples ao longo da sessão, antena parada ou não (limites que crescem com o ruído), períodos parados, falhas, satélites. |
 | `gnss_satelites.py` | 6 | Mapa satélites × tempo de uma sessão (sinal por coluna, saltos de ciclo pelo LLI ou pela combinação livre da geometria), com cache em `gnss/satelites/`. |
+| `gnss_partes.py` | 4 | Controlo por partes: a sessão calculada em 2 ou 3 pedaços com as opções do resultado (triangulação ou PPP) e a diferença de cada um. |
+| `geoide.py` | 9 | Altitude = h − ondulação: hgeoHNOR2025/2020 (IBGE) e GeodPT08 (DGT); preparar as grelhas (`gnss_dados/geoide/*.npz`), interpolar e σ. |
+| `gnss_rede.py` | 14 | Ajuste em rede de várias bases: pares simultâneos, vetores curtos independentes, o mesmo marco em dias diferentes, MMQ com as estações fixas, aceitar e voltar atrás. |
+| `gnss_sugestoes.py` | 9 | Satélites suspeitos pelos resíduos do RTKLIB (`.stat`), cortes sugeridos e comparação com/sem eles. |
+| `gnss_vizinhas.py` | 6 | Correção do PPP em SIRGAS2000 pelas RBMC vizinhas (PPP do dia inteiro de cada uma, oficial − PPP, só em planta), com cache. |
+| `gnss_bancada.py` | 7 | Bancada de validação (linha de comandos): estações RBMC como pontos desconhecidos, várias durações, erro contra a coordenada oficial, CSV. |
 | `gnss_rtk.py` | 13 | Fase 4: ler o CSV dos RTK (coletora ou simples), agrupar pela base, ligar à base processada, Δ = base corrigida − base do RTK e pontos transladados. |
 | `gnss_saidas.py` | 5 | Fase 4: pontos finais (bases, rovers, RTK) com o método do SIGEF e os σ; exportar CSV/TXT, enviar para os pontos do projeto e para o SIGEF. |
 | `gnss_rover.py` | 12 | Fase 3: pontos do rover contra a base do utilizador: sugerir a base ao importar, coordenada da base (triangulação/PPP/IBGE-PPP), vetor com confirmação pelo DGPS → `sessao.rover`, ponto = base + vetor. |
@@ -303,6 +309,11 @@
 | `testes/test_voos.py` | Planeador de Voos: motor do plano sem projeto, caminhos longos, dados v2, sistema, calcular, exportar e renomear, voos em área, formas de ficheiro/CAD, importar os planos da Fotogrametria, as zonas UAS por país (ED-269/ED-318, FRZ do Brasil, altura do voo) e os municípios do IBGE. |
 | `testes/test_gnss.py` | Separador GNSS: coordenadas e tempo, leitor de RINEX, estações, descargas (sem rede), preparar e servidor. |
 | `testes/test_gnss_satelites.py` | GNSS: mapa satélites × tempo (sinal, presença, saltos), cortes nas opções, no RINEX filtrado e no vetor, rota e cache. |
+| `testes/test_geoide.py` | Geoide: interpolação, zonas (Santana/Imbituba), σ, saídas do GNSS com altitude; Portugal contra a tabela da ReNEP. |
+| `testes/test_gnss_rede.py` | GNSS: rede de bases (pares, coerência, pesos, mesmo marco em dias diferentes, recusas, rota de ajustar/aceitar/anular, relatório). |
+| `testes/test_gnss_sugestoes.py` | GNSS: cortes sugeridos (períodos, só num vetor, satélites que têm de sobrar), regra do «melhor» e rota do ensaio. |
+| `testes/test_gnss_vizinhas.py` | GNSS: correção do PPP pelas vizinhas (pesos, estações de fora, altura intacta), cobertura e renovação das efemérides transmitidas. |
+| `testes/test_gnss_partes.py` | GNSS: controlo por partes (divisão, opções do resultado, partes sem solução, rota, relatório) e a bancada (janelas, resumo). |
 | `testes/test_gnss_rtk.py` | GNSS fase 4: ler os CSV dos RTK, translação, rotas (importar, alterar, apagar, relatório) e saídas (CSV/TXT, pontos do projeto, SIGEF). |
 | `testes/test_gnss_rover.py` | GNSS fase 3: sugerir a base, importar em lote, processar rovers (RTKLIB falso), mudar a coordenada da base, fase incoerente → DGPS, erros, relatório, sinal médio, verificação com ruído e o vetor zero real. |
 | `testes/test_gnss_opcoes.py` | GNSS: opções de processamento (validar, Automático, janela, alturas), verificação (séries inventadas e a IGP0 real) e convergência do PPP. |

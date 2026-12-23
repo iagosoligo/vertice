@@ -94,6 +94,18 @@ def desprojetar(e, n, epsg):
     return lat, lon
 
 
+def desprojetar_varios(en, epsg):
+    """[(lat, lon)] de uma lista de (E, N), numa só transformação."""
+    from osgeo import osr
+    alvo = osr.SpatialReference()
+    alvo.ImportFromEPSG(int(epsg))
+    geo = alvo.CloneGeogCS()
+    for s in (alvo, geo):
+        s.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+    r = osr.CoordinateTransformation(alvo, geo).TransformPoints([(float(e), float(n)) for e, n in en])
+    return [(p[1], p[0]) for p in r]
+
+
 def epsg_saida(lat, lon, rede, epsg_projeto=None, referencial=None):
     """O sistema projetado da saída: o do projeto, se servir para o referencial (PT-TM06 para o ETRS89, PTRA08-UTM para
     a Madeira e os Açores, UTM do SIRGAS2000 para a RBMC); senão o próprio do referencial e do fuso."""

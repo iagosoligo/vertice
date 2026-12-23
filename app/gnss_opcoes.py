@@ -35,7 +35,7 @@ INTERVALOS = (1, 2, 5, 10, 15, 30, 60)
 PADRAO = {"sistemas": "auto", "elmask": "auto", "intervalo": "auto", "inicio": None, "fim": None,
           "ionosfera": "auto", "troposfera": "auto", "ambiguidades": "auto", "ratio": 3.0,
           "altura_ref": "arp", "raio": None, "borda": None, "pco": None, "ignorar_movimento": False, "cortes": [],
-          "velocidades": "auto"}
+          "velocidades": "auto", "vizinhas": True}
 VELOCIDADES = ("auto", "VEMOS2022", "VEMOS2009")
 MAX_CORTES = 500
 
@@ -96,6 +96,8 @@ def normalizar(pedido, atuais=None):
             if p["velocidades"] not in VELOCIDADES:
                 raise ValueError
             o["velocidades"] = p["velocidades"]
+        if "vizinhas" in p:
+            o["vizinhas"] = bool(p["vizinhas"])
     except ErroOpcoes:
         raise
     except (TypeError, ValueError):

@@ -7,14 +7,9 @@ siempre en tiempo GPS.
 
 ## Antes de empezar
 
-Cada ordenador necesita, una vez y con internet, las herramientas y las listas de estaciones:
-
-```
-python gnss_preparar.py --tudo
-```
-
-Mientras falte algo, la página muestra una franja con este comando. La pestaña es un módulo opcional
-(⚙ → Módulos → GNSS).
+El GNSS necesita algunas herramientas y listas (RTKLIB, antenas, estaciones, geoide). El instalador ya trae casi todo; lo que
+falte se descarga solo la primera vez que abre esta pestaña, con internet (unos 60 MB). Una franja muestra el avance; si
+falla, pulse **Intentar de nuevo**. La pestaña es un módulo opcional (⚙ → Módulos → GNSS).
 
 ## Importar una sesión
 
@@ -64,6 +59,14 @@ naranja 30–40, rojo < 30 dB-Hz), los trazos blancos son saltos de ciclo y las 
 RINEX al procesar de nuevo (la base, el PPP o el rover; en el rover también los cortes de la base); el archivo original
 no cambia. Solo para RINEX 3.
 
+## Coordenada conocida de la base
+
+Si ya tiene la coordenada del hito (monografía, IBGE-PPP, trabajo anterior), escriba el E, el N y la altura en **Coordenada
+conocida** y pulse **Fijar la base**. No necesita triangulación ni PPP: los rovers y los RTK pasan a calcularse a partir de
+ella, y las efemérides se descargan solas. El E y el N van en el sistema indicado; la altura puede ser la elipsoidal o la
+altitud del geoide. Si hay triangulación o PPP, muestra la diferencia, para detectar errores. En **Ajustar en red…**, una base
+así queda fija y las otras se ajustan a ella. **Dejar de fijar** vuelve al cálculo automático.
+
 ## Procesar la base
 
 | Botón | Qué hace |
@@ -79,6 +82,29 @@ una, no hay redundancia.
 
 La **posición usada en campo** (E, N y h elipsoidal) sirve para comparar antes y después; vacía, se usa la de la
 cabecera del RINEX. Con triangulación y PPP hechos, el panel muestra también la diferencia **Triangulación − PPP**.
+
+En Brasil, el PPP se **corrige con las RBMC vecinas**: se calcula el PPP de las estaciones marcadas (o de las 3 más cercanas)
+con el día completo y se descuenta, en planta, la diferencia con las coordenadas oficiales. Sin esto queda un desvío de
+algunos centímetros, del modelo de velocidades. Descarga un archivo por estación; se desactiva en las opciones de procesamiento.
+
+**Ajustar en red…** (en la lista, con dos o más bases procesadas) une las bases que grabaron al mismo tiempo con vectores
+cortos y ajusta todo junto. Las bases quedan coherentes entre sí; la posición absoluta mejora poco. Nada cambia hasta
+**Aceptar las coordenadas de la red**, y **Volver a las coordenadas anteriores** lo deshace. Si avisa que los vectores no
+concuerdan, revise primero las triangulaciones: la red repartiría el error de una entre las otras.
+Si ocupó el **mismo hito en días diferentes**, márquelo: la red une las ocupaciones en un solo punto y muestra cuánto
+diferían (una altura de antena mal escrita se ve aquí). El mapa muestra los vectores e **Informe…** abre el ajuste listo para
+imprimir.
+
+**Procesar todas las bases** (en la lista, con dos o más) triangula cada una, descargando lo que falta.
+Cuando una estación tira mal, **Quitar … y procesar de nuevo** dice cuánto cambió la base sin ella.
+
+**Satélites sospechosos** aparece cuando los vectores no concuerdan o no se fijan y hay satélites con malos datos. **Probar
+sin ellos** calcula de nuevo sin guardar y compara; solo se recomienda aplicar si los vectores concuerdan mucho mejor,
+porque cortar satélites también puede empeorar. Necesita dos estaciones o más.
+
+El **Control por partes**, debajo de cada resultado, calcula la misma sesión en 2 o 3 partes y muestra cuánto se aparta
+cada una del resultado completo. Diferencias grandes indican que la coordenada depende de la hora en que se midió. No
+detecta errores iguales en todas las partes, como una altura de antena equivocada. Necesita 40 min en la triangulación y 2 h en el PPP.
 
 La **Comparación** reúne el PPP, la triangulación y el **IBGE-PPP**: escriba el E, N y h del informe del IBGE para ver
 las diferencias (también van al informe).
@@ -97,7 +123,7 @@ aparece debajo de ella en la lista; la **Función** de cada sesión se cambia en
   ambigüedades mal fijadas o con el rover bajo árboles: el panel muestra la señal L1 del rover y de la base y avisa
   cuando la del rover es mucho más baja.
 - En la base, **Coordenada de la base para los rovers** elige qué coordenada de la base se usa: triangulación, PPP
-  de Vértice o IBGE-PPP escrito a mano (en Automático: IBGE-PPP, si no triangulación, si no PPP). Cambiar la elección
+  de Vértice o IBGE-PPP escrito a mano (en Automático: la conocida; si no, IBGE-PPP, triangulación o PPP). Cambiar la elección
   cambia al momento todos los puntos, sin procesar de nuevo.
 - La tabla **Puntos (rovers)** de la base muestra la base y los puntos, con la solución, E/N/h y σ; el **Informe** de
   la base incluye la sección de los puntos.
@@ -115,6 +141,10 @@ escribir el IBGE-PPP), los puntos la siguen. En un CSV sin la base, escriba E, N
 medido desde una estación de la red, sin base procesada cerca, queda **sin traslación**. El **Informe** muestra el Δ y
 cada punto antes y después.
 
+**Altitudes:** junto a la altura elipsoidal aparece la altitud por el geoide oficial: hgeoHNOR2025 del IBGE en Brasil
+(o el hgeoHNOR2020, para rehacer trabajos antiguos) y GeodPT08 en Portugal continental. El CSV lleva las dos; en el TXT y
+en los puntos del proyecto se elige cuál va en Z. Para el SIGEF es siempre la altura elipsoidal.
+
 **Puntos finales** reúne las bases, los rovers y los puntos RTK, con el método del SIGEF (PG1 estático, PG8 DGPS,
 PG6 RTK, PG9 PPP) y las precisiones:
 - **Exportar CSV / TXT** (en `gnss/saidas/` del proyecto, con punto decimal);
@@ -127,4 +157,4 @@ PG6 RTK, PG9 PPP) y las precisiones:
 - **RBMC:** resultado en SIRGAS2000, época 2000,4 (las estaciones y la base pasan por la época de la sesión con el VEMOS).
 - **ReNEP:** ETRS89 (PT-TM06) en el continente; ITRF93/PTRA08 en Madeira y Azores.
 - **PPP:** SIRGAS2000 en Brasil y ETRS89 en Portugal continental. Los productos finales del IGS salen meses después;
-  hasta entonces se usan los rápidos (diferencia de milímetros).
+  hasta entonces se usan los rápidos (diferencia de milímetros). Cuando salen las finales, Vértice avisa en la sesión, con un botón para calcular de nuevo.

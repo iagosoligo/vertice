@@ -524,3 +524,61 @@ test("voos: linha executada que cruza ou acompanha os voos", () => {
   assert.deepEqual(G.voosExecutados(alvos, [[vll(500, -40), vll(500, 40)], [vll(500, 260), vll(500, 340)]], 50).map((x) => x.id), ["eixo", "ao-lado"]);
   assert.deepEqual(G.voosExecutados(alvos, [], 50), []);
 });
+
+/* ---- volumes e obra: sólidos de valor exato conhecido ---- */
+const BL_OBRA = {
+  plat: { id: "plat", nome: "Plataforma", parametros: [], passos: [{ tipo: "fixo", a: "5", b: "0", codigo: "BORDO" }] },
+  pav: { id: "pav", nome: "Pavimento", parametros: [], passos: [{ tipo: "fixo", a: "5", b: "0", codigo: "BORDO" }],
+         camadas: [{ material: "BB", espessura: "0,1" }, { material: "ABGE", espessura: "0,4" }] },
+  tal: { id: "tal", nome: "Talude", parametros: [{ nome: "arredondamento", valor: 0 }], passos: [{ tipo: "terreno", a: "1", b: "1.5" }] },
+};
+const secObra = (b, z0, ter) => app("seccao_geo").calcularSeccao({ simetrica: true, direita: [{ bloco: b }, { bloco: "tal" }] }, BL_OBRA, z0, ter);
+const areaPol = (p) => p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a[0] * b[1] - a[1] * b[0]; }, 0) / 2;
+
+test("secção: áreas exatas em aterro, corte, encosta e com pavimento", () => {
+  const plano = [[-50, 0], [50, 0]];
+  let a = secObra("plat", 2, plano).areas; perto(a.aterro, 26, 1e-3); perto(a.corte, 0, 1e-9);     // (10 + 16) / 2 · 2
+  a = secObra("plat", -2, plano).areas; perto(a.corte, 24, 1e-3); perto(a.aterro, 0, 1e-9);        // (10 + 14) / 2 · 2
+  a = secObra("plat", 0, [[-50, -5], [50, 5]]).areas;                                              // encosta a 10 %
+  perto(a.corte, 1.25 / 0.9, 1e-3); perto(a.aterro, 1.25 / 0.85, 1e-3);
+  a = secObra("pav", 2, plano).areas; perto(a.aterro, 21, 5e-3); perto(a.materiais.BB, 1, 1e-9); perto(a.materiais.ABGE, 4, 1e-9);
+});
+
+test("volumes por secções: áreas médias, camadas e troço interrompido", () => {
+  const G = app("seccao_geo"), s = (d, corte, aterro, quebra) => ({ d, areas: { corte, aterro, materiais: { BB: 1 } }, quebra });
+  let v = G.volumes([s(0, 10, 0), s(20, 20, 4), s(30, 0, 4)]).at(-1);
+  perto(v.vol_corte, 400, 1e-9); perto(v.vol_aterro, 80, 1e-9); perto(v.vol_materiais.BB, 30, 1e-9);
+  v = G.volumes([s(0, 10, 0), s(50, 10, 0), s(110, 10, 0, true), s(160, 10, 0)]).at(-1);           // rotunda entre 50 e 110
+  perto(v.vol_corte, 1000, 1e-9); perto(v.vol_materiais.BB, 100, 1e-9);
+});
+
+test("rotunda: a malha cobre exatamente o contorno, sem triângulos virados", () => {
+  const G = app("rotunda_geo");
+  const base = { Re: 20, anel: 7, galgavel: 2, comprimento: 20, transversal: 2, plano: { z0: 100, i: 1, dir: 0 } };
+  const ramos = [0, 90, 180, 275].map((az) => ({ az, entrada: 4, saida: 4.5, ilheu: 2, Rentrada: 15, Rsaida: 20 }));
+  for (const rot of [{ ...base, ramos: [] }, { ...base, ramos }]) {
+    const g = G.geometria(rot), m = G.malha(rot, g, 0.5), as = m.tri.map((t) => areaPol(t.map((i) => m.pontos[i])));
+    assert.deepEqual(g.avisos, []); assert.ok(as.every((a) => a > -1e-9));
+    perto(as.reduce((x, y) => x + y, 0), areaPol(G.contorno(g, 0.5)) - Math.PI * 121, 0.1);        // menos o miolo (raio 11)
+  }
+  const g = G.geometria({ ...base, ramos: [] });
+  perto(G.cota(base, g, 13, 0), 100 - 0.13, 1e-9); perto(G.cota(base, g, 20, 0), 100 - 0.2 - 0.14, 1e-9);
+});
+
+test("ligação: concordância tangente e triangulação com a área do polígono", () => {
+  const G = app("ligacao_geo"), c = G.concordancia([0, 0], [1, 0], [0, 1], [0, 0], [0, 1], [1, 0], 10);
+  perto(c.C[0], 10, 1e-9); perto(c.C[1], 10, 1e-9); perto(c.T1[0], 10, 1e-9); perto(c.T1[1], 0, 1e-9); perto(c.T2[0], 0, 1e-9);
+  const L = [[0, 0], [10, 0], [10, 4], [4, 4], [4, 10], [0, 10]];                                  // em L: 64 m²
+  perto(G.triangular(L).reduce((s, t) => s + areaPol(t.map((i) => L[i])), 0), 64, 1e-9);
+});
+
+test("drenagem: soleiras e inclinações para jusante e para montante", () => {
+  const G = app("drenagem_geo"), ctx = { cota: () => 100 }, caixas = [{ nome: "A", x: 0, y: 0 }, { nome: "B", x: 50, y: 0 }, { nome: "C", x: 50, y: 30 }];
+  let r = G.calcular({ caixas, trocos: [{ i: -1 }, { i: -2 }], calculo: "jusante" }, ctx);
+  [98.5, 98, 97.4].forEach((z, k) => perto(r.caixas[k].soleira, z, 1e-9)); perto(r.comprimento, 80, 1e-9);
+  r = G.calcular({ caixas: caixas.slice(0, 2), trocos: [{ i: -1 }, { i: -2 }], calculo: "montante", entrega: {}, queda: 0.1 },
+                 { ...ctx, recetora: { x: 50, y: 30, soleira: 97 } });
+  perto(r.caixas[1].soleira, 97.7, 1e-9); perto(r.caixas[0].soleira, 98.2, 1e-9); perto(r.trocos[1].s1, 97.1, 1e-9);
+  r = G.calcular({ caixas: caixas.slice(0, 2), trocos: [{ i: 1 }] }, ctx);
+  assert.ok(r.verif.some((v) => v.nivel === "erro"));                                              // a subir: contrapendente
+});

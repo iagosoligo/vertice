@@ -95,11 +95,30 @@ def _solucao(r):
     return t("fixa") if r.get("q") == 1 else "<span class='aviso'>" + t("flutuante") + "</span>"
 
 
+def _fixa(sessao):
+    """A coordenada conhecida da base e a conferência contra a triangulação, o PPP ou o cabeçalho."""
+    import gnss_rover
+    f, d = sessao.get("fixa"), gnss_rover.conferir_fixa(sessao)
+    if not f:
+        return []
+    contra = {"triangulacao": t("triangulação"), "ppp": t("PPP do Vértice"), "cabecalho": t("posição aproximada do RINEX")}
+    g = f.get("geoide")
+    linhas = [(t("E / N (EPSG {epsg})", epsg=f["epsg"]), f"{_num(f['e'])} / {_num(f['n'])}"), (t("h elipsoidal"), f"{_num(f['h'])} m")]
+    if g:
+        linhas.append((t("Altitude escrita"), f"{_num(f['z'])} m · " + t("ondulação {n} m · {modelo}", n=_num(g["n"]), modelo=_e(g["modelo"]))))
+    if f.get("nota"):
+        linhas.append((t("Origem"), _e(f["nota"])))
+    if d:
+        linhas.append((t("Conhecida − {fonte}", fonte=contra[d["contra"]]), f"ΔE {_num(d['e'])} · ΔN {_num(d['n'])} · Δh {_num(d['h'])} m"))
+    return ["<h2>" + t("Coordenada conhecida da base (escrita à mão, sem σ)") + "</h2><table>" + _linhas(linhas) + "</table>"]
+
+
 def _rovers(rovers, base):
     """Secção dos pontos do rover calculados contra esta base (fase 3)."""
     import gnss_rover
     cb = gnss_rover.coordenada_base(base)
-    nomes = {"triangulacao": t("triangulação"), "ppp": t("PPP do Vértice"), "ibge": t("IBGE-PPP (escrito à mão)")}
+    nomes = {"triangulacao": t("triangulação"), "ppp": t("PPP do Vértice"), "ibge": t("IBGE-PPP (escrito à mão)"), "rede": t("rede de bases"),
+             "fixa": t("coordenada conhecida (fixa)")}
     p = ["<h2>" + t("Pontos levantados com o rover") + "</h2>"]
     if cb:
         p.append("<p>" + t("Coordenada da base usada: {fonte} · E {e} · N {n} · h {h} m (EPSG {epsg}). Cada ponto = base + "
@@ -110,18 +129,18 @@ def _rovers(rovers, base):
     for s, ponto in rovers:
         r = s.get("rover") or {}
         if not r:
-            linhas.append(f"<tr><th>{_e(s.get('nome'))}</th><td colspan='7'>{_e(s.get('rover_erro') or t('por processar'))}</td></tr>")
+            linhas.append(f"<tr><th>{_e(s.get('nome'))}</th><td colspan='8'>{_e(s.get('rover_erro') or t('por processar'))}</td></tr>")
             continue
         j = r.get("janela") or {}
         sg = (ponto or {}).get("sigma_enu") or [None] * 3
         linhas.append(f"<tr><th>{_e(s.get('nome'))}</th><td>{_solucao(r)}</td><td class='n'>{'—' if r.get('solucao') == 'dgps' else _num(r.get('ratio'), 1)}</td>"
                       f"<td class='n'>{_num(r.get('comprimento_m'), 1)}</td><td class='n'>{_num((j.get('duracao_s') or 0) / 60, 1)}</td>"
-                      + (f"<td class='n'>{_num(ponto['e'])}<br>{_num(ponto['n'])}</td><td class='n'>{_num(ponto['h'])}</td>"
-                         if ponto else "<td>—</td><td>—</td>")
+                      + (f"<td class='n'>{_num(ponto['e'])}<br>{_num(ponto['n'])}</td><td class='n'>{_num(ponto['h'])}</td><td class='n'>{_num(ponto['altitude']['H']) if ponto.get('altitude') else '—'}</td>"
+                         if ponto else "<td>—</td><td>—</td><td>—</td>")
                       + f"<td class='n'>{_mm(sg[0])} / {_mm(sg[1])} / {_mm(sg[2])}</td></tr>")
         avisos += [f"{s.get('nome')}: {a}" for a in r.get("avisos", []) if "ANTEX" not in a]
     p.append(f"<table><tr><th>{t('Ponto')}</th><th>{t('Solução')}</th><th>{t('Ratio')}</th><th>{t('Vetor (m)')}</th>"
-             f"<th>{t('Ocupação (min)')}</th><th>E / N (m)</th><th>h (m)</th><th>{t('σ E / N / h (mm)')}</th></tr>"
+             f"<th>{t('Ocupação (min)')}</th><th>E / N (m)</th><th>h (m)</th><th>{t('Altitude (m)')}</th><th>{t('σ E / N / h (mm)')}</th></tr>"
              + "".join(linhas) + "</table>")
     if avisos:
         p.append("<ul>" + "".join(f"<li class='aviso'>{_e(x)}</li>" for x in avisos) + "</ul>")
@@ -131,7 +150,7 @@ def _rovers(rovers, base):
 def html(sessao, nome_projeto, rovers=None):
     b, q = sessao.get("base"), sessao.get("ppp")
     c = sessao.get("cabecalho") or {}
-    x = b or q
+    x = b or q or {}
     p = []
     p.append("<h1>" + t("Processamento da base — {nome}", nome=_e(sessao.get('nome'))) + "</h1>")
     p.append("<div class='sub'>" + t("Projeto {projeto} · processado em {data} · Vértice (RTKLIB-EX 2.5.1)",
@@ -148,6 +167,7 @@ def html(sessao, nome_projeto, rovers=None):
         (t("Sistemas no RINEX"), _e(" ".join(c.get("sistemas") or []))),
     ]) + "</table>")
     p += _verificacao(sessao.get("verificacao"))
+    p += _fixa(sessao)
     if b:
         if q:
             p.append("<h2 style='border:0;font-size:13pt;margin-top:8mm'>" + t("Triangulação com as estações") + "</h2>")
@@ -180,7 +200,8 @@ def html(sessao, nome_projeto, rovers=None):
 def html_rtk(lev, nome_projeto):
     """Relatório da translação de um levantamento RTK (fase 4): por grupo, a base do RTK, a corrigida, o Δ e os
     pontos antes e depois. lev = gnss_rtk.calcular(...)."""
-    nomes = {"triangulacao": t("triangulação"), "ppp": t("PPP do Vértice"), "ibge": t("IBGE-PPP (escrito à mão)")}
+    nomes = {"triangulacao": t("triangulação"), "ppp": t("PPP do Vértice"), "ibge": t("IBGE-PPP (escrito à mão)"), "rede": t("rede de bases"),
+             "fixa": t("coordenada conhecida (fixa)")}
     sol = {"fixo": t("fixa"), "flutuante": t("flutuante"), "dgps": "DGPS", "autonomo": t("autónoma")}
     p = ["<h1>" + t("Translação dos pontos RTK — {nome}", nome=_e(lev.get("nome"))) + "</h1>",
          "<div class='sub'>" + t("Projeto {projeto} · importado em {data} · Vértice", projeto=_e(nome_projeto),
@@ -216,6 +237,63 @@ def html_rtk(lev, nome_projeto):
     return (f"<!DOCTYPE html><html lang='{idioma.lang_html()}'><head><meta charset='utf-8'><title>{t('Translação RTK')}</title>"
             f"<style>{CSS}</style></head><body>{''.join(p)}</body></html>")
 
+def html_rede(rede, nome_projeto, sessoes):
+    """Relatório do ajuste em rede das bases. rede = gnss_rede.para_pagina(...), com o último ajuste em `ultima`."""
+    u, por_id = rede["ultima"], {s["id"]: s for s in sessoes}
+    cm = lambda v: "—" if v is None else _num(round(v * 100, 1) + 0.0, 1)  # noqa: E731
+    tres = lambda v: "".join(f"<td class='n'>{cm(x)}</td>" for x in (v or [None] * 3))  # noqa: E731
+    enh = "<th>E (cm)</th><th>N (cm)</th><th>h (cm)</th>"
+    em_uso = all(b.get("fixa") or ((por_id.get(b["id"]) or {}).get("rede") or {}).get("xyz") == b["xyz"]
+                 and por_id[b["id"]].get("coord_rovers") == "rede" for b in u["bases"])
+    c, b0 = u.get("chi2"), u["bases"][0]
+    p = ["<h1>" + t("Ajuste em rede das bases GNSS") + "</h1>",
+         "<div class='sub'>" + t("Projeto {projeto} · ajustado em {data} · Vértice", projeto=_e(nome_projeto),
+                                 data=_e(u["processada"].replace("T", " "))) + "</div>",
+         "<p>" + t("Ajuste por mínimos quadrados dos vetores das bases às estações oficiais, que ficam fixas, com os vetores entre "
+                   "as bases que gravaram ao mesmo tempo. Só entram vetores independentes e com solução fixa entre bases.") + "</p>"]
+    if u.get("caduca"):
+        p.append("<p class='mal'>" + t("As bases mudaram desde o ajuste: ajuste a rede outra vez.") + "</p>")
+    linhas = [(t("Referencial"), f"{_e(b0.get('referencial'))} · EPSG {_e(b0.get('epsg'))}"),
+              (t("Coordenadas em uso no projeto"), t("sim, aceites") if em_uso else t("não: é só uma proposta")),
+              ("σ₀", f"{_num(u.get('sigma0'), 2)} · " + t("{n} graus de liberdade", n=u.get("gl")))]
+    if c:
+        ok = c["valor"] <= c["sup"]
+        linhas.append((t("Teste χ² (95 %)"), f"{_num(c['valor'], 1)} · " + t("limite {v}", v=_num(c["sup"], 1)) + " · "
+                       + (t("os vetores concordam") if ok else "<span class='mal'>" + t("os vetores não concordam") + "</span>")))
+    p.append("<table>" + _linhas(linhas) + "</table>")
+    if any(b.get("fixa") for b in u["bases"]):
+        p.append("<p>" + t("As bases com coordenada conhecida ficam fixas; no seu grupo, as estações oficiais só servem de conferência.") + "</p>")
+    if c and c["valor"] > c["sup"]:
+        p.append("<p class='aviso'>" + t("Pode estar errada uma das triangulações ou um dos vetores entre bases, e a rede espalha esse erro.") + "</p>")
+    fracas = [b["nome"] for b in u["bases"] if b.get("fraca")]
+    if fracas:
+        p.append("<p class='aviso'>" + (t("Nenhuma destas triangulações passa no seu próprio teste: a rede não corrige isso. Reveja-as antes de aceitar.") if len(fracas) == len(u["bases"]) else
+                 t("A triangulação destas bases não passa no seu próprio teste, por isso pesa menos na rede: {lista}", lista=_e(", ".join(fracas)))) + "</p>")
+    if u.get("fora"):
+        p.append("<p class='aviso'>" + t("Ficaram de fora, sem vetor fixo: {lista}", lista=_e(", ".join(u["fora"]))) + "</p>")
+    p.append("<h2>" + t("Coordenadas ajustadas") + f"</h2><table><tr><th>{t('Base')}</th><th>E (m)</th><th>N (m)</th><th>h (m)</th>"
+             f"<th>{t('σ E / N / h (cm)')}</th><th>{t('rede − triangulação E / N / h (cm)')}</th></tr>" + "".join(
+                 f"<tr><th>{_e(b['nome'])}</th><td class='n'>{_num(b['e'])}</td><td class='n'>{_num(b['n'])}</td><td class='n'>{_num(b['h'])}</td>"
+                 f"<td class='n'>{t('fixa (conhecida)') if b.get('fixa') else ' / '.join(cm(x) for x in b['sigma_enu'])}</td>"
+                 f"<td class='n'>{' / '.join(cm(b['delta'][k]) for k in ('e', 'n', 'h')) if b['delta'] else '—'}</td></tr>" for b in u["bases"]) + "</table>")
+    if u.get("reocupacoes"):
+        p.append("<h2>" + t("Mesmo ponto em dias diferentes") + "</h2><p>" + t("Diferença entre as triangulações das duas ocupações, "
+                 "antes do ajuste. No ajuste são um só ponto.") + f"</p><table><tr><th>{t('Ocupações')}</th>{enh}</tr>" + "".join(
+                     f"<tr><th>{_e(' – '.join(r['nomes']))}</th>{tres(r['dif'])}</tr>" for r in u["reocupacoes"]) + "</table>")
+    if u["vetores"]:
+        p.append("<h2>" + t("Vetores entre bases") + f"</h2><table><tr><th rowspan='2'>{t('Vetor')}</th><th rowspan='2'>{t('Distância')}</th>"
+                 f"<th rowspan='2'>{t('Tempo comum')}</th><th colspan='3'>{t('Desencontro das triangulações')}</th><th colspan='3'>{t('Resíduo')}</th></tr>"
+                 f"<tr>{enh}{enh}</tr>" + "".join(
+                     f"<tr><th>{_e(' – '.join(v['nomes']))}</th><td class='n'>{_num(v['dist_km'], 1)} km</td><td class='n'>{_num(v['comum_s'] / 60, 0)} min</td>"
+                     + (tres(v["desencontro"]) + tres(v["residuo"]) if v["usado"] else f"<td colspan='6' class='aviso'>{_e(v.get('erro'))}</td>")
+                     + "</tr>" for v in u["vetores"]) + "</table>")
+    p.append("<h2>" + t("Vetores às estações oficiais") + f"</h2><table><tr><th>{t('Vetor')}</th>{enh}<th>{t('Resíduo normalizado')}</th></tr>" + "".join(
+        f"<tr><th>{_e(l['estacao'])} → {_e(l['nome'])}</th>{tres(l['residuo'])}<td class='n{' mal' if (l['w'] or 0) > 3 else ''}'>{_num(l['w'], 1) if l.get('usado', True) else t('só conferência')}</td></tr>"
+        for l in u["longos"]) + "</table>")
+    return (f"<!DOCTYPE html><html lang='{idioma.lang_html()}'><head><meta charset='utf-8'><title>{t('Rede de bases')}</title>"
+            f"<style>{CSS}</style></head><body>{''.join(p)}</body></html>")
+
+
 def _antes_depois(x):
     a, d = x.get("antes"), x.get("delta")
     if not (a and d):
@@ -229,15 +307,47 @@ def _antes_depois(x):
             f"</table><p><b>{t('Δ horizontal: {valor} m', valor=_num(d['horizontal']))}</b></p>"]
 
 
+def _altitude(x):
+    """As linhas da altitude (geoide) para a tabela da coordenada final."""
+    import geoide
+    a = x.get("altitude")
+    if not a:
+        return []
+    return [(t("Altitude ({datum})", datum=_e(a["datum"])), f"<b>{_num(a['H'])} m</b>"
+             + (f" · σ {_mm(a['sigma'])} mm" if a.get("sigma") is not None else "")),
+            (t("Ondulação do geoide"), f"{_num(a['n'])} m · {_e(geoide.CITACAO.get(a['modelo'], a['modelo']))}")]
+
+
 def _final(x, titulo):
     s = x["sigma_enu"]
     return [f"<h2>{_e(titulo)} ({_e(x['referencial'])})</h2><table>" + _linhas([
         (t("Latitude"), _e(gnss_coord.gms(x["lat"]))), (t("Longitude"), _e(gnss_coord.gms(x["lon"]))),
-        (t("Altitude elipsoidal"), f"{_num(x['h'])} m"),
+        (t("Altitude elipsoidal"), f"{_num(x['h'])} m"), *_altitude(x),
         ("X / Y / Z", " / ".join(_num(v) for v in x["xyz"]) + " m"),
         (f"E / N (EPSG {x['epsg']})", f"{_num(x['e'])} / {_num(x['n'])} m"),
         ("σ E / N / h", f"{_mm(s[0])} / {_mm(s[1])} / {_mm(s[2])} mm"),
     ]) + "</table>"]
+
+
+def _partes(x, titulo):
+    """Controlo por partes (gnss_partes), se se fez."""
+    c = x.get("partes")
+    if not c:
+        return []
+    cm = lambda v: "—" if v is None else _num(v * 100, 1)  # noqa: E731
+    p = [f"<h2>{_e(titulo)}</h2><p>" + t("A mesma sessão calculada em {n} partes, com as mesmas opções: diferença de cada uma para o "
+                                         "resultado da sessão inteira.", n=len(c["partes"])) + "</p><table><tr><th>"
+         + t("Parte (tempo GPS)") + "</th><th>ΔE (cm)</th><th>ΔN (cm)</th><th>Δh (cm)</th></tr>"]
+    for v in c["partes"]:
+        val = (f"<td colspan='3' class='mal'>{_e(v['erro'])}</td>" if v.get("erro") else
+               "".join(f"<td class='n'>{cm(v[k])}</td>" for k in ("e", "n", "h")))
+        p.append(f"<tr><td>{_e(v['inicio'].replace('T', ' '))} — {_e(v['fim'].replace('T', ' '))}</td>{val}</tr>")
+    p.append("</table>")
+    if c.get("planta") is not None:
+        p.append("<p><b>" + t("Entre partes: até {p} cm em planta e {h} cm em altura.", p=cm(c["planta"]), h=cm(c["altura"])) + "</b> "
+                 + t("Mostra quanto o resultado depende da hora. Não apanha o que é igual em todas as partes, como uma altura de antena errada.")
+                 + "</p>")
+    return p
 
 
 def _ppp(q, com_titulo):
@@ -279,8 +389,24 @@ def _ppp(q, com_titulo):
     else:
         linhas.append((t("Tratamento"), t("ITRF2020 transformado para ETRF2000 na época da observação (ETRS89).")))
     p.append("<h2>" + t("PPP — referencial e época") + "</h2><table>" + _linhas(linhas) + "</table>")
+    c = q.get("correcao") or {}
+    if c.get("e") is not None:
+        cm = lambda v: _num(v * 100, 1)  # noqa: E731
+        p.append("<h2>" + t("PPP — correção pelas estações vizinhas") + "</h2><p>"
+                 + t("Diferença entre a coordenada oficial e o PPP de cada estação RBMC no mesmo dia, calculado do mesmo modo. A média, "
+                     "pesada pelo inverso da distância, está somada à coordenada do ponto, só em planta.")
+                 + "</p><table><tr><th>" + t("Estação") + "</th><th>" + t("Distância") + "</th><th>ΔE (cm)</th><th>ΔN (cm)</th><th>Δh (cm)</th></tr>")
+        for v in c["estacoes"]:
+            val = (f"<td colspan='3' class='mal'>{_e(v['erro'])}</td>" if v.get("erro") else
+                   "".join(f"<td class='n'>{cm(v[k])}</td>" for k in ("e", "n", "h")))
+            p.append(f"<tr><td>{_e(v['codigo'])}</td><td class='n'>{_num(v['dist_km'], 1)} km</td>{val}</tr>")
+        sem = c["sem_correcao"]
+        p.append(f"<tr><th colspan='2'>{t('Correção aplicada')}</th><td class='n'><b>{cm(c['e'])}</b></td><td class='n'><b>{cm(c['n'])}</b></td><td></td></tr></table>"
+                 + "<p>" + t("Sem a correção: E {e} · N {n} m", e=_num(sem["e"]), n=_num(sem["n"])) + "</p>")
     p += _final(q, t("PPP — coordenada final"))
-    p.append("<p class='cit'>" + t("As precisões do PPP são as formais do RTKLIB (otimistas).") + "</p>")
+    p.append("<p class='cit'>" + (t("Precisões do PPP: em planta, com a incerteza da correção pelas estações vizinhas; em altura, a formal do RTKLIB (otimista).")
+                                  if c.get("e") is not None else t("As precisões do PPP são as formais do RTKLIB (otimistas).")) + "</p>")
+    p += _partes(q, t("PPP — controlo por partes"))
     p += _antes_depois(q)
     if q.get("avisos"):
         p.append("<h2>" + t("Avisos do PPP") + "</h2><ul>" + "".join(f"<li class='aviso'>{_e(x)}</li>" for x in q["avisos"]) + "</ul>")
@@ -365,6 +491,7 @@ def _triangulacao(b):
             p.append(f"<p class='aviso'>{_e(aj['nota'])}</p>")
 
     p += _final(b, t("Coordenada final"))
+    p += _partes(b, t("Controlo por partes"))
     p += _antes_depois(b)
     if b.get("avisos"):
         p.append("<h2>" + t("Avisos") + "</h2><ul>" + "".join(f"<li class='aviso'>{_e(x)}</li>" for x in b["avisos"]) + "</ul>")

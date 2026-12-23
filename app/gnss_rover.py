@@ -7,7 +7,8 @@ comum, as efemérides descarregadas para a base, a antena e a altura de cada um 
 vetor (ΔX, ΔY, ΔZ e a covariância) em `sessao.rover`; a coordenada do ponto é sempre base + vetor, com a coordenada
 da base escolhida na sessão da base (`coord_rovers`: "auto", "triangulacao", "ppp" ou "ibge"). Mudar essa escolha (ou
 escrever o IBGE-PPP mais tarde) muda logo os pontos, sem voltar a processar.
-Automático "auto": IBGE-PPP se estiver escrito, senão a triangulação, senão o PPP do Vértice.
+Coordenada conhecida ("fixa"): escrita pelo utilizador na base; não precisa de triangulação nem de PPP.
+Automático "auto": a conhecida, se houver; senão o IBGE-PPP se estiver escrito, senão a triangulação, senão o PPP do Vértice.
 A verificação de um rover não o impede de calcular (as ocupações são curtas e, debaixo de árvores, o ruído da
 posição simples parece movimento): fica um aviso. A proteção é a comparação da fase com o código diferencial (DGPS):
 se não batem, o ponto fica com o DGPS, marcado como tal.
@@ -27,7 +28,7 @@ import gnss_opcoes
 import gnss_rtklib
 import idioma
 
-FONTES = ("auto", "triangulacao", "ppp", "ibge")
+FONTES = ("auto", "triangulacao", "ppp", "ibge", "rede", "fixa")
 # a solução de fase tem de bater com a do código diferencial (DGPS, mediana): senão as ambiguidades fixaram mal ou os
 # saltos de ciclo estragaram a fase (rover debaixo de árvores). Ensaio de 2026-12-18: 11 pontos com o sinal 12 dB
 # abaixo do da base davam "fixas" com ratio 3–14 a dezenas de metros do DGPS.
@@ -72,18 +73,80 @@ def _ok(x):
     return isinstance(x, dict) and all(isinstance(x.get(k), (int, float)) for k in ("e", "n", "h"))
 
 
+def sistema(base, epsg_projeto=None):
+    """(EPSG, referencial) em que saem, e se escrevem, as coordenadas da base; (None, None) sem posição aproximada."""
+    import gnss_estacoes
+    r, c = base.get("base") or base.get("ppp") or {}, base.get("cabecalho") or {}
+    if r.get("epsg"):
+        return r["epsg"], r.get("referencial")
+    perto = gnss_estacoes.proximas(c.get("lat"), c.get("lon"), n=1, raio_km=1500)
+    if not perto:
+        return None, None
+    ref = "SIRGAS2000 (2000,4)" if perto[0]["rede"] == "RBMC" else perto[0].get("referencial") or "ETRS89"
+    return gnss_coord.epsg_saida(c["lat"], c["lon"], perto[0]["rede"], epsg_projeto, ref), ref
+
+
+def fixa(base, e, n, z, cota="h", nota="", epsg_projeto=None, modelo=None):
+    """A coordenada conhecida da base, para `base["fixa"]`: (E, N) no sistema de saída da base e z = h elipsoidal ou,
+    com cota "H", a altitude (passa a h com a ondulação do geoide)."""
+    import geoide
+    epsg, ref = sistema(base, epsg_projeto)
+    if not epsg:
+        raise ValueError(idioma.t("O RINEX não tem posição aproximada, por isso não se sabe em que sistema está a coordenada."))
+    lat, lon = gnss_coord.desprojetar(e, n, epsg)
+    if not (math.isfinite(lat) and math.isfinite(lon) and abs(lat) <= 90 and abs(lon) <= 180):
+        raise ValueError(idioma.t("Coordenada conhecida inválida: confira E e N (EPSG {epsg}).", epsg=epsg))
+    h, geo = z, None
+    if cota == "H":
+        o = geoide.ondulacoes([lat], [lon], modelo)[0]
+        if o is None:
+            raise ValueError(idioma.t("Sem modelo de geoide para este sítio: escreva a altura elipsoidal h."))
+        h, geo = z + o["n"], {"n": float(o["n"]), "modelo": o["modelo"], "datum": o["datum"]}
+    return {"e": e, "n": n, "h": float(h), "z": z, "cota": cota, "geoide": geo, "nota": nota, "epsg": epsg, "referencial": ref,
+            "lat": lat, "lon": lon, "xyz": [float(v) for v in gnss_coord.geod_para_ecef(lat, lon, h)]}
+
+
+def conferir_fixa(base):
+    """Diferença entre a coordenada conhecida e a melhor que houver para conferir: {contra: "triangulacao"|"ppp"|"cabecalho",
+    e, n, h, planta} (m) ou None."""
+    f, c = base.get("fixa"), base.get("cabecalho") or {}
+    if not _ok(f):
+        return None
+    for nome, k in (("triangulacao", "base"), ("ppp", "ppp")):
+        x = base.get(k)
+        if _ok(x) and x.get("epsg") == f["epsg"]:
+            break
+    else:
+        if c.get("lat") is None or c.get("h") is None:
+            return None
+        nome, (e, n) = "cabecalho", gnss_coord.projetar(c["lat"], c["lon"], f["epsg"])
+        x = {"e": e, "n": n, "h": c["h"]}
+    d = {k: f[k] - x[k] for k in ("e", "n", "h")}
+    return dict(d, contra=nome, planta=math.hypot(d["e"], d["n"]))
+
+
+def rede_valida(base):
+    """A coordenada da rede (gnss_rede) da base, se a triangulação de onde veio ainda é a mesma; senão None."""
+    r, b = base.get("rede"), base.get("base")
+    return r if _ok(r) and _ok(b) and not r.get("caduca") and r.get("processada_base") == b.get("processada") else None
+
+
 def coordenada_base(base):
     """A coordenada da base usada pelos rovers: {fonte, referencial, epsg, xyz, lat, lon, h, e, n, sigma_enu} ou None."""
     escolha = base.get("coord_rovers") or "auto"
     b, q, ib = base.get("base"), base.get("ppp"), base.get("ibge")
     ref = q or b
-    ordem = {"auto": ("ibge", "triangulacao", "ppp"), "triangulacao": ("triangulacao",), "ppp": ("ppp",),
-             "ibge": ("ibge",)}.get(escolha, ("ibge", "triangulacao", "ppp"))
+    ordem = {"auto": ("fixa", "ibge", "triangulacao", "ppp"), "fixa": ("fixa",), "triangulacao": ("triangulacao",), "ppp": ("ppp",),
+             "ibge": ("ibge",), "rede": ("rede", "triangulacao")}.get(escolha, ("ibge", "triangulacao", "ppp"))
     for f in ordem:
         if f == "triangulacao" and _ok(b):
             x = b
         elif f == "ppp" and _ok(q):
             x = q
+        elif f == "fixa" and _ok(base.get("fixa")):
+            x = base["fixa"]
+        elif f == "rede" and rede_valida(base):
+            x = base["rede"]
         elif f == "ibge" and _ok(ib) and ref and ref.get("epsg"):
             lat, lon = gnss_coord.desprojetar(ib["e"], ib["n"], ref["epsg"])
             return {"fonte": "ibge", "escolha": escolha, "referencial": ref.get("referencial"), "epsg": ref["epsg"],

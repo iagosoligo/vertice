@@ -36,7 +36,7 @@ un estilo en el plano. En el plano, gana el grupo más arriba.
 
 ## Google Earth
 
-**Exportar KML** guarda en la carpeta de salidas los puntos, los ejes de los perfiles y las curvas de nivel, pegados
+**Exportar KML** guarda en la carpeta de salidas los puntos, el dibujo del Gabinete, las parcelas del SIGEF, los ejes de los perfiles y las curvas de nivel, pegados
 al terreno de Google Earth. Necesita el sistema de coordenadas del proyecto.
 
 ## Configuración (⚙)

@@ -1,30 +1,41 @@
-r"""gnss_preparar.py — Prepara o separador GNSS num computador (corre-se uma vez; precisa de internet).
+r"""gnss_preparar.py — Prepara o separador GNSS num computador (uma vez; precisa de internet).
 
-    python gnss_preparar.py --tudo        (ou --rtklib, --crx2rnx, --antex, --rbmc, --vemos)
+A página do GNSS prepara sozinha o que faltar, ao abrir (preparar_falta, /api/gnss/preparar). À mão:
+    python gnss_preparar.py --falta       (só o que falta; o montar_portatil.bat corre-o antes de copiar)
+
+    python gnss_preparar.py --tudo        (ou --rtklib, --crx2rnx, --antex, --rbmc, --vemos, --geoide)
 
 - RTKLIB-EX (rtklibexplorer, licença BSD-2): rnx2rtkp.exe e convbin.exe (e as DLL ao lado) → app\gnss_bin\
 - RNXCMP da GSI (crx2rnx, para os RINEX Hatanaka .crx)                                    → app\gnss_bin\
 - ANTEX do IGS (igs20.atx, modelos das antenas)                                            → cache do GNSS
 - Lista da RBMC com as coordenadas oficiais (descritivos do IBGE)                         → app\gnss_dados\rbmc.json
+- Modelos de geoide do IBGE e da DGT (geoide.py)                                          → app\gnss_dados\geoide\
 A lista da ReNEP já vem com o programa (gnss_renep.json). O gnss_bin e o gnss_dados ficam fora do git; o portátil
 e o instalador copiam a pasta app inteira, por isso levam-nos se já estiverem preparados.
 """
 import argparse
+import os
 import shutil
 import sys
 import tempfile
+import threading
 import urllib.request
 import zipfile
 from pathlib import Path
 
+import geoide
 import gnss_descargas
 import gnss_estacoes
 import gnss_vemos
+import idioma
 
 PASTA_BIN = Path(__file__).resolve().parent / "gnss_bin"
 URL_RTKLIB = "https://github.com/rtklibexplorer/RTKLIB/releases/download/v2.5.1/RTKLIB_EX_2.5.1.zip"
 URL_RNXCMP = "https://terras.gsi.go.jp/ja/crx2rnx/RNXCMP_4.2.0_Windows_mingw_64bit.zip"
 EXES_RTKLIB = ("rnx2rtkp.exe", "convbin.exe")
+# o que cada ferramenta precisa: chave de ferramentas() → passo
+PASSO_DE = {"rnx2rtkp": "rtklib", "crx2rnx": "crx2rnx", "antex": "antex", "rbmc": "rbmc", "vemos": "vemos", "geoide": "geoide"}
+_TRINCO = threading.Lock()
 
 
 def ferramentas():
@@ -32,13 +43,15 @@ def ferramentas():
     return {"rnx2rtkp": (PASTA_BIN / "rnx2rtkp.exe").is_file(), "convbin": (PASTA_BIN / "convbin.exe").is_file(),
             "crx2rnx": (PASTA_BIN / "crx2rnx.exe").is_file(), "antex": antex.is_file(),
             "rbmc": gnss_estacoes.ARQ_RBMC.is_file(), "renep": gnss_estacoes.ARQ_RENEP.is_file(),
-            "vemos": gnss_vemos.ARQ_VEMOS.is_file()}
+            "vemos": gnss_vemos.ARQ_VEMOS.is_file(), "geoide": geoide.pronto()}
 
 
 def _copiar(z, membro, nome):
     PASTA_BIN.mkdir(parents=True, exist_ok=True)
-    with z.open(membro) as o, (PASTA_BIN / nome).open("wb") as d:
+    parcial = PASTA_BIN / (nome + ".parcial")            # um .exe cortado a meio não pode parecer pronto
+    with z.open(membro) as o, parcial.open("wb") as d:
         shutil.copyfileobj(o, d)
+    parcial.replace(PASTA_BIN / nome)
 
 
 def extrair_rtklib(zip_path):
@@ -93,24 +106,65 @@ def descarregar_vemos(abrir_url=urllib.request.urlopen):
     return arq
 
 
+def _antex():
+    r = gnss_descargas.descarregar([gnss_descargas.ficheiro_antex()])[0]
+    if r["estado"] != "ok":
+        raise OSError(r["erro"])
+    return r["ficheiro"]
+
+
+def _rbmc():
+    r = gnss_estacoes.atualizar_rbmc()
+    if not r["ok"]:
+        raise OSError(idioma.t("não veio nenhuma estação do IBGE"))
+    return r
+
+
+PASSOS = {"rtklib": lambda: ", ".join(extrair_rtklib(_baixar_zip(URL_RTKLIB))),
+          "crx2rnx": lambda: ", ".join(extrair_crx2rnx(_baixar_zip(URL_RNXCMP))),
+          "antex": _antex, "rbmc": _rbmc, "vemos": descarregar_vemos,
+          "geoide": lambda: ", ".join(geoide.preparar(m).name for m in geoide.FONTES)}
+
+
+def em_falta():
+    f = ferramentas()
+    return [k for k in PASSO_DE if not f[k]]
+
+
+def preparar_falta():
+    """Descarrega só o que falta. Um passo que falha não para os outros. Dois pedidos ao mesmo tempo: o segundo espera e já
+    encontra tudo feito. Devolve {falta: [...], erros: {chave: razão}}."""
+    erros = {}
+    if os.environ.get("VERTICE_SEM_PREPARAR"):           # os testes não vão à internet
+        return {"falta": em_falta(), "erros": erros}
+    with _TRINCO:
+        for k in em_falta():
+            try:
+                PASSOS[PASSO_DE[k]]()
+            except Exception as e:  # noqa: BLE001 — sem rede, 404, zip estragado: fica a razão
+                erros[k] = str(getattr(e, "reason", None) or e)
+        return {"falta": em_falta(), "erros": erros}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Prepara o separador GNSS do Vértice.")
-    for o in ("rtklib", "crx2rnx", "antex", "rbmc", "vemos", "tudo"):
+    for o in ("rtklib", "crx2rnx", "antex", "rbmc", "vemos", "geoide", "tudo", "falta"):
         ap.add_argument("--" + o, action="store_true")
     a = ap.parse_args(argv)
-    if not any((a.rtklib, a.crx2rnx, a.antex, a.rbmc, a.vemos, a.tudo)):
+    if a.falta:
+        r = preparar_falta()
+        for k, e in r["erros"].items():
+            print(f"ERRO em {k}: {e}")
+        print("Estado:", ferramentas())
+        return 1 if r["falta"] else 0
+    if not any((a.rtklib, a.crx2rnx, a.antex, a.rbmc, a.vemos, a.geoide, a.tudo)):
         ap.print_help()
         return 1
     erros = 0
-    passos = [("rtklib", lambda: print("RTKLIB-EX:", ", ".join(extrair_rtklib(_baixar_zip(URL_RTKLIB))))),
-              ("crx2rnx", lambda: print("RNXCMP:", ", ".join(extrair_crx2rnx(_baixar_zip(URL_RNXCMP))))),
-              ("antex", lambda: print("ANTEX:", gnss_descargas.descarregar([gnss_descargas.ficheiro_antex()])[0])),
-              ("rbmc", lambda: print("RBMC:", gnss_estacoes.atualizar_rbmc())),
-              ("vemos", lambda: print("VEMOS:", descarregar_vemos()))]
-    for nome, fazer in passos:
+    for nome, fazer in PASSOS.items():
         if a.tudo or getattr(a, nome):
             try:
-                fazer()
+                print(f"{nome}:", fazer())
             except Exception as e:  # noqa: BLE001
                 erros += 1
                 print(f"ERRO em {nome}: {e}")

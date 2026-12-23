@@ -34,7 +34,7 @@ estilo na planta. Na planta, o grupo mais acima vence.
 
 ## Google Earth
 
-**Exportar KML** salva na pasta das saídas os pontos, os eixos dos perfis e as curvas de nível, colados ao terreno do
+**Exportar KML** salva na pasta das saídas os pontos, o desenho do Escritório, as parcelas do SIGEF, os eixos dos perfis e as curvas de nível, colados ao terreno do
 Google Earth. Precisa do sistema de coordenadas do projeto.
 
 ## Configurações (⚙)

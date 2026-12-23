@@ -60,7 +60,7 @@ class Perfis(unittest.TestCase):
     def test_passagem_do_formato_antigo(self):
         """O perfil e o credenciado de antes ficam no 1.º perfil; números de outro código antigo não se perdem."""
         (self.pasta / "perfil_logo.png").write_bytes(b"png")
-        self.perfil.ARQ.write_text(json.dumps({"profissional": {"nome": "Iago"}, "empresa": {"nome": "Topografia Exemplo"},
+        self.perfil.ARQ.write_text(json.dumps({"profissional": {"nome": "Iago"}, "empresa": {"nome": "do escritório"},
                                                "logo": "perfil_logo.png"}), "utf-8")
         self.sigef.ARQ_CRED.write_text(json.dumps({
             "codigo": "ABCD", "nome": "Iago", "proximo": {"M": 8, "P": 1, "V": 3},

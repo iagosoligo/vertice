@@ -502,6 +502,29 @@ class GnssPreparar(unittest.TestCase):
         finally:
             shutil.rmtree(P.PASTA_BIN, ignore_errors=True)
 
+    def test_preparar_so_o_que_falta(self):
+        """Só corre os passos em falta; um que falha não para os outros; repetir faz só o que ficou por fazer."""
+        import os
+        import gnss_preparar as P
+        orig = (P.ferramentas, P.PASSOS, os.environ.pop("VERTICE_SEM_PREPARAR", None))
+        self.addCleanup(lambda: (setattr(P, "ferramentas", orig[0]), setattr(P, "PASSOS", orig[1]), os.environ.update(VERTICE_SEM_PREPARAR="1")))
+        tem, feitos, rede = {"rnx2rtkp", "crx2rnx", "vemos"}, [], [False]
+
+        def passo(k):
+            def f():
+                feitos.append(k)
+                if k == "antex" and not rede[0]:
+                    raise OSError("sem rede")
+                tem.add(k)
+            return f
+        P.ferramentas = lambda: {k: k in tem for k in P.PASSO_DE}
+        P.PASSOS = {v: passo(k) for k, v in P.PASSO_DE.items()}
+        self.assertEqual(P.preparar_falta(), {"falta": ["antex"], "erros": {"antex": "sem rede"}})
+        self.assertEqual(feitos, ["antex", "rbmc", "geoide"])
+        rede[0] = True
+        self.assertEqual(P.main(["--falta"]), 0)
+        self.assertEqual(feitos[3:], ["antex"])
+
     def test_ferramentas_vazio(self):
         import shutil
         import gnss_preparar as P

@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import gnss_rinex
+import gnss_sugestoes
 import idioma
 
 PASTA_BIN = Path(__file__).resolve().parent / "gnss_bin"
@@ -225,7 +226,7 @@ def escrever_conf(base_xyz, antena_rover, altura_rover, antex, opcoes=None):
          ("pos1-navsys", str(o["navsys"])),
          ("pos2-armode", o["armode"]), ("pos2-gloarmode", "off"), ("pos2-arthres", f"{o['ratio']:g}"),
          ("out-solformat", "xyz"), ("out-outhead", "on"), ("out-outopt", "on"), ("out-solstatic", "single"),
-         ("out-timesys", "gpst"),
+         ("out-timesys", "gpst"), ("out-outstat", "residual"),
          ("ant1-anttype", _nome_antena(antena_rover)), ("ant1-antdele", "0.0000"), ("ant1-antdeln", "0.0000"),
          ("ant1-antdelu", f"{float(altura_rover or 0):.4f}"),
          *(_ant2(o)), ("ant2-postype", "xyz"),
@@ -300,7 +301,8 @@ def _hora(t):
 
 def processar_vetor(rover, base_obs, navs, base_xyz, antena_rover, altura_rover, antex, inicio, fim, pasta,
                     opcoes=None, diagnostico=False):
-    """Um vetor estático rover → estação fixa em base_xyz. Devolve {ok, q, ns, ratio, xyz, cov, avisos, erro?}.
+    """Um vetor estático rover → estação fixa em base_xyz. Devolve {ok, q, ns, ratio, xyz, cov, avisos, residuos, erro?}
+    (residuos: por satélite e bloco de tempo, gnss_sugestoes.resumir_stat).
     diagnostico=True junta `dgps` (a solução só por código diferencial, para confirmar a de fase) e `snr` (o sinal
     médio do GPS L1 no rover e na base)."""
     pasta = Path(pasta)
@@ -336,7 +338,7 @@ def processar_vetor(rover, base_obs, navs, base_xyz, antena_rover, altura_rover,
     if r is None:
         out["erro"] = idioma.t("O RTKLIB não deu solução (sem solução: poucos satélites comuns ou dados que não se cruzam).")
         return out
-    out.update(r, ok=True)
+    out.update(r, ok=True, residuos=gnss_sugestoes.resumir_stat(str(pos) + ".stat"))
     if r["q"] != 1:
         avisos.append(idioma.t("Solução flutuante (ambiguidades não fixadas): precisão de decímetros."))
     if diagnostico:
@@ -454,7 +456,8 @@ def processar_ppp(rover, navs, sp3s, clks, antena, altura, antex, inicio, fim, p
 
 
 def _versao(caminho):
-    with _linhas(caminho, Path(caminho).parent) as f:
+    # o cabeçalho do Hatanaka está em claro: não se descomprime (dois cálculos ao mesmo tempo pisavam-se)
+    with gnss_rinex._abrir(caminho) as f:
         for l in f:
             l = l.decode("ascii", "replace")
             if l[60:].strip() == "RINEX VERSION / TYPE":

@@ -41,6 +41,8 @@ se faz fica gravado sozinho no projeto, e **Ctrl+Z** / **Ctrl+Y** desfazem e ref
   resultado.
 - **Perfis**: desenhe uma linha (ou dê coordenadas, ou um alinhamento) para ver o perfil longitudinal na doca, com
   transversais e volumes pelas transversais.
+  A opção **Fechar as pontas como o Civil 3D** soma ainda meio intervalo para lá do fim da superfície:
+  ligue-a só para comparar com relatórios feitos no Civil 3D.
 
 ## Obra
 

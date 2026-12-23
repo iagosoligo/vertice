@@ -599,6 +599,7 @@ class GnssPagina(unittest.TestCase):
         p.fechar()
 
     def test_rtk_e_saidas(self):
+        import projeto_dados
         import gnss
         import test_gnss_rtk as TR
         TR.AMB = AMB
@@ -616,6 +617,12 @@ class GnssPagina(unittest.TestCase):
         esperar(lambda: p.js("() => (document.getElementById('painel').textContent.match(/Sem translação/g) || []).length") == 2,
                 msg="escolher sem translação não resultou")
         p.pg.click("#btn-saidas")
+        # o Z das saídas: muda, grava-se e volta à altura elipsoidal
+        p.pg.select_option("#sai-cota", "H")
+        esperar(lambda: json.loads((projeto_dados.pasta(pid) / "gnss" / "gnss.json").read_text("utf-8")).get("cota_saida") == "H", msg="não gravou a cota")
+        self.assertEqual(p.js("() => document.getElementById('sai-cota').value"), "H")
+        p.pg.select_option("#sai-cota", "h")
+        esperar(lambda: json.loads((projeto_dados.pasta(pid) / "gnss" / "gnss.json").read_text("utf-8")).get("cota_saida") == "h", msg="não gravou a cota")
         esperar(lambda: "Pontos finais" in p.js(painel) and "PG6" in p.js(painel), msg="os pontos finais não aparecem")
         p.pg.click("#sai-pontos")
         esperar(lambda: "pontos enviados" in p.js("() => document.getElementById('avisos').textContent"), msg="o envio não avisou")
@@ -665,6 +672,7 @@ class GnssPagina(unittest.TestCase):
                                         {"tipo": "efemerides", "nome": "BRDC.rnx.gz", "estado": "ok"}]
         arq.write_text(json.dumps(d), "utf-8")
         base = test_gnss_base._base_inventada()
+        base["janela"] = {"inicio": "2026-11-12T10:00:00", "fim": "2026-11-12T12:00:00", "duracao_s": 7200}
         orig = gnss.gnss_base.processar
         gnss.gnss_base.processar = lambda sessao, pasta, epsg=None: base
         try:
@@ -678,6 +686,17 @@ class GnssPagina(unittest.TestCase):
             for x in ("BRAZ", "XXXX", "flutuante", "0,581", "191234,568"):
                 self.assertIn(x, texto)
             self.assertTrue(p.js("() => !!document.getElementById('btn-relatorio')"))
+            o_partes, pedidos = gnss.gnss_partes.calcular, []             # controlo por partes
+            gnss.gnss_partes.calcular = lambda s, pasta, metodo, epsg=None: pedidos.append(metodo) or gnss.gnss_partes.resumir([
+                {"inicio": "2026-11-12T10:00:00", "fim": "2026-11-12T11:00:00", "e": 0.03, "n": 0.0, "h": 0.01, "fixos": 1, "vetores": 2},
+                {"inicio": "2026-11-12T11:00:00", "fim": "2026-11-12T12:00:00", "e": 0.0, "n": 0.04, "h": -0.01, "fixos": 2, "vetores": 2}])
+            try:
+                p.pg.click("[data-partes=base]")
+                esperar(lambda: "até 5,0 cm em planta e 2,0 cm em altura" in p.js(painel), msg="o controlo por partes não aparece")
+                self.assertIn("10:00–11:00", p.js(painel))
+                self.assertEqual(pedidos, ["base"])
+            finally:
+                gnss.gnss_partes.calcular = o_partes
             for campo, valor in (("antes-e", "191234"), ("antes-n", "8235678"), ("antes-h", "1105.5")):
                 p.pg.fill(f"#{campo}", valor)
                 p.pg.dispatch_event(f"#{campo}", "change")
@@ -688,6 +707,246 @@ class GnssPagina(unittest.TestCase):
         finally:
             gnss.gnss_base.processar = orig
 
+
+    def test_preparar_sozinho(self):
+        """Ao abrir, a página descarrega o que falta; se falhar mostra a razão e Tentar de novo; pronto, a faixa sai."""
+        import gnss
+        P, tem, rede = gnss.gnss_preparar, {"rnx2rtkp", "crx2rnx", "rbmc", "vemos", "geoide", "convbin", "renep"}, [False]
+        orig = (P.ferramentas, P.preparar_falta)
+        self.addCleanup(lambda: (setattr(P, "ferramentas", orig[0]), setattr(P, "preparar_falta", orig[1])))
+        P.ferramentas = lambda: {k: k in tem for k in ("rnx2rtkp", "convbin", "crx2rnx", "antex", "rbmc", "renep", "vemos", "geoide")}
+
+        def falso():
+            time.sleep(1)
+            if rede[0]:
+                tem.add("antex")
+            return {"falta": [] if rede[0] else ["antex"], "erros": {} if rede[0] else {"antex": "sem rede <b>"}}
+        P.preparar_falta = falso
+        pid = AMB.projeto("ensaio_gnss_preparar", epsg=31983)
+        p = Pagina(f"/app/gnss.html?projeto={pid}")
+        faixa = "() => { const f = document.getElementById('faixa-preparar'); return f.hidden ? '' : f.textContent; }"
+        esperar(lambda: "A descarregar" in p.js(faixa), msg="não começou sozinha")
+        esperar(lambda: "sem rede <b>" in p.js(faixa), msg="não mostra a razão")
+        self.assertIn("ANTEX", p.js(faixa))
+        self.assertNotIn("RTKLIB", p.js(faixa))
+        rede[0] = True
+        p.pg.click("#btn-preparar")
+        esperar(lambda: p.js(faixa) == "", msg="a faixa não saiu")
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_coordenada_conhecida(self):
+        """Escrever a coordenada da base sem processar nada: fixa-se, o rover segue-a e um engano grande avisa."""
+        import numpy as np
+        import projeto_dados
+        import test_gnss
+        import test_gnss_rede
+        test_gnss._rbmc_ensaio()
+        pid = AMB.projeto("ensaio_gnss_conhecida", epsg=31983)
+        ss, certo = test_gnss_rede.bases_ensaio()
+        b0 = ss[0].pop("base")
+        ss[1].pop("base")
+        ss[0]["cabecalho"].update(lat=b0["lat"], lon=b0["lon"], h=b0["h"])
+        ss[1].update(papel="rover", base_id="a", rover={"dxyz": list(certo["b"] - certo["a"]), "cov": (np.eye(3) * 1e-6).tolist(), "q": 1,
+                                                        "solucao": "fase", "ratio": 9.0, "comprimento_m": 3000.0, "ns": 9})
+        arq = projeto_dados.pasta(pid) / "gnss" / "gnss.json"
+        arq.parent.mkdir(parents=True, exist_ok=True)
+        arq.write_text(json.dumps({"versao": 1, "sessoes": ss}), "utf-8")
+        gravada = lambda: json.loads(arq.read_text("utf-8"))["sessoes"][0].get("fixa")  # noqa: E731
+        p = Pagina(f"/app/gnss.html?projeto={pid}")
+        bloco = "() => document.getElementById('bloco-fixa')?.textContent || ''"
+        esperar(lambda: "EPSG 31983" in p.js(bloco), msg="não diz o sistema")
+        p.pg.fill("#fixa-e", f"{b0['e'] + 5000:.3f}")
+        p.pg.fill("#fixa-n", f"{b0['n']:.3f}")
+        p.pg.fill("#fixa-z", f"{b0['h']:.3f}")
+        p.pg.click("#btn-fixar")
+        esperar(lambda: "Confira a coordenada" in p.js(bloco), msg="não avisou do engano de 5 km")
+        p.pg.fill("#fixa-e", f"{b0['e']:.3f}")
+        p.pg.click("#btn-fixar")
+        esperar(lambda: gravada() and abs(gravada()["e"] - b0["e"]) < 0.002 and "Confira a coordenada" not in p.js(bloco), msg="não corrigiu")
+        self.assertEqual(p.js("() => document.getElementById('s-coord-rovers').value"), "fixa")
+        self.assertFalse(p.js("() => document.getElementById('btn-rovers').disabled"))
+        p.pg.click("#btn-soltar")
+        esperar(lambda: gravada() is None, msg="não soltou")
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_rede_de_bases(self):
+        """Ajustar em rede: mostra o antes e depois, só muda as bases ao aceitar e volta atrás."""
+        import gnss_rede
+        import projeto_dados
+        import test_gnss_rede
+        pid = AMB.projeto("ensaio_gnss_rede", epsg=31983)
+        import test_gnss
+        ss, certo = test_gnss_rede.bases_ensaio(((0, 0, 0), (0.5, 0, 0), (-3000, 0, 0)), ((10, 12), (10, 12), (15, 17)))
+        for s in ss:
+            s["base"]["rede"] = "RBMC"
+            s["cabecalho"].update(lat=s["base"]["lat"], lon=s["base"]["lon"])
+            for v in s["base"]["vetores"]:
+                v["estacao_xyz"] = list(test_gnss.BRAZ)
+        arq = projeto_dados.pasta(pid) / "gnss" / "gnss.json"
+        arq.parent.mkdir(parents=True, exist_ok=True)
+        arq.write_text(json.dumps({"versao": 1, "sessoes": ss}), "utf-8")
+        usos = lambda: [s.get("coord_rovers") for s in json.loads(arq.read_text("utf-8"))["sessoes"]]  # noqa: E731
+        orig, gnss_rede.gnss_rover.processar = gnss_rede.gnss_rover.processar, test_gnss_rede.rover_falso(certo)
+        try:
+            p = Pagina(f"/app/gnss.html?projeto={pid}")
+            esperar(lambda: p.js("() => !document.getElementById('btn-rede').hidden"), msg="sem o botão da rede")
+            p.pg.click("#btn-rede")
+            p.pg.check("[data-mesmo='b|c']")
+            p.pg.click("#btn-rede-ajustar")
+            esperar(lambda: p.js("() => !!document.getElementById('rede-bases')"), msg="sem o resultado")
+            self.assertTrue(p.js("() => !!document.getElementById('rede-mau')"))
+            u = json.loads(arq.read_text("utf-8"))["rede"]
+            self.assertEqual((len(u["bases"]), len(u["reocupacoes"]), u["bases"][1]["xyz"] == u["bases"][2]["xyz"]), (3, 1, True))
+            self.assertTrue(p.js("() => !!document.getElementById('btn-rede-relatorio')"))
+            self.assertEqual(usos(), [None] * 3)
+            p.pg.click("#btn-rede-aceitar")
+            esperar(lambda: usos() == ["rede"] * 3, msg="não aceitou")
+            p.pg.click("#btn-rede-anular")
+            esperar(lambda: usos() == ["auto"] * 3, msg="não voltou atrás")
+            p.fechar()
+        finally:
+            gnss_rede.gnss_rover.processar = orig
+
+    def test_satelites_suspeitos(self):
+        """Os cortes sugeridos: experimenta (sem gravar), mostra a comparação e, ao aplicar, processa com eles."""
+        import copy
+        import tempfile
+        import test_gnss
+        import test_gnss_base
+        import gnss
+        import gnss_opcoes
+        import projeto_dados
+        test_gnss._rbmc_ensaio()
+        pid = AMB.projeto("ensaio_gnss_suspeitos", epsg=31983)
+        rinex = Path(tempfile.mkdtemp(dir=AMB.tmp)) / "base01.rnx"
+        rinex.write_text(test_gnss._rinex3(), "ascii")
+        gnss.tratar_post("/api/gnss/importar", {"projeto": pid, "caminho": str(rinex)})
+        arq = projeto_dados.pasta(pid) / "gnss" / "gnss.json"
+
+        def base(sessao, pasta=None, epsg=None):
+            b = copy.deepcopy(test_gnss_base._base_inventada())
+            o = gnss_opcoes.normalizar({}, sessao.get("opcoes"))
+            limpo = bool(o["cortes"])
+            b["opcoes_sessao"], b["processada"] = o, "2026-12-22T11:00:00" if limpo else "2026-12-22T10:00:00"
+            for v, r in zip(b["vetores"], b["ajuste"]["residuos"]):
+                v["q"], r["enu"] = 1, [0.02 if limpo else 0.2, 0, 0]
+            b["n"] += 0.05 if limpo else 0
+            b["sugestoes"] = [] if limpo else [{"sat": "G07", "inicio": None, "fim": None, "razoes": ["fase", "saltos"]}]
+            return b
+        d = json.loads(arq.read_text("utf-8"))
+        d["sessoes"][0]["base"] = base(d["sessoes"][0])
+        arq.write_text(json.dumps(d), "utf-8")
+        orig, gnss.gnss_base.processar = gnss.gnss_base.processar, base
+        try:
+            p = Pagina(f"/app/gnss.html?projeto={pid}")
+            bloco = "() => document.getElementById('sugestoes-cortes')?.textContent || ''"
+            esperar(lambda: "G07" in p.js(bloco), msg="sem os satélites suspeitos")
+            p.pg.click("#btn-ensaiar-cortes")
+            esperar(lambda: "recomenda-se aplicar" in p.js(bloco), msg="sem a comparação")
+            for x in ("20,0 cm", "2,0 cm", "0,0 / 5,0 / 0,0 cm"):
+                self.assertIn(x, p.js(bloco))
+            self.assertEqual(json.loads(arq.read_text("utf-8"))["sessoes"][0]["base"]["processada"], "2026-12-22T10:00:00")
+            p.pg.click("#btn-aplicar-cortes")
+            esperar(lambda: json.loads(arq.read_text("utf-8"))["sessoes"][0]["base"]["processada"] == "2026-12-22T11:00:00", msg="não aplicou")
+            s = json.loads(arq.read_text("utf-8"))["sessoes"][0]
+            self.assertEqual([c["sat"] for c in s["opcoes"]["cortes"]], ["G07"])
+            esperar(lambda: p.js(bloco) == "", msg="o bloco não saiu")
+            p.fechar()
+        finally:
+            gnss.gnss_base.processar = orig
+
+    def test_orbitas_finais(self):
+        """Um PPP com as rápidas avisa quando as finais saem; ao calcular de novo diz quanto mudou e o aviso sai."""
+        import copy
+        import tempfile
+        import test_gnss
+        import test_gnss_base
+        import gnss
+        import projeto_dados
+        test_gnss._rbmc_ensaio()
+        pid = AMB.projeto("ensaio_gnss_finais", epsg=31983)
+        rinex = Path(tempfile.mkdtemp(dir=AMB.tmp)) / "base01.rnx"
+        rinex.write_text(test_gnss._rinex3(), "ascii")
+        gnss.tratar_post("/api/gnss/importar", {"projeto": pid, "caminho": str(rinex)})
+        arq = projeto_dados.pasta(pid) / "gnss" / "gnss.json"
+        d = json.loads(arq.read_text("utf-8"))
+        d["sessoes"][0]["ppp"] = test_gnss_base._ppp_inventado()
+        arq.write_text(json.dumps(d), "utf-8")
+
+        def novo(sessao, pasta, epsg=None):
+            q = copy.deepcopy(test_gnss_base._ppp_inventado())
+            q["n"] += 0.012
+            for x in q["produtos"]:
+                x["qualidade"] = "final"
+            return q
+        orig, sairam = gnss.gnss_ppp.processar, gnss.gnss_descargas.finais_sairam
+        gnss.gnss_ppp.processar, gnss.gnss_descargas.finais_sairam = novo, lambda produtos: True
+        try:
+            p = Pagina(f"/app/gnss.html?projeto={pid}")
+            esperar(lambda: p.js("() => !!document.getElementById('btn-finais')"), msg="sem o aviso das finais")
+            self.assertIn("órbitas finais disponíveis", p.js("() => document.getElementById('lista-sessoes').textContent"))
+            p.pg.click("#btn-finais")
+            esperar(lambda: "o PPP mudou 0,0 / 1,2 / 0,0 cm" in p.js("() => document.body.textContent"), msg="não diz quanto mudou")
+            self.assertFalse(p.js("() => !!document.getElementById('btn-finais')"))
+            self.assertNotIn("órbitas finais disponíveis", p.js("() => document.getElementById('lista-sessoes').textContent"))
+            p.fechar()
+        finally:
+            gnss.gnss_ppp.processar, gnss.gnss_descargas.finais_sairam = orig, sairam
+
+    def test_todas_e_tirar(self):
+        """Processar todas as bases (uma falha e as outras seguem) e tirar a estação que puxa mal."""
+        import copy
+        import tempfile
+        import test_gnss
+        import test_gnss_base
+        import gnss
+        import projeto_dados
+        test_gnss._rbmc_ensaio()
+        pid = AMB.projeto("ensaio_gnss_todas", epsg=31983)
+        pasta = Path(tempfile.mkdtemp(dir=AMB.tmp))
+        for n in ("um", "dois"):
+            (pasta / f"{n}.rnx").write_text(test_gnss._rinex3(), "ascii")
+            gnss.tratar_post("/api/gnss/importar", {"projeto": pid, "caminho": str(pasta / f"{n}.rnx")})
+        arq = projeto_dados.pasta(pid) / "gnss" / "gnss.json"
+        d = json.loads(arq.read_text("utf-8"))
+        ests = [{"rede": "RBMC", "codigo": c} for c in ("BRAZ", "XXXX", "YYYY")]
+        for s in d["sessoes"]:
+            s["papel"] = None
+            s["estacoes"] = ests
+            s["descargas"] = [{"tipo": "estacao", "rede": "RBMC", "codigo": e["codigo"], "nome": "a", "estado": "ok"} for e in ests]
+        arq.write_text(json.dumps(d), "utf-8")
+        falha, chamadas = d["sessoes"][1]["id"], []
+
+        def falso(sessao, pasta, epsg=None):
+            chamadas.append(sessao["id"])
+            if sessao["id"] == falha:
+                raise ValueError("sem solução nenhuma")
+            b = copy.deepcopy(test_gnss_base._base_inventada())
+            v, r = b["vetores"][0], b["ajuste"]["residuos"][0]
+            b["vetores"] = [dict(v, codigo=e["codigo"]) for e in sessao["estacoes"]]
+            b["ajuste"]["residuos"] = [dict(r, codigo=e["codigo"], puxa=e["codigo"] == "YYYY") for e in sessao["estacoes"]]
+            b["ajuste"]["nota"] = None
+            b["processada"] = f"2026-12-22T10:00:{len(chamadas):02d}"
+            if len(sessao["estacoes"]) == 2:
+                b["e"] += 0.021
+            return b
+        orig, gnss.gnss_base.processar = gnss.gnss_base.processar, falso
+        try:
+            p = Pagina(f"/app/gnss.html?projeto={pid}")
+            esperar(lambda: p.js("() => !document.getElementById('btn-todas').hidden"), msg="sem o botão Processar todas")
+            p.pg.click("#btn-todas")
+            esperar(lambda: "Bases processadas: 1 de 2" in p.js("() => document.body.textContent"), msg="não processou todas")
+            self.assertEqual(len(chamadas), 2)
+            p.pg.click(f".sessao[data-id='{d['sessoes'][0]['id']}']")
+            esperar(lambda: p.js("() => !!document.querySelector('[data-tirar=YYYY]')"), msg="sem o botão Tirar")
+            p.pg.click("[data-tirar=YYYY]")
+            esperar(lambda: "Sem YYYY a base mudou 2,1 / 0,0 / 0,0 cm" in p.js("() => document.body.textContent"), msg="não diz quanto mudou")
+            self.assertEqual([e["codigo"] for e in json.loads(arq.read_text("utf-8"))["sessoes"][0]["estacoes"]], ["BRAZ", "XXXX"])
+            p.fechar()
+        finally:
+            gnss.gnss_base.processar = orig
 
     def test_ppp(self):
         import tempfile
@@ -1312,6 +1571,72 @@ class Fluxos(unittest.TestCase):
         p.fechar()
 
 
+class SigefConfrontantes(unittest.TestCase):
+    """Mudar o confrontante de um lado não mexe nos outros lados, nem nas cores."""
+
+    def test_mudar_um_lado(self):
+        pid = AMB.projeto_sigef("ensaio_conf")
+        p = Pagina(f"/app/sigef.html?projeto={pid}")
+        try:
+            pg = p.pg
+            ver = """() => { const s = SIGEF.estado(); return Object.fromEntries(s.parcelas.map((q) => [q.id, q.vertices.map((v) =>
+                       (s.confrontantes.find((c) => c.id === q.lados?.[v]?.conf) || {}).descritivo || null)])); }"""
+            cores = """() => Object.fromEntries([...document.querySelectorAll('.item[data-conf]')].map((d) =>
+                         [d.querySelector('.nome').textContent, d.querySelector('.cor').style.background]))"""
+            V = "Vizinho de Ensaio"
+            pg.locator(".item[data-parcela=p1]").click()
+            pg.wait_for_timeout(500)
+
+            def clicar(*ids):
+                p.js("() => SIGEF.ferramenta('confrontante')")
+                for i in ids:
+                    x, y = p.js("(i) => { const v = SIGEF.estado().vertices[i], r = document.getElementById('mapa').getBoundingClientRect(), q = SIGEF.ecra(v.e, v.n); return [r.left + q[0], r.top + q[1]]; }", i)
+                    pg.mouse.click(x, y)
+                    pg.wait_for_timeout(150)
+                pg.wait_for_selector("#dc-ok")
+
+            pg.keyboard.press("Escape")
+            pg.locator("[data-parcela=p1]").first.click()
+            antes = p.js(cores)
+            # o mesmo vértice duas vezes: propõe só o lado que parte dele; outro nome → só esse lado muda
+            clicar("f", "f")
+            pg.fill("#dc-desc", "Outro Vizinho")
+            self.assertTrue(pg.locator("#dc-todos-l").is_visible())
+            self.assertFalse(pg.locator("#dc-todos").is_checked())
+            pg.click("#dc-ok")
+            self.assertEqual(p.js(ver), {"p1": [V, "Gleba B", V, "Outro Vizinho"], "p2": [V, V, V, "Gleba A"]})
+            depois = p.js(cores)
+            self.assertEqual({k: depois[k] for k in antes}, antes)
+            # um confrontante que sai da lista não muda a cor dos outros
+            clicar("b", "b")
+            pg.select_option("#dc-sel", label="Outro Vizinho — Mat. 999")
+            pg.click("#dc-ok")
+            depois2 = p.js(cores)
+            self.assertNotIn("Gleba B", depois2)
+            self.assertEqual({k: depois[k] for k in depois2}, depois2)
+            # clicado ao contrário: o outro lado está à escolha, e a janela diz o que se perde
+            clicar("e", "b")
+            self.assertTrue(pg.locator("#dc-troca").is_visible())
+            pg.select_option("#dc-lados", "1")
+            self.assertFalse(pg.locator("#dc-troca").is_visible())
+            # completar os dados é do confrontante: vale para todos os lados dele
+            pg.fill("#dc-cpf", "111")
+            self.assertTrue(pg.locator("#dc-todos").is_checked())
+            pg.click("#dc-ok")
+            self.assertEqual(p.js(ver)["p1"], [V, "Outro Vizinho", V, "Outro Vizinho"])
+            # pela lista do painel edita-se o próprio confrontante, em todas as parcelas
+            pg.keyboard.press("Escape")
+            pg.locator(".item[data-conf=c1]").click()
+            pg.fill("#dc-desc", "Vizinho Corrigido")
+            self.assertTrue(pg.locator("#dc-todos").is_checked())
+            pg.click("#dc-ok")
+            W = "Vizinho Corrigido"
+            self.assertEqual(p.js(ver), {"p1": [W, "Outro Vizinho", W, "Outro Vizinho"], "p2": [W, W, W, "Gleba A"]})
+            self.assertEqual(p.erros, [])
+        finally:
+            p.fechar()
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -1326,6 +1651,167 @@ JS_PREP_CAD = """() => {
   ferramenta('cad');
   S.cam.cx = 50; S.cam.cy = 20; S.cam.esc = 5; desenhar();
 }"""
+
+
+class VolumesExatos(unittest.TestCase):
+    """Volumes do Gabinete contra sólidos de valor conhecido: malha, projeto de estrada, sentido e rotunda pelo meio."""
+
+    E0, N0 = 331000.0, 7537800.0
+
+    def abrir(self, pid, cota, W, H, obra=None):
+        AMB.projeto(pid); d = AMB.pasta(pid); (d / "superficies").mkdir(exist_ok=True)
+        cantos = [(0, 0), (W, 0), (W, H), (0, H)]
+        (d / "superficies" / "terreno.json").write_text(json.dumps({"tipo": "consultop-superficie", "versao": 2, "sem_superficie": False,
+            "pontos": [[str(i + 1), self.E0 + x, self.N0 + y, cota, "", "GNSS"] for i, (x, y) in enumerate(cantos)],
+            "triangulos": [[0, 1, 2], [0, 2, 3]], "arestas_fixas": [], "pontos_removidos": [], "excluir": []}), "utf-8")
+        (d / "superficies" / "indice.json").write_text(json.dumps({"superficies": [{"id": "terreno", "nome": "Terreno"}], "terreno": "terreno"}), "utf-8")
+        if obra: (d / "obra.json").write_text(json.dumps(obra), "utf-8")
+        p = Pagina(f"/app/topo.html?projeto={pid}")
+        esperar(lambda: p.js("() => typeof S !== 'undefined' && S.pontos.length === 4 && !!window.ANALISE && !!window.SECCAO"), msg="a superfície não abriu")
+        p.js("() => ANALISE.preencherReferencias()")
+        return p
+
+    def volumes(self, p, ref, cota="", malha="", inverter=False):
+        p.js("(v) => ANALISE.inverter(v)", inverter)
+        esperar(lambda: p.js("(r) => [...document.querySelectorAll('#ref-sel option')].some((o) => o.value === r)", ref), msg="falta a referência")
+        p.js("""async ([r, c, m]) => { const $ = (q) => document.querySelector(q);
+            $('#ref-sel').value = r; $('#ref-cota').value = c; await $('#ref-sel').onchange(); $('#vol-malha').value = m; $('#btn-volumes').click(); }""", [ref, cota, malha])
+        esperar(lambda: p.js("() => !!ANALISE.A.vol"), msg="os volumes não apareceram")
+        return p.js("() => { const v = ANALISE.A.vol, dl = [...document.querySelectorAll('#vol-res dd')].map((x) => x.textContent); return { ...v, mapa: null, img: null, dl }; }")
+
+    def test_malha_e_projeto(self):
+        p = self.abrir("vol_prisma", 10, 100, 60)
+        for malha in ("", "7", "40"):                                # prisma de 100 × 60 × 2: exato com qualquer malha
+            v = self.volumes(p, "plano", "8", malha)
+            self.assertAlmostEqual(v["aterro"], 12000, 3, msg=malha); self.assertAlmostEqual(v["area"], 6000, 3); self.assertEqual(v["corte"], 0)
+        self.assertAlmostEqual(self.volumes(p, "plano", "8", "", True)["corte"], 12000, 3)
+        self.assertEqual(p.erros, []); p.fechar()
+
+        y, E0 = self.N0 + 100, self.E0                               # plataforma de 10 m, 2 m acima do terreno, taludes 1,5:1 → 26 m²
+        estrada = {"id": "e1", "nome": "Estrada 1", "visivel": True, "pk0": 0, "ligar": True, "esp": 20, "esq": 30, "dir": 30,
+                   "pis": [{"x": E0 + 20, "y": y, "R": 0, "A": 0, "id": "p1"}, {"x": E0 + 180, "y": y, "R": 0, "A": 0, "id": "p2"}],
+                   "pivs": [{"d": 0, "z": 102, "R": 0}, {"d": 160, "z": 102, "R": 0}], "linha": [[E0 + 20, y], [E0 + 180, y]],
+                   "seccoes": [{"desde": 0, "seccao": {"simetrica": True, "esquerda": [], "direita": [
+                       {"bloco": "faixa", "valores": {"largura": 5, "inclinacao": 0}}, {"bloco": "talude", "valores": {"arredondamento": 0}}]}}]}
+        rotunda = {"id": "r1", "nome": "R1", "visivel": True, "centro": [E0 + 100, y], "Re": 20, "anel": 7, "galgavel": 1.5, "comprimento": 10,
+                   "transversal": 0, "plano": {"z0": 102, "i": 0, "dir": 0},
+                   "ramos": [{"az": a, "entrada": 4, "saida": 4, "ilheu": 0, "Rentrada": 10, "Rsaida": 10, "estrada": "e1"} for a in (0, 180)]}
+        for pid, obra, L in (("vol_estrada", {"estradas": [estrada]}, 160), ("vol_rotunda", {"estradas": [estrada], "rotundas": [rotunda]}, 100)):
+            p = self.abrir(pid, 100, 200, 200, obra)
+            for inverter in (False, True):                           # contra um projeto, o sentido não depende da opção
+                v = self.volumes(p, "estrada:e1", inverter=inverter)
+                self.assertAlmostEqual(v["aterro"], 26 * L, 1); self.assertEqual(v["corte"], 0)
+                self.assertTrue(v["dl"][2].startswith("0,00") and not v["dl"][4].startswith("0,00"), v["dl"])   # escavação 0, aterro com valor
+            p.js("() => ANALISE.inverter(false)"); p.js("() => ESTRADAS.abrir('e1')")
+            esperar(lambda: p.js("() => !!ANALISE.A.perfil?.volumes"), msg="sem quadro de volumes")
+            q = p.js("() => ANALISE.A.perfil.volumes")
+            self.assertAlmostEqual(q[-1]["vol_aterro"], q[0]["aterro"] * L, 1, msg=pid)   # a rotunda (60 m) não conta como estrada
+            self.assertEqual(p.erros, []); p.fechar()
+
+
+class VolumesDuasSuperficies(unittest.TestCase):
+    """Malha e transversais entre duas superfícies: sólidos exatos e terrenos irregulares contra um cálculo independente (scipy)."""
+
+    E0, N0 = 331000.0, 7537800.0
+
+    def abrir(self, pid, a, b):
+        AMB.projeto(pid); d = AMB.pasta(pid) / "superficies"; d.mkdir(exist_ok=True)
+        for nome, (pts, tri) in (("terreno", a), ("b", b)):
+            (d / f"{nome}.json").write_text(json.dumps({"tipo": "consultop-superficie", "versao": 2, "sem_superficie": False,
+                "pontos": [[str(i + 1), self.E0 + x, self.N0 + y, z, "", "GNSS"] for i, (x, y, z) in enumerate(pts)],
+                "triangulos": tri, "arestas_fixas": [], "pontos_removidos": [], "excluir": []}), "utf-8")
+        (d / "indice.json").write_text(json.dumps({"superficies": [{"id": "terreno", "nome": "Terreno"}, {"id": "b", "nome": "B"}], "terreno": "terreno"}), "utf-8")
+        p = Pagina(f"/app/topo.html?projeto={pid}"); self.addCleanup(p.fechar)
+        esperar(lambda: p.js("(n) => typeof S !== 'undefined' && S.pontos.length === n && !!window.ANALISE && !!window.SECCAO", len(a[0])), msg="a superfície não abriu")
+        p.js("() => ANALISE.preencherReferencias()")
+        esperar(lambda: p.js("() => [...document.querySelectorAll('#ref-sel option')].some((o) => o.value === 'psup:b')"), msg="falta a segunda superfície")
+        p.js("async () => { const s = document.querySelector('#ref-sel'); s.value = 'psup:b'; await s.onchange(); }")
+        return p
+
+    def malha(self, p, inverter=False):
+        p.js("(i) => { ANALISE.inverter(i); document.querySelector('#btn-volumes').click(); }", inverter)
+        esperar(lambda: p.js("() => !!ANALISE.A.vol"), msg="os volumes não apareceram")
+        return p.js("() => { const v = ANALISE.A.vol; return [v.corte, v.aterro]; }")
+
+    def perfil(self, p, linha, esp, larg, inverter=False):
+        return p.js("""([l, esp, w, i, E, N]) => { ANALISE.inverter(i); const A = ANALISE.A;
+            A.perfil = { nome: 'P', linha: l.map((q) => [q[0] + E - S.ox, q[1] + N - S.oy]), esp, esq: w, dir: w, ligar: true, vista: -1 };
+            ANALISE.mostrarOpcoesTransversais(A.perfil); ANALISE.calcularPerfil(); return A.perfil.volTransv; }""", [linha, esp, larg, inverter, self.E0, self.N0])
+
+    def test_solidos_exatos(self):
+        ret = lambda f: ([(x, y, f(x)) for x, y in ((0, 0), (100, 0), (100, 60), (0, 60))], [[0, 1, 2], [0, 2, 3]])  # noqa: E731
+        eixo = [[0, 30], [100, 30]]
+        p = self.abrir("sup_inclinada", ret(lambda x: 10), ret(lambda x: 10 + (x - 50) / 25))    # cruzam-se a meio: 3000 e 3000
+        for v in (self.malha(p), [self.perfil(p, eixo, 10, 30)[-1][k] for k in ("vol_corte", "vol_aterro")]):
+            self.assertAlmostEqual(v[0], 3000, 1); self.assertAlmostEqual(v[1], 3000, 1)
+        self.assertEqual(p.erros, [])
+        cantos = [(30, 10, 10), (70, 10, 10), (70, 50, 10), (30, 50, 10), (50, 30, 16)]           # pirâmide 40 × 40 × 6: 3200
+        p = self.abrir("sup_piramide", ret(lambda x: 10), (cantos, [[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]]))
+        c, a = self.malha(p); self.assertAlmostEqual(c, 3200, 0); self.assertEqual(a, 0)
+        c, a = self.malha(p, True); self.assertAlmostEqual(a, 3200, 0); self.assertEqual(c, 0)
+        self.assertAlmostEqual(self.perfil(p, eixo, 2, 30)[-1]["vol_corte"], 3192, 1)             # áreas médias de 2 em 2 m
+        self.assertAlmostEqual(self.perfil(p, eixo, 2, 30, True)[-1]["vol_aterro"], 3192, 1)
+
+    def test_pontas_e_falhas(self):
+        """O volume pelas transversais acaba onde a superfície acaba, seja qual for o espaçamento."""
+        base = ([(0, 0, 10), (100, 0, 10), (100, 60, 10), (0, 60, 10)], [[0, 1, 2], [0, 2, 3]])
+        q = lambda x0, x1, k=0: ([(x0, 0, 12), (x1, 0, 12), (x1, 60, 12), (x0, 60, 12)], [[k, k + 1, k + 2], [k, k + 2, k + 3]])  # noqa: E731
+        eixo = [[0, 30], [100, 30]]
+        p = self.abrir("sup_curta", base, q(20, 80))                                              # de 20 a 80, 2 m acima: 7200
+        self.assertAlmostEqual(self.malha(p)[0], 7200, 1)
+        for esp in (3, 7, 10, 20, 50):
+            v = self.perfil(p, eixo, esp, 40)
+            self.assertAlmostEqual(v[-1]["vol_corte"], 7200, delta=0.5, msg=esp); self.assertAlmostEqual(v[0]["pk"], 20, 2); self.assertAlmostEqual(v[-1]["pk"], 80, 2)
+        self.assertAlmostEqual(self.perfil(p, eixo, 7, 40, True)[-1]["vol_aterro"], 7200, delta=0.5)
+        for larg in (31.013, 33.37):                                                              # faces a pique: a área é exata (60 × 2)
+            self.assertAlmostEqual(self.perfil(p, eixo, 10, larg)[2]["corte"], 120, 6, msg=larg)
+        self.assertEqual(p.erros, [])
+        p.js("() => document.querySelector('#vol-pontas-civil').click()")                         # como o Civil 3D: mais meio intervalo em cada ponta
+        for esp, v in ((10, 8400), (20, 9600)):
+            self.assertAlmostEqual(self.perfil(p, eixo, esp, 40)[-1]["vol_corte"], v, 2, msg=esp)
+        self.assertIn("pontas como no Civil 3D", p.js("() => document.querySelector('#perfil-info').textContent"))
+        p.js("() => document.querySelector('#vol-pontas-civil').click()")
+        self.assertAlmostEqual(self.perfil(p, eixo, 10, 40)[-1]["vol_corte"], 7200, delta=0.5)
+        (a, ta), (b, tb) = q(10, 33), q(58, 90, 4)                                                # com uma falha de 33 a 58: 23 + 32 = 55 m
+        p = self.abrir("sup_falha", base, (a + b, ta + tb))
+        for esp in (7, 10):
+            self.assertAlmostEqual(self.perfil(p, eixo, esp, 40)[-1]["vol_corte"], 6600, delta=0.5, msg=esp)
+        vies = [(20, 0, 12), (80, 0, 12), (60, 60, 12), (40, 60, 12)]                             # bordos de viés: (60 + 20) / 2 · 60 · 2 = 4800
+        p = self.abrir("sup_vies", base, (vies, [[0, 1, 2], [0, 2, 3]]))
+        for esp, v in ((5, 4800), (10, 4800), (7, 4734)):                                         # a 7 m os cantos (40 e 60) caem entre transversais
+            self.assertAlmostEqual(self.perfil(p, eixo, esp, 40)[-1]["vol_corte"], v, delta=0.5, msg=esp)
+        self.assertEqual(p.erros, [])
+
+    def test_irregulares_contra_calculo_independente(self):
+        import ezdxf
+        import numpy as np
+        from scipy.interpolate import LinearNDInterpolator
+        from scipy.spatial import Delaunay
+        r = np.random.default_rng(3)
+
+        def terreno(n, amp):
+            P = np.r_[r.uniform([0, 0], [120, 80], (n, 2)), [[0, 0], [120, 0], [120, 80], [0, 80]]]
+            z = 50 + 0.03 * P[:, 0] + amp * np.sin(P[:, 0] / 15) * np.cos(P[:, 1] / 12) + r.normal(0, 0.2, len(P)); D = Delaunay(P)
+            return (np.c_[P, z].tolist(), D.simplices.tolist()), LinearNDInterpolator(D, z)
+
+        (a, fa), (b, fb) = terreno(300, 1), terreno(170, 1.6)
+        partes = lambda q, da: (float(-np.nansum(q[q < 0]) * da), float(np.nansum(q[q > 0]) * da))  # noqa: E731
+        X, Y = np.meshgrid(np.arange(0.05, 120, 0.1), np.arange(0.05, 80, 0.1))
+        p = self.abrir("sup_irregular", a, b)
+        for v, x in zip(self.malha(p), partes(fa(X, Y) - fb(X, Y), 0.01)):
+            self.assertAlmostEqual(v, x, delta=0.002 * x)
+        linhas, o = self.perfil(p, [[5, 40], [115, 40]], 5, 35), np.linspace(-35, 35, 7001)
+        self.assertEqual(len(linhas), 23)
+        for q in linhas:                                             # cada transversal, uma a uma
+            x = np.full_like(o, 5 + q["pk"]); c, at = partes(fa(x, 40 + o) - fb(x, 40 + o), 0.01)
+            self.assertAlmostEqual(q["corte"], c, delta=0.05); self.assertAlmostEqual(q["aterro"], at, delta=0.05)
+        # o DXF exportado traz as mesmas áreas que o ecrã
+        p.js("() => document.querySelector('#perfil-dxf').click()")
+        dxf = lambda: [f for f in AMB.raiz.rglob("*irregular_perfil*.dxf")]  # noqa: E731
+        esperar(dxf, msg="o DXF das transversais não saiu"); time.sleep(0.5)
+        textos = [e.dxf.text for e in ezdxf.readfile(dxf()[0]).modelspace() if e.dxftype() == "TEXT" and e.dxf.text.startswith("Corte")]
+        self.assertEqual(textos, [f"Corte {q['corte']:.2f} m² · Aterro {q['aterro']:.2f} m²" for q in linhas])
+        self.assertEqual(p.erros, [])
 
 
 class CadPrecisao(unittest.TestCase):
