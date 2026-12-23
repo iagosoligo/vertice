@@ -113,7 +113,7 @@
     <a class="botao" href="#descarregar">⬇ Descarregar para Windows</a>
     <a class="botao sec" href="#funcoes">Ver o que faz</a>
   </div>
-  <div class="nota">Versão 0.8.4 · Windows 10 e 11 · em português (PT e BR), inglês e espanhol · licença AGPL-3.0</div>
+  <div class="nota">Versão 0.8.4.6 · Windows 10 e 11 · em português (PT e BR), inglês e espanhol · licença AGPL-3.0</div>
 </div></div>
 
 <div class="largura"><div class="aviso">
@@ -151,10 +151,15 @@
     <div><b>Crie um projeto</b><p>Importe os seus pontos ou o RINEX e siga o manual incluído no programa (botão “?”).</p></div>
   </div>
   <div class="botoes" style="margin-top:36px">
-    <a class="botao" href="https://github.com/iagosoligo/vertice/releases/latest/download/Instalar.Vertice.0.8.4.exe">⬇ Instalador 0.8.4 (600 MB)</a>
-    <a class="botao sec" href="https://github.com/iagosoligo/vertice/releases/latest/download/Vertice.0.8.4.portatil.zip">Versão portátil (zip, 600 MB)</a>
+    <a class="botao" href="https://github.com/iagosoligo/vertice/releases/download/v0.8.4.6/Instalar.Vertice.0.8.4.6.exe">⬇ Instalador 0.8.4.6 (600 MB)</a>
+    <a class="botao sec" href="https://github.com/iagosoligo/vertice/releases/download/v0.8.4.6/Vertice.0.8.4.6.portatil.zip">Versão portátil (zip, 600 MB)</a>
+    <a class="botao sec" href="https://github.com/iagosoligo/vertice/releases/download/v0.8.4.6/Vertice.0.8.4.6.atualizacao.zip">🔄 Só a atualização (zip, 2,5 MB)</a>
+    <a href="#novidades">O que há de novo</a>
     <a href="https://github.com/iagosoligo/vertice/releases">Versões anteriores</a>
   </div>
+  <p class="nota"><b>Já tem a 0.8.4?</b> Basta a atualização: feche o Vértice e extraia o zip para a pasta do programa, aceitando
+     substituir os ficheiros. Se usou o instalador, a pasta é <code>%LOCALAPPDATA%\Programs\Vertice</code> (cole isto na barra de
+     endereço do Explorador); na versão portátil, é a pasta onde está o <code>Vertice.bat</code>. Os seus projetos não são alterados.</p>
 </div></section>
 
 <section id="estado"><div class="largura">
@@ -179,6 +184,15 @@
 <section id="novidades"><div class="largura versoes">
   <h2>Novidades</h2>
   <p class="intro">O que muda em cada versão, em poucas palavras.</p>
+  <article><h3>Versão 0.8.4.6</h3><time>23 de dezembro de 2026</time>
+    <ul><li><b>GNSS, coordenada conhecida:</b> escreva a coordenada da base e os rovers e os RTK calculam-se a partir dela, sem triangulação nem PPP.</li>
+        <li><b>GNSS, rede de bases:</b> as bases que gravaram ao mesmo tempo ajustam-se em conjunto, com relatório.</li>
+        <li><b>GNSS, altitudes:</b> altitude pelo geoide (hgeoHNOR2025 e 2020 no Brasil, GeodPT08 em Portugal) nos resultados e nas saídas.</li>
+        <li><b>GNSS, controlo:</b> cálculo por partes, satélites suspeitos com ensaio antes de cortar e correção do PPP pelas estações vizinhas.</li>
+        <li><b>GNSS, mais simples:</b> processa todas as bases de uma vez e descarrega sozinho o que lhe falta na primeira utilização.</li>
+        <li><b>Google Earth:</b> o KML leva também o desenho do Gabinete.</li>
+        <li><b>Volumes por perfis:</b> pontas da superfície calculadas com mais rigor; há uma opção para comparar com o Civil 3D.</li>
+        <li><b>Nuvens de pontos:</b> mensagem clara quando falta espaço em disco ou a conversão falha.</li></ul></article>
   <article><h3>Versão 0.8.4 — primeira versão pública</h3><time>dezembro de 2026</time>
     <ul><li>GNSS: gráfico satélites × tempo, com cortes de satélites e de períodos.</li>
         <li>GNSS: escolha do modelo de velocidades (VEMOS2022 ou VEMOS2009).</li>
