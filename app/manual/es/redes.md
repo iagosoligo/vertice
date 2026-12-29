@@ -32,6 +32,10 @@ libre: el punto estacionado es nuevo. Espalda y frente: estacione en un punto co
 repetidas se promedian. La casilla **Act.** desactiva una lectura sin eliminarla. Las desviaciones típicas del
 instrumento (σ Hz, σ cenital, σ D, centrado y alturas) se ajustan por red.
 
+**Deshacer** y **Rehacer** están arriba (Ctrl+Z y Ctrl+Y) y valen para lo que se escribe en la red elegida. La ✕ quita al momento
+el punto, la lectura o la estación y muestra un aviso con **Deshacer**. Congelar y descongelar no se deshacen así; eliminar la
+red entera siempre pregunta.
+
 ## Ajustar
 
 **Ajustar** calcula la red. El resultado muestra, para la planimetría y la altimetría, el σ₀ y la prueba χ², los

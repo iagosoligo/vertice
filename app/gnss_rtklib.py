@@ -36,8 +36,8 @@ def _linhas(caminho, pasta):
     if _eh_hatanaka(caminho):
         p = gnss_rinex._descomprimir_hatanaka(caminho, pasta)
         if p is None:
-            raise ValueError(idioma.t("{caminho}: RINEX Hatanaka e o crx2rnx falhou ou falta "
-                                      "(python gnss_preparar.py --crx2rnx).", caminho=Path(caminho).name))
+            raise ValueError(idioma.t("{caminho}: não foi possível descomprimir este RINEX Hatanaka. "
+                                      "O crx2rnx descarrega-se sozinho na página GNSS, com internet.", caminho=Path(caminho).name))
         caminho = p
     return gnss_rinex._abrir(caminho)
 
@@ -309,7 +309,7 @@ def processar_vetor(rover, base_obs, navs, base_xyz, antena_rover, altura_rover,
     avisos = []
     out = {"ok": False, "q": None, "ns": None, "ratio": None, "xyz": None, "cov": None, "avisos": avisos}
     if not RNX2RTKP.is_file() and correr is _correr_original:
-        out["erro"] = idioma.t("Falta o rnx2rtkp (python gnss_preparar.py --rtklib).")
+        out["erro"] = idioma.t("Falta o programa de cálculo RTKLIB. Abra a página GNSS com internet: descarrega-se sozinho.")
         return out
     if antena_rover and _nome_antena(antena_rover) not in antenas_antex(antex):
         avisos.append(idioma.t("A antena {antena} não está no ANTEX: sem correção do centro de fase.", antena=antena_rover or idioma.t("(sem nome)")))
@@ -424,7 +424,7 @@ def processar_ppp(rover, navs, sp3s, clks, antena, altura, antex, inicio, fim, p
     avisos = []
     out = {"ok": False, "q": None, "ns": None, "xyz": None, "cov": None, "avisos": avisos}
     if not RNX2RTKP.is_file() and correr is _correr_original:
-        out["erro"] = idioma.t("Falta o rnx2rtkp (python gnss_preparar.py --rtklib).")
+        out["erro"] = idioma.t("Falta o programa de cálculo RTKLIB. Abra a página GNSS com internet: descarrega-se sozinho.")
         return out
     antex = _descomprimido(antex, pasta)
     if antena and _nome_antena(antena) not in antenas_antex(antex):

@@ -56,7 +56,7 @@ def transformador(epsg: int):
         from pyproj import Transformer
         from pyproj.exceptions import CRSError
     except ImportError:
-        raise RuntimeError(idioma.t("Falta o GDAL (ou o pyproj) para converter as coordenadas. No Miniforge Prompt, com o ambiente nuvem ativo: conda install gdal"))
+        raise RuntimeError(idioma.t("Falta uma peça do Vértice ({peca}). Volte a instalar o programa com o instalador.", peca="GDAL"))
     try:
         t = Transformer.from_crs(int(epsg), 4326, always_xy=True)
     except CRSError:
@@ -337,9 +337,9 @@ def _gravar_kml(saida: Path, texto: str) -> tuple[int, dict] | None:
         saida.parent.mkdir(parents=True, exist_ok=True)
         saida.write_text(texto, "utf-8")
     except PermissionError:
-        return 409, {"erro": idioma.t("Não foi possível gravar {name}. Está aberto noutro programa?", name=saida.name)}
+        return 409, {"erro": idioma.t("Não foi possível guardar {name}. Está aberto noutro programa?", name=saida.name)}
     except OSError as e:                     # a pasta das saídas noutro disco ou rede que não está ligado
-        return 409, {"erro": idioma.t("Não foi possível gravar na pasta das saídas ({pasta}): {erro}", pasta=saida.parent, erro=e.strerror or e)}
+        return 409, {"erro": idioma.t("Não foi possível guardar na pasta das saídas ({pasta}): {erro}", pasta=saida.parent, erro=e.strerror or e)}
     return None
 
 

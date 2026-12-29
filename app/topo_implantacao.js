@@ -311,7 +311,7 @@
     const entidades = pontos.map((p) => ({ tipo: "ponto", camada: "IMPL_" + p.codigo, p: [p.x + S.ox, p.y + S.oy, p.z], rotulo: nome(p) }));
     try {
       const r = await pedir("/api/topo/geometria-dxf", { ...CTX, nome: `${nomeFonte()}_implantacao`, entidades });
-      mensagem(IDIOMA.t("Gravado {arquivo}: {pontos} pontos 3D com número e cota, uma camada por código. Use \"Abrir pasta\".", { arquivo: r.arquivo, pontos: pontos.length }));
+      mensagem(IDIOMA.t("Guardado {arquivo}: {pontos} pontos 3D com número e cota, uma camada por código. Use \"Abrir pasta\".", { arquivo: r.arquivo, pontos: pontos.length }));
     } catch (e) { mensagem(IDIOMA.t("Não foi possível exportar: ") + e.message, "erro"); }
   }
 

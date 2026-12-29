@@ -47,7 +47,7 @@
     const resp = corpo
       ? await fetch("/api/perfil", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) })
       : await fetch("/api/perfil");
-    const j = await resp.json(); if (!resp.ok || j.erro) throw new Error(j.erro || IDIOMA.t("Falha ao gravar."));
+    const j = await resp.json(); if (!resp.ok || j.erro) throw new Error(j.erro || IDIOMA.t("Falha ao guardar."));
     mostrarAtivo(j);
     if (corpo) window.dispatchEvent(new CustomEvent("perfil-mudou", { detail: j }));
     return j;
@@ -73,7 +73,7 @@
     // ações sobre a lista (novo, duplicar, ativar, apagar); com alterações por gravar, pergunta antes
     async function acao(corpo) {
       try {
-        if (mexeu && confirm(IDIOMA.t("Gravar as alterações deste perfil antes de mudar?"))) await pedirPerfil(corpoForm());
+        if (mexeu && confirm(IDIOMA.t("Guardar as alterações deste perfil antes de mudar?"))) await pedirPerfil(corpoForm());
         mostrar(await pedirPerfil(corpo));
       } catch (e) { alert(e.message); mostrar(await pedirPerfil().catch(() => r)); }
     }
@@ -106,7 +106,7 @@
       <div class="logo"><img id="perfil-logo-img" alt="" ${logo ? `src="${logo}"` : "hidden"}><span>
         <button type="button" id="perfil-logo-esc">${IDIOMA.t("Escolher logotipo…")}</button> <button type="button" id="perfil-logo-tirar" ${logo ? "" : "hidden"}>${IDIOMA.t("Tirar")}</button>
         <input type="file" id="perfil-logo-arq" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden></span></div>
-      <div class="botoes"><button type="button" id="perfil-modulos" title="${IDIOMA.t("Que separadores aparecem (SIGEF, Layout, Fotogrametria, Voos)")}" style="margin-right:auto">${IDIOMA.t("Módulos…")}</button><button type="button" id="perfil-cancelar">${IDIOMA.t("Cancelar")}</button><button type="button" class="principal" id="perfil-gravar">${IDIOMA.t("Gravar")}</button></div>`;
+      <div class="botoes"><button type="button" id="perfil-modulos" title="${IDIOMA.t("Que separadores aparecem (SIGEF, Layout, Fotogrametria, Voos)")}" style="margin-right:auto">${IDIOMA.t("Módulos…")}</button><button type="button" id="perfil-cancelar">${IDIOMA.t("Cancelar")}</button><button type="button" class="principal" id="perfil-gravar">${IDIOMA.t("Guardar")}</button></div>`;
       const img = q("#perfil-logo-img");
       d.querySelectorAll("input[type=text], textarea").forEach((i) => i.addEventListener("input", () => { mexeu = true; }));
       q("#perfil-lista").onchange = (e) => acao({ acao: "ativar", id: e.target.value });

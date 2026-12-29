@@ -140,8 +140,10 @@ $("#btn-novo").onclick = async () => {
 };
 $("#btn-abrir-fotos").onclick = () => pedir("/api/foto/abrir", { projeto: PID, voo: voo.id, o: "fotos" }).catch((e) => estado(e.message, true));
 $("#btn-apagar-voo").onclick = async () => {
-  if (!confirm(IDIOMA.t("Apagar o voo “{nome}”? As fotos originais não são tocadas.", { nome: voo.nome }))) return;
-  const pesado = confirm(IDIOMA.t("Apagar também a pasta de trabalho do ODM (pode ter dezenas de GB)?\n\nOK = apagar · Cancelar = deixar no disco"));
+  const r = await window.ESCOLHA(IDIOMA.t("Apagar o voo “{nome}”? Não se pode desfazer. As fotos originais não são tocadas; a pasta de trabalho do ODM pode ter dezenas de GB.", { nome: voo.nome }),
+    [{ valor: "tudo", rot: IDIOMA.t("Apagar tudo"), perigo: true }, { valor: "voo", rot: IDIOMA.t("Apagar e deixar a pasta") }]);
+  if (!r) return;
+  const pesado = r === "tudo";
   try { await pedir("/api/foto/voo/apagar", { projeto: PID, voo: voo.id, trabalho: pesado }); escolherVoo(""); await carregar(); }
   catch (e) { estado(e.message, true); }
 };
@@ -220,8 +222,8 @@ function contarEscolha() {
   todos.disabled = !livres.length;
   $("#ap-limpar").hidden = !n;
   $("#ap-juntar-apoio").disabled = $("#ap-juntar-verif").disabled = !n;
-  $("#ap-juntar-apoio").textContent = n ? IDIOMA.t("Juntar {n} como apoio", { n }) : IDIOMA.t("Juntar como apoio");
-  $("#ap-juntar-verif").textContent = n ? IDIOMA.t("Juntar {n} como verificação", { n }) : IDIOMA.t("Juntar como verificação");
+  $("#ap-juntar-apoio").textContent = n ? IDIOMA.t("Acrescentar {n} como apoio", { n }) : IDIOMA.t("Acrescentar como apoio");
+  $("#ap-juntar-verif").textContent = n ? IDIOMA.t("Acrescentar {n} como verificação", { n }) : IDIOMA.t("Acrescentar como verificação");
 }
 $("#ap-todos").onchange = () => {
   const ja = noVoo();
@@ -250,8 +252,8 @@ async function juntar(papel) {
   if (fora && !confirm(IDIOMA.t("{fora} dos pontos escolhidos não cai em nenhuma foto (pela posição das fotos). Juntar mesmo assim?", { fora }))) return;
   escolhidos.clear();
   const n = await juntarNums(nums, papel);
-  estado(papel === "apoio" ? (n === 1 ? IDIOMA.t("1 ponto juntado como apoio.") : IDIOMA.t("{n} pontos juntados como apoio.", { n }))
-    : (n === 1 ? IDIOMA.t("1 ponto juntado como verificação.") : IDIOMA.t("{n} pontos juntados como verificação.", { n })));
+  estado(papel === "apoio" ? (n === 1 ? IDIOMA.t("1 ponto acrescentado como apoio.") : IDIOMA.t("{n} pontos acrescentados como apoio.", { n }))
+    : (n === 1 ? IDIOMA.t("1 ponto acrescentado como verificação.") : IDIOMA.t("{n} pontos acrescentados como verificação.", { n })));
 }
 $("#ap-juntar-apoio").onclick = () => juntar("apoio");
 $("#ap-juntar-verif").onclick = () => juntar("verificacao");
@@ -537,7 +539,7 @@ $("#btn-processar").onclick = async (ev, ignorar = false) => {
 };
 
 /* ---------------------------------------------------------------- resultados */
-const ROT_RES = { nuvem: [IDIOMA.t("Nuvem densa"), IDIOMA.t("vai ao processar.py (solo, COPC) e entra nas camadas do projeto")],
+const ROT_RES = { nuvem: [IDIOMA.t("Nuvem densa"), IDIOMA.t("classifica-se o solo e entra nas camadas do projeto")],
   ortofoto: [IDIOMA.t("Ortofoto"), IDIOMA.t("passa ao sistema do projeto e aparece na Superfície")],
   mds: [IDIOMA.t("MDS"), IDIOMA.t("superfície com edifícios e vegetação (GeoTIFF, para medir a precisão)")],
   mdt: [IDIOMA.t("MDT"), IDIOMA.t("terreno, filtrado pelo ODM (GeoTIFF)")] };

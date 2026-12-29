@@ -1,9 +1,9 @@
-// topo_navegacao.js — A Superfície em 5 grupos: Dados · Terreno · Desenho · Análise · Obra.
+// topo_navegacao.js — A Superfície em 6 grupos: Dados · Terreno · Referências · Desenho · Análise · Obra.
 //
 // É uma camada por cima do que já existia: os 11 painéis da barra lateral (e os botões deles, escondidos) continuam
 // no sítio, com os mesmos data-aba, e os módulos que os abrem sozinhos (CAD, Cotas, menu Saídas, subabas.js…)
 // funcionam como antes. Aqui:
-//   - a barra lateral mostra 5 grupos; em cima do painel, os separadores do grupo aberto;
+//   - a barra lateral mostra 6 grupos; em cima do painel, os separadores do grupo aberto;
 //   - cada separador abre o painel de sempre (pelo botão escondido, para os ouvintes de clique correrem);
 //   - as ferramentas do mapa mostram só as do separador (Triangulação → Edição, CAD, Cotas, Perfis); nos outros,
 //     só Navegar. Os atalhos de teclado não mudam;
@@ -20,9 +20,11 @@
   const GRUPOS = [
     { id: "dados", nome: IDIOMA.t("Dados"), icone: "pontos", dica: IDIOMA.t("Pontos e grupos de pontos do projeto"),
       subs: [{ id: "pontos", nome: IDIOMA.t("Pontos"), aba: "pontos" }, { id: "grupos", nome: IDIOMA.t("Grupos"), aba: "grupos" }] },
-    { id: "terreno", nome: IDIOMA.t("Terreno"), icone: "superficies", dica: IDIOMA.t("Superfícies, triangulação, curvas de nível e ortofoto"),
+    { id: "terreno", nome: IDIOMA.t("Terreno"), icone: "superficies", dica: IDIOMA.t("Superfícies, triangulação e curvas de nível"),
       subs: [{ id: "sups", nome: IDIOMA.t("Superfícies"), aba: "superficies" }, { id: "tri", nome: IDIOMA.t("Triangulação"), aba: "terreno", ferr: "superficie" },
              { id: "ver", nome: IDIOMA.t("Ver"), aba: "desenho" }] },
+    { id: "referencias", nome: IDIOMA.t("Referências"), icone: "referencias", dica: IDIOMA.t("Ortofotos, imagens, PDF e DXF por baixo do desenho"),
+      subs: [{ id: "lista", nome: IDIOMA.t("Referências"), aba: "referencias" }] },
     { id: "desenho", nome: IDIOMA.t("Desenho"), icone: "cad", dica: IDIOMA.t("Desenho CAD, cotas e parcelas"),
       subs: [{ id: "cad", nome: "CAD", aba: "cad", ferr: "cad" }, { id: "cotas", nome: IDIOMA.t("Cotas"), aba: "cotas", ferr: "cotas" },
              { id: "parcelas", nome: IDIOMA.t("Parcelas"), aba: "parcelas", ferr: "parcelas" }] },
@@ -57,7 +59,7 @@
   #ferr-vazio { margin: 2px 6px 8px; font-size: 12px; line-height: 1.45; color: var(--suave); white-space: normal; }`;
   document.head.appendChild(css);
 
-  /* ---------------------------------------------------------------- barra lateral: 5 grupos */
+  /* ---------------------------------------------------------------- barra lateral: 6 grupos */
   const botoes = {};
   const antes = rail.querySelector(".espaco") || null;
   for (const g of GRUPOS) {
@@ -83,24 +85,11 @@
     if (!ferramentas) return;
     titulo.textContent = `${g.nome} · ${s.nome}`;
     vazio.hidden = !!s.ferr;
-    if (s.ferr) {
-      const grupo = ferramentas.querySelector(`.ferr-grupo[data-grupo="${s.ferr}"]`);
-      const ativaAqui = grupo && grupo.querySelector('button[aria-pressed="true"]');
-      const aba = ferramentas.querySelector(`[data-grupo-aba="${s.ferr}"]`);
-      // Edição, CAD e Cotas: repõe a última ferramenta do grupo (como ao clicar no grupo). Perfis: só mostra as
-      // ferramentas (a de desenhar começava um perfil ao primeiro clique no mapa).
-      if (!ativaAqui && aba && s.ferr !== "perfis") aba.click();
-      else {
-        if (!ativaAqui && (s.ferr === "perfis" || s.ferr === "parcelas") && typeof window.ferramenta === "function"
-            && ferramentas.querySelector('.ferr-grupo button[aria-pressed="true"]')) window.ferramenta("mover");
-        ferramentas.querySelectorAll(".ferr-grupo").forEach((p) => { p.hidden = p.dataset.grupo !== s.ferr; });
-      }
-      return;
-    }
-    ferramentas.querySelectorAll(".ferr-grupo").forEach((p) => { p.hidden = true; });
+    // todos os separadores abrem com a seta; uma ferramenta de outro grupo (escondida) não fica ativa
+    const grupo = s.ferr && ferramentas.querySelector(`.ferr-grupo[data-grupo="${s.ferr}"]`);
     const ativa = ferramentas.querySelector('.ferr-grupo button[aria-pressed="true"]');
-    if (ativa && typeof window.ferramenta === "function") window.ferramenta("mover");   // uma ferramenta escondida não fica ativa
-    ferramentas.querySelectorAll(".ferr-grupo").forEach((p) => { p.hidden = true; });  // ferramenta() mostra o grupo dela: voltar a esconder
+    if (ativa && ativa.id !== "ferr-p-mover" && !grupo?.contains(ativa) && typeof window.ferramenta === "function") window.ferramenta("cad:selecionar");
+    ferramentas.querySelectorAll(".ferr-grupo").forEach((p) => { p.hidden = p !== grupo; });
   }
 
   /* ---------------------------------------------------------------- Obra: um tipo de cada vez */
@@ -195,10 +184,10 @@
   const vigia = new MutationObserver(() => desenhar());               // só os botões de sempre (os nossos mudariam em ciclo)
   rail.querySelectorAll("[role=tab][data-aba]").forEach((b) => vigia.observe(b, { attributes: true, attributeFilter: ["hidden"] }));
   setTimeout(arrancar, 0);
-  // ao carregar uma superfície, a página escolhe a ferramenta inicial (Virar aresta) e mostra o grupo dela:
+  // ao carregar uma superfície, a página volta à ferramenta inicial (a seta):
   // voltar a pôr as ferramentas de acordo com o separador aberto
   const reaplicar = () => setTimeout(() => { const g = grupoDe(atual.g), s = g && g.subs.find((y) => y.id === atual.s); if (s) aplicarFerr(g, s); }, 0);
-  for (const nome of ["mostrarEditor", "carregarSuperficie"]) {       // mostrarEditor() é quem escolhe "Virar aresta"
+  for (const nome of ["mostrarEditor", "carregarSuperficie"]) {       // mostrarEditor() é quem a escolhe
     const antes = window[nome];
     if (typeof antes === "function") window[nome] = function (...x) { const r = antes.apply(this, x); reaplicar(); return r; };
   }

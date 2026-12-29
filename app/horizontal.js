@@ -19,6 +19,7 @@
     modoCor: "altura", encaixe: "esquina", cotaDe: "chao", raio: 1.0,
     candidato: null, ferr: "pick", perfilA: null, pedido: 0, rato: null,
     res: null,      // resolução (m) da zona carregada
+    planta: null,   // { nome, linhas } da última planta gerada
     fino: null,     // { dados, caixa: [x0, y0, x1, y1] reais, res } — detalhe da área visível
   };
   const fila = { base: null, basePendente: null, fino: false, finoPendente: false, temporizador: 0 };
@@ -29,6 +30,7 @@
     else setTimeout(esperar, 250);
   }
   esperar();
+  window.CORTE_HORIZONTAL = { abrir, planta: () => st.planta };   // também para os testes
 
   function iniciar() {
     criarBloco();
@@ -136,7 +138,7 @@
       #hz-lado-dir h3 { font-size: 13px; margin: 14px 0 6px; font-weight: 600; }
       #hz-lado-dir h3:first-child { margin-top: 0; }
       #hz-lado-dir label { display: block; color: #9aa3ab; font-size: 12px; margin: 6px 0 2px; }
-      #hz-lado-dir input[type=number], #hz-lado-dir select { width: 100%; box-sizing: border-box; background: #12161a; color: #e6e8ea; border: 1px solid #3a434b; border-radius: 4px; padding: 4px 6px; font: inherit; }
+      #hz-lado-dir input[type=number], #hz-lado-dir input[type=text], #hz-lado-dir select { width: 100%; box-sizing: border-box; background: #12161a; color: #e6e8ea; border: 1px solid #3a434b; border-radius: 4px; padding: 4px 6px; font: inherit; }
       #hz-lado-dir .hz-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
       #hz-lado-dir .hz-nota { color: #8b949c; font-size: 12px; margin: 4px 0 0; }
       #hz-lado-dir button { font: inherit; color: #e6e8ea; background: #2a3138; border: 1px solid #3a434b; border-radius: 4px; padding: 5px 8px; cursor: pointer; }
@@ -181,6 +183,22 @@
           <select id="hz-cotade"><option value="chao">${IDIOMA.t("Do chão (terreno nesse sítio)")}</option><option value="ponto">${IDIOMA.t("Do ponto da nuvem")}</option><option value="fixa">${IDIOMA.t("Uma cota que escrevo")}</option></select>
           <div id="hz-linha-fixa" hidden><label for="hz-zfixa">${IDIOMA.t("Cota (m)")}</label><input id="hz-zfixa" type="number" step="0.01"></div>
           <p class="hz-nota" id="hz-nota-chao"></p>
+
+          <h3>${IDIOMA.t("Planta para o CAD")}</h3>
+          <p class="hz-nota" style="margin-top:0">${IDIOMA.t("Guarda este corte como imagem à escala e DXF, para desenhar por cima.")}</p>
+          <label for="hz-pl-area">${IDIOMA.t("Área")}</label>
+          <select id="hz-pl-area"><option value="zona">${IDIOMA.t("A zona toda")}</option><option value="vista">${IDIOMA.t("Só o que se vê na janela")}</option></select>
+          <div class="hz-2">
+            <div><label for="hz-pl-pixel">${IDIOMA.t("Píxel")}</label>
+              <select id="hz-pl-pixel"><option value="0.005">5 mm</option><option value="0.01" selected>1 cm</option><option value="0.02">2 cm</option><option value="0.05">5 cm</option></select></div>
+            <div><label for="hz-pl-cor">${IDIOMA.t("Cor")}</label>
+              <select id="hz-pl-cor"><option value="pb">${IDIOMA.t("Preto sobre branco")}</option><option value="rgb">${IDIOMA.t("Cor real")}</option><option value="altura">${IDIOMA.t("Altura dentro do corte")}</option></select></div>
+          </div>
+          <label><input type="checkbox" id="hz-pl-paredes" checked> ${IDIOMA.t("Desenhar as paredes")}</label>
+          <div id="hz-pl-linha-min"><label for="hz-pl-min">${IDIOMA.t("Parede mais curta (m)")}</label><input id="hz-pl-min" type="number" min="0.1" max="5" step="0.1" value="0.4"></div>
+          <label for="hz-pl-nome">${IDIOMA.t("Nome (opcional)")}</label><input id="hz-pl-nome" type="text" maxlength="60" placeholder="${IDIOMA.t("ex.: Piso 0")}">
+          <div class="hz-botoes"><button id="hz-pl-gerar">${IDIOMA.t("Gerar")}</button><button id="hz-pl-pasta" disabled>${IDIOMA.t("Abrir a pasta")}</button></div>
+          <p class="hz-nota" id="hz-pl-nota" role="status"></p>
         </div>
       </div>
       <div id="hz-rodape"></div>`;
@@ -198,6 +216,9 @@
     el("hz-raio").addEventListener("change", () => { st.raio = Math.min(Math.max(Number(el("hz-raio").value) || 1, 0.2), 5); });
     el("hz-cotade").addEventListener("change", () => { st.cotaDe = el("hz-cotade").value; el("hz-linha-fixa").hidden = st.cotaDe !== "fixa"; });
     document.querySelectorAll("#hz-ferr button").forEach((b) => b.addEventListener("click", () => ferramenta(b.dataset.ferr)));
+    el("hz-pl-paredes").addEventListener("change", () => { el("hz-pl-linha-min").hidden = !el("hz-pl-paredes").checked; });
+    el("hz-pl-gerar").addEventListener("click", gerarPlanta);
+    el("hz-pl-pasta").addEventListener("click", () => st.planta && pedirPlanta("pasta", { nome: st.planta.nome }).catch((e) => notaPlanta(e.message)));
     arrastarJanela(j, el("hz-cab"));
     interacao(el("hz-tela"));
     new ResizeObserver(() => { base = null; desenhar(); agendarDetalhe(); }).observe(el("hz-area"));
@@ -272,12 +293,13 @@
     if (!(corpo.ate > corpo.de)) { estado(IDIOMA.t("O topo do corte tem de estar acima da base.")); return; }
     const meu = ++st.pedido;
     st.fino = null;   // o detalhe era do corte anterior
+    if (st.planta) st.planta.linhas = [];   // e as paredes desenhadas também
     estado(IDIOMA.t("A ler o corte…"));
     const t0 = performance.now();
     let d;
     fila.base = meu;
     try { d = await pedirCorte(corpo); }
-    catch (e) { estado(e instanceof TypeError ? IDIOMA.t("Não foi possível falar com o servidor.") : e.message); d = null; }
+    catch (e) { estado(e instanceof TypeError ? IDIOMA.t("O Vértice não respondeu. Feche o programa e volte a abri-lo.") : e.message); d = null; }
     finally {
       fila.base = null;
       if (fila.basePendente) { const p = fila.basePendente; fila.basePendente = null; carregar(p.enquadrar); }
@@ -299,6 +321,39 @@
       " " + IDIOMA.t("Zona a {res} em {s} s.", { res: cm(d.resolucao), s: seg(performance.now() - t0) });
     estado(st.estadoBase);
     agendarDetalhe();
+  }
+
+  // ---------------------------------------------------------------- planta para o CAD (planta_nuvem.py)
+  const PROJETO = new URLSearchParams(location.search).get("projeto") || "";
+  function notaPlanta(t) { el("hz-pl-nota").textContent = t; }
+  async function pedirPlanta(acao, corpo) {
+    let r;
+    try { r = await fetch("/api/planta/" + acao, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projeto: PROJETO, ...corpo }) }); }
+    catch (e) { throw new Error(IDIOMA.t("O Vértice não respondeu. Feche o programa e volte a abri-lo.")); }
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.erro);
+    return d;
+  }
+  async function gerarPlanta() {
+    if (!st.centro) return;
+    const corpo = corpoPedido({ pixel: Number(el("hz-pl-pixel").value), cor: el("hz-pl-cor").value, nome: el("hz-pl-nome").value,
+      paredes: el("hz-pl-paredes").checked, minimo: Number(el("hz-pl-min").value) || 0.4 });
+    if (el("hz-pl-area").value === "vista") corpo.caixa = vistaVisivel();
+    const b = el("hz-pl-gerar"), meu = st.pedido;
+    b.disabled = true;
+    notaPlanta(IDIOMA.t("A gerar a planta… com um píxel pequeno pode demorar um minuto."));
+    try {
+      const d = await pedirPlanta("gerar", corpo);
+      st.planta = { nome: d.nome, linhas: meu === st.pedido ? d.linhas : [] };   // se o corte mudou entretanto, não se desenham por cima
+      el("hz-pl-pasta").disabled = false;
+      notaPlanta([IDIOMA.t("Planta “{nome}” guardada.", { nome: d.nome }),
+        !corpo.paredes || d.aviso ? "" : d.paredes ? IDIOMA.t("Paredes: {n} linhas, {m} m, desvio médio {mm} mm. Reveja-as: móveis e zonas sem pontos dão linhas a mais ou falhas.",
+          { n: d.paredes, m: fmt(d.comprimento, 1), mm: fmt(d.rms * 1000, 0) }) : IDIOMA.t("Não encontrei paredes neste corte."),
+        d.arcos ? IDIOMA.t("{n} são pilares ou curvas (círculos e arcos no DXF).", { n: d.arcos }) : "",
+        d.aviso, PROJETO ? IDIOMA.t("No Gabinete está em Referências → Plantas da nuvem.") : ""].filter(Boolean).join(" "));
+      desenhar();
+    } catch (e) { notaPlanta(e.message); }
+    finally { b.disabled = false; }
   }
 
   // ---------------------------------------------------------------- detalhe da área visível
@@ -513,10 +568,18 @@
       g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); g.setLineDash([]);
     };
     if (st.zona) { const [x0, y0, x1, y1] = st.zona; linha([x0, y0], [x1, y0], "rgba(242,194,0,.5)", 1, true); linha([x1, y0], [x1, y1], "rgba(242,194,0,.5)", 1, true); linha([x1, y1], [x0, y1], "rgba(242,194,0,.5)", 1, true); linha([x0, y1], [x0, y0], "rgba(242,194,0,.5)", 1, true); }
+    // paredes da planta acabada de gerar
+    for (const l of (st.planta && st.planta.linhas) || []) {
+      g.strokeStyle = "#ff5c5c"; g.lineWidth = 2; g.beginPath();
+      l.pts.forEach((q, i) => { const [x, y] = paraEcra(q[0], q[1]); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+      if (l.fechada) g.closePath();
+      g.stroke();
+    }
     // eixo do perfil vertical aberto
     const eixo = window.corte && window.corte.eixo && window.corte.eixo();
     if (eixo) {
-      linha([eixo.a.x, eixo.a.y], [eixo.b.x, eixo.b.y], "#7FB8FF", 2);
+      const v = [eixo.a, ...(eixo.meio || []), eixo.b];
+      for (let i = 0; i + 1 < v.length; i++) linha([v[i].x, v[i].y], [v[i + 1].x, v[i + 1].y], "#7FB8FF", 2);
       for (const [p, t] of [[eixo.a, "A"], [eixo.b, "B"]]) {
         const [x, y] = paraEcra(p.x, p.y);
         g.fillStyle = "#7FB8FF"; g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill();
@@ -526,7 +589,7 @@
     if (st.perfilA && st.rato) linha(st.perfilA, st.rato, "#7FB8FF", 2, true);
     // pontos já pickados
     g.font = "11px Segoe UI, Arial"; g.textAlign = "left"; g.textBaseline = "middle";
-    for (const p of window.picker.pontos()) {
+    for (const p of window.picker.pontosVisiveis()) {
       const [x, y] = paraEcra(p.x, p.y);
       if (x < -20 || y < -20 || x > 5000 || y > 5000) continue;
       g.fillStyle = "#f2c200"; g.strokeStyle = "#12161a"; g.lineWidth = 1.5;

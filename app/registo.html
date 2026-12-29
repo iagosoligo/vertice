@@ -93,10 +93,13 @@
 		<span class="contexto" id="vz-contexto">Registo</span>
 		<div class="acoes">
 			<span class="vz-proximo" id="vz-proximo"></span>
+			<button id="btn-desfazer" class="fantasma" title="Desfazer (Ctrl+Z)" disabled>↶</button>
+			<button id="btn-refazer" class="fantasma" title="Refazer (Ctrl+Y)" disabled>↷</button>
 			<span id="vz-pick-sitio"></span>
 		</div>
 	</header>
 <script src="/app/barra.js"></script>
+<script src="/app/escolha.js"></script>
 	<script src="../potree/libs/jquery/jquery-3.1.1.min.js"></script>
 	<script src="../potree/libs/spectrum/spectrum.js"></script>
 	<script src="../potree/libs/jquery-ui/jquery-ui.min.js"></script>
@@ -156,7 +159,7 @@
 	<script src="camadas.js"></script>
 	<script src="exportar_keypoints.js"></script>
 	<script src="correcao.js"></script>
-	<script src="corte.js"></script>
+	<script src="eixo_geo.js"></script><script src="corte.js"></script>
 	<script src="afinamento.js"></script>
 	<script src="horizontal.js"></script>
 	<script src="caixa.js"></script>

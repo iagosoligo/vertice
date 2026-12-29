@@ -29,6 +29,8 @@ alrededor.
 
 Lo ideal son 3 a 5 fotos marcadas por punto.
 
+Al eliminar un vuelo se elige entre **Eliminar todo** y **Eliminar y dejar la carpeta** (la carpeta de trabajo de ODM); Cancelar no hace nada.
+
 ## Procesar
 
 Elija el motor y el perfil de calidad. Para ODM, indique el `run.bat` de la carpeta donde se instaló; para Metashape,

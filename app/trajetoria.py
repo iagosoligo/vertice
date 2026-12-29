@@ -393,7 +393,7 @@ def _gravar_corrigida(tarefa, arq, destino, modelo, cam):
         tarefa["etapa"] = idioma.t("A juntar num COPC (untwine)…")
         processar.gravar_com_untwine(pasta_las, tmp_copc, pasta_tmp / "untwine")
         if not tmp_copc.is_file():
-            raise RuntimeError(idioma.t("A nuvem corrigida não foi gravada."))
+            raise RuntimeError(idioma.t("A nuvem corrigida não foi guardada."))
         tmp_copc.replace(destino)
     finally:
         shutil.rmtree(pasta_tmp, ignore_errors=True)
@@ -413,7 +413,7 @@ def _acrescentar_ao_projeto(pid, original, nova):
     projeto_dados.limpar_cache_dados()
     codigo, pj = srv.ler_projeto(pid)
     if codigo != 200:
-        raise RuntimeError(idioma.t("A nuvem corrigida está gravada, mas não consegui ler o projeto para a acrescentar."))
+        raise RuntimeError(idioma.t("A nuvem corrigida está guardada, mas não consegui ler o projeto para a acrescentar."))
     lista = list(pj.get("nuvens") or [])
     if nova not in lista:
         lista.insert(lista.index(original) + 1 if original in lista else len(lista), nova)
@@ -422,7 +422,7 @@ def _acrescentar_ao_projeto(pid, original, nova):
         camadas[nova] = camadas[original]
     codigo, r = srv.atualizar_projeto(pid, {"nuvens": lista, "camadas": camadas})
     if codigo != 200:
-        raise RuntimeError(idioma.t("A nuvem corrigida está gravada, mas não consegui acrescentá-la ao projeto: {erro}", erro=r.get("erro")))
+        raise RuntimeError(idioma.t("A nuvem corrigida está guardada, mas não consegui acrescentá-la ao projeto: {erro}", erro=r.get("erro")))
 
 
 def _correr_aplicar(tarefa, pid, arq, destino, modelo, cam, pdf=True):

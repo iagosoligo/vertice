@@ -293,7 +293,7 @@
 
     <div class="acoes">
       <button id="processar" class="principal" disabled>Processar</button>
-      <button id="juntar-fila" disabled title="Fica na fila e processa-se quando chegar a vez (uma de cada vez, sozinha; pode deixar a correr de noite)">Juntar à fila</button>
+      <button id="juntar-fila" disabled title="Fica na fila e processa-se quando chegar a vez (uma de cada vez, sozinha; pode deixar a correr de noite)">Acrescentar à fila</button>
       <button id="fechar-painel">Cancelar</button>
     </div>
     <p class="mensagem" id="mensagem" role="alert"></p>
@@ -559,7 +559,7 @@
       const proc = decodeURIComponent((location.hash.match(/^#processar=(.+)$/) || [])[1] || "");
       if (proc && projetos.some((x) => x.id === proc)) { history.replaceState(null, "", location.pathname); abrirPainel(proc); }
     } catch (e) {
-      $("todas").innerHTML = `<p class="erro-servidor">${t("Não foi possível falar com o servidor. Abra o programa pelo iniciar.bat.")}</p>`;
+      $("todas").innerHTML = `<p class="erro-servidor">${t("O Vértice não respondeu. Feche o programa e volte a abri-lo.")}</p>`;
     }
   }
 
@@ -684,7 +684,7 @@
     $("pj-pastas").hidden = !!id;          // as pastas escolhem-se ao criar (as saídas mudam-se na página do projeto)
     const p = projetos.find((x) => x.id === id);
     $("titulo-pj").textContent = p ? t("Editar {nome}", { nome: p.nome }) : t("Novo projeto");
-    $("pj-gravar").textContent = p ? t("Gravar alterações") : t("Criar projeto");
+    $("pj-gravar").textContent = p ? t("Guardar alterações") : t("Criar projeto");
     $("pj-nome").value = p ? p.nome : "";
     $("pj-mensagem").textContent = "";
     $("pj-epsg").innerHTML = window.SISTEMAS_COORD.opcoes(p ? p.epsg : null, true);
@@ -714,7 +714,7 @@
     if (se === "outro" && !epsg) return ($("pj-mensagem").textContent = t("Escreva o código EPSG do sistema."));
     const corpo = pjEditando ? { nome, nuvens, epsg } : { nome, nuvens, epsg, pasta: pjPasta, saidas: pjSaidas };
     const { status, dados } = await enviar(url, corpo);
-    if (status !== 200) return ($("pj-mensagem").textContent = dados.erro || t("Não foi possível gravar."));
+    if (status !== 200) return ($("pj-mensagem").textContent = dados.erro || t("Não foi possível guardar."));
     $("painel-pj").hidden = true;
     if (!pjEditando && dados.id) {   // o projeto novo abre na sua página, para acrescentar dados
       location.href = "/app/projeto.html?projeto=" + encodeURIComponent(dados.id);
@@ -838,7 +838,7 @@
         if (!$("nome").value.trim()) $("nome").value = dados.nome_sugerido;
       }
     } catch (e) {
-      $("mensagem").textContent = t("Não foi possível abrir a janela de escolha. O servidor está ligado?");
+      $("mensagem").textContent = t("Não foi possível abrir a janela de escolha. Feche o Vértice e volte a abri-lo.");
     }
     $("escolher").disabled = false;
     validar();
@@ -859,7 +859,7 @@
         $("arquivo-info").innerHTML = `<strong>${t("{n} ficheiro(s)", { n: bons.length })}</strong>, ${tamanho(bons.reduce((s, c) => s + c.tamanho, 0))}: ` +
           bons.map((c) => escapar(c.caminho.split(/[\\/]/).pop())).join(", ") + (maus ? " " + t("({n} num formato que o Vértice não lê ficaram de fora)", { n: maus }) : "");
       }
-    } catch (e) { $("mensagem").textContent = t("Não foi possível abrir a janela de escolha. O servidor está ligado?"); }
+    } catch (e) { $("mensagem").textContent = t("Não foi possível abrir a janela de escolha. Feche o Vértice e volte a abri-lo."); }
     if (!escolhidos.length && !escolhido) $("arquivo-info").textContent = t(t("Nenhum arquivo escolhido."));
     $("escolher-varios").disabled = false;
     validar();
@@ -870,7 +870,7 @@
     const { status, dados } = escolhidos.length
       ? await enviar("/api/fila/juntar-varios", { ...comum, caminhos: escolhidos.map((c) => c.caminho) })
       : await enviar("/api/fila/juntar", { ...comum, caminho: escolhido.caminho, nome: $("nome").value.trim() });
-    if (status !== 200) { $("mensagem").textContent = dados.erro || t("Não foi possível juntar à fila."); return; }
+    if (status !== 200) { $("mensagem").textContent = dados.erro || t("Não foi possível acrescentar à fila."); return; }
     if (dados.recusados && dados.recusados.length) {
       alert(t("Na fila: {n}. Ficaram de fora:", { n: dados.juntos.length }) + "\n- " + dados.recusados.join("\n- "));
       if (!dados.juntos.length) return;
@@ -1020,7 +1020,7 @@
            <a href="${link(e.saida_nome)}">${t("Abrir nuvem")}</a> ${fechar}`;
     } else if (e.estado === "cancelado") {
       caixa.innerHTML = `<p class="titulo">${af ? t("Afinamento de {nome} interrompido", { nome }) : kp ? t("Keypoints de {nome} interrompido", { nome }) : t("Processamento de {nome} interrompido", { nome })}</p>
-        <p class="suave">${t("Nada foi gravado.")}</p> ${fechar}`;
+        <p class="suave">${t("Nada foi guardado.")}</p> ${fechar}`;
     } else {
       caixa.classList.add("erro");
       const saida = (e.saida || []).join("\n");

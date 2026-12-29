@@ -13,7 +13,7 @@
   /* ---------------------------------------------------------------- painel e lista */
   const css = document.createElement("style");
   css.textContent = `
-  #painel-rotunda { position: absolute; top: 56px; right: 12px; width: 560px; max-height: calc(100% - 80px); overflow-y: auto; z-index: 6;
+  #painel-rotunda { position: absolute; top: calc(var(--fita-h, 44px) + 10px); right: 12px; box-sizing: border-box; width: 560px; max-height: calc(100% - var(--fita-h, 44px) - var(--cmd-h, 0px) - 20px); overflow-y: auto; z-index: 6;
     background: rgba(28,33,38,.97); border: 1px solid var(--linha); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
   #painel-rotunda h4 { margin: 12px 0 6px; font-size: 13px; color: var(--destaque); }
   #painel-rotunda .cab { display: flex; gap: 6px; align-items: center; }
@@ -164,7 +164,7 @@
       <p class="nota">${IDIOMA.t("Ao escolher a estrada de um ramo, o azimute e as larguras vêm da diretriz e da secção tipo dela. “Rasante” põe um PIV nessa estrada, no bordo do anel, à cota da rotunda.")}</p>
       <div class="avisos">${(geo?.erro ? [geo.erro] : geo?.avisos || []).map((a) => `<div>${escapar(a)}</div>`).join("")}</div>
       <div class="acoes" style="margin-top:10px">
-        <button class="principal" id="ro-guardar">${IDIOMA.t("Guardar rotunda")}</button><button id="ro-dxf">${IDIOMA.t("Exportar DXF")}</button>
+        <button id="ro-dxf">${IDIOMA.t("Exportar DXF")}</button>
         <button id="ro-impl" title="${IDIOMA.t("Centro, bordos, anel, concordâncias e ramos, em CSV e DXF, para o campo")}">${IDIOMA.t("Pontos de implantação…")}</button>
         ${rotundas.some((x) => x.id === r.id) ? `<button class="perigo" id="ro-apagar">${IDIOMA.t("Apagar")}</button>` : ""}</div>`;
     ligarPainel();
@@ -172,7 +172,7 @@
 
   function ligarPainel() {
     const r = atual;
-    $("#ro-nome").onchange = (e) => { r.nome = e.target.value.trim() || r.nome; };
+    $("#ro-nome").onchange = (e) => { r.nome = e.target.value.trim() || r.nome; autoguardar(); };
     $("#ro-fechar").onclick = fechar;
     $("#ro-recolher").onclick = () => { painel.classList.toggle("recolhido"); desenharPainel(); };
     painel.querySelectorAll("[data-campo]").forEach((inp) => inp.onchange = () => {
@@ -210,11 +210,10 @@
       setTimeout(recalcular, 0);
     };
     $("#ro-ajustar").onclick = () => ajustarAoTerreno(num($("#ro-imax").value) || 3);
-    $("#ro-guardar").onclick = guardar;
     $("#ro-dxf").onclick = exportarDXF;
     $("#ro-impl").onclick = () => window.IMPLANTACAO?.abrir("rotunda");
     const ap = $("#ro-apagar");
-    if (ap) ap.onclick = () => { if (confirm(IDIOMA.t("Apagar a rotunda “{nome}”?", { nome: r.nome }))) { rotundas = rotundas.filter((x) => x.id !== r.id); agendarGravacao(); fechar(); desenharLista(); } };
+    if (ap) ap.onclick = () => window.HISTORICO.apagar(IDIOMA.t("“{nome}” apagada.", { nome: r.nome }), () => { rotundas = rotundas.filter((x) => x.id !== r.id); agendarGravacao(); fechar(); desenharLista(); });
   }
 
   /* ---------------------------------------------------------------- ramos ligados a estradas */
@@ -282,13 +281,8 @@
     recalcular();
     mensagem(atual.ramos.length ? IDIOMA.t("Rotunda criada com {n} ramos das estradas que chegam. Ajuste o raio, o anel e os ramos no painel.", { n: atual.ramos.length }) : IDIOMA.t("Rotunda criada. Ajuste o raio, o anel e os ramos no painel."));
   }
-  function guardar() {
-    if (!atual) return;
-    autoguardar(); desenharPainel(); AN.preencherReferencias?.();
-    mensagem(IDIOMA.t("Rotunda “{nome}” guardada (as alterações também se guardam sozinhas).", { nome: atual.nome }));
-  }
   function abrir(id) { const r = rotundas.find((x) => x.id === id); if (r) { r.visivel = true; atual = structuredClone(r); painel.classList.remove("recolhido"); recalcular(); } }
-  function fechar() { atual = null; geo = null; painel.hidden = true; desenhar(); window.OBRA?.atualizar(); }
+  function fechar() { atual = null; geo = null; painel.hidden = true; AN.preencherReferencias?.(); desenhar(); window.OBRA?.atualizar(); }
   function desenharLista() {
     $("#lista-rotundas").innerHTML = rotundas.map((r) => `<div class="item-perfil"><span>${escapar(r.nome)}<small>${IDIOMA.t("R {Re} m · {ramos} ramos", { Re: fmt(r.Re, 1), ramos: r.ramos.length })}</small></span>
       <button data-rotunda="${escapar(r.id)}">${IDIOMA.t("Abrir")}</button><span></span></div>`).join("");
@@ -460,7 +454,7 @@
     } };
     try {
       const res = await pedir("/api/topo/rotunda-dxf", corpo);
-      mensagem(IDIOMA.t("Gravado {arquivo} (rotunda em coordenadas reais, com a superfície de projeto). Use \"Abrir pasta\".", { arquivo: res.arquivo }));
+      mensagem(IDIOMA.t("Guardado {arquivo} (rotunda em coordenadas reais, com a superfície de projeto). Use \"Abrir pasta\".", { arquivo: res.arquivo }));
     } catch (e) { mensagem(IDIOMA.t("Não foi possível exportar a rotunda: ") + e.message, "erro"); }
   }
 

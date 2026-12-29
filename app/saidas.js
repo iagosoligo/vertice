@@ -35,8 +35,8 @@
     "visualizador.html": [
       { grupo: IDIOMA.t("Pontos"), nome: IDIOMA.t("Pontos (CSV)"), sel: "#pk-exportar", aba: "lista", falta: IDIOMA.t("Ainda não há pontos"), dica: IDIOMA.t("Os pontos picados, no formato do projeto") },
       { grupo: IDIOMA.t("Pontos"), nome: IDIOMA.t("Pontos selecionados (CSV)"), sel: "#pk-exp-sel", aba: "lista", falta: IDIOMA.t("Selecione pontos na lista primeiro") },
-      { grupo: IDIOMA.t("Registo"), nome: IDIOMA.t("Gravar as nuvens movidas…"), sel: '[data-acao="gravar-todas"]', aba: "registo", falta: IDIOMA.t("Nenhuma nuvem está movida"),
-        dica: IDIOMA.t("Grava nuvens novas na posição do registo (as originais ficam como estão)") },
+      { grupo: IDIOMA.t("Registo"), nome: IDIOMA.t("Guardar as nuvens movidas…"), sel: '[data-acao="gravar-todas"]', aba: "registo", falta: IDIOMA.t("Nenhuma nuvem está movida"),
+        dica: IDIOMA.t("Guarda nuvens novas na posição do registo (as originais ficam como estão)") },
     ],
     "projeto.html": [
       { grupo: IDIOMA.t("Projeto"), nome: IDIOMA.t("Google Earth (KML)"), sel: "#btn-kml", aba: "kml", falta: IDIOMA.t("O projeto ainda não tem nada para o Google Earth") },

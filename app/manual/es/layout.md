@@ -7,7 +7,7 @@ textos, imágenes y vistas del dibujo. Los layouts quedan en la carpeta `layouts
 
 | Herramienta | Tecla | Qué hace |
 |---|---|---|
-| Seleccionar | Esc | elegir, mover y escalar |
+| Seleccionar | Esc | elegir, mover y escalar; en un sitio vacío, dos clics = rectángulo, arrastrar = lazo (Mayús añade, Ctrl quita) |
 | Texto | T | haga clic donde va el texto |
 | Rectángulo | R | arrastre el rectángulo |
 | Línea | L | haga clic en los puntos; Intro o doble clic termina |

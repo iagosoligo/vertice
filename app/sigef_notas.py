@@ -162,7 +162,7 @@ def oficio(pedido):
     try:
         arq.write_text(html_oficio(imovel, nota, perfil.ler(), perfil.logo_data_url()), "utf-8")
     except PermissionError:
-        return 409, {"erro": idioma.t("Não consegui gravar o ofício: está aberto noutro programa?")}
+        return 409, {"erro": idioma.t("Não consegui salvar o ofício: está aberto noutro programa?")}
     feitos, avisos = [str(arq)], []
     if pedido.get("docx", True):
         import sigef_documentos

@@ -122,7 +122,7 @@ def _preparar_pdf(caminho: str, destino: Path, pagina: int = 0) -> dict:
     try:
         import pypdfium2 as pdfium
     except ImportError:
-        raise ValueError(idioma.t("Para usar PDF como referência falta o módulo pypdfium2 (no ambiente nuvem: pip install pypdfium2). Em alternativa, exporte a página em PNG ou JPG.")) from None
+        raise ValueError(idioma.t("Para usar PDF como referência falta uma peça do Vértice (pypdfium2): volte a instalar o programa com o instalador. Em alternativa, exporte a página em PNG ou JPG.")) from None
     pdf = pdfium.PdfDocument(caminho)
     try:
         n = len(pdf)
@@ -210,6 +210,41 @@ def ler(pedido: dict) -> tuple[int, dict]:
         return 400, {"erro": str(e)}
     except Exception as e:  # noqa: BLE001
         return 500, {"erro": idioma.t("Não consegui preparar a referência: {erro}", erro=e)}
+
+
+def recorte(pedido: dict) -> tuple[int, dict]:
+    """{projeto, caminho, janela: [x0, y0, x1, y1] em píxeis do ficheiro, largura, altura} → {img}: esse bocado com a
+    resolução pedida. O Gabinete usa-o quando se aproxima mais do que o PNG reduzido dá."""
+    caminho = str(pedido.get("caminho") or "")
+    if not _pasta(str(pedido.get("projeto") or "")) or _tipo(caminho) != "imagem" or not Path(caminho).is_file():
+        return 404, {"erro": idioma.t("O ficheiro não existe (ou não está acessível): {caminho}", caminho=caminho)}
+    gdal = _gdal()
+    try:
+        ds = gdal.Open(caminho)
+        x0, y0, x1, y1 = (int(v) for v in pedido["janela"])
+        x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, ds.RasterXSize), min(y1, ds.RasterYSize)
+        w, h = (max(1, min(int(pedido[k]), LADO_MAX)) for k in ("largura", "altura"))
+        if x1 <= x0 or y1 <= y0 or ds.GetRasterBand(1).DataType != gdal.GDT_Byte:
+            raise ValueError
+        w, h = min(w, x1 - x0), min(h, y1 - y0)
+        red = gdal.Translate("", ds, format="MEM", srcWin=[x0, y0, x1 - x0, y1 - y0], width=w, height=h, resampleAlg="average")
+        nome = f"/vsimem/recorte_{uuid.uuid4().hex}"
+        try:
+            jpeg = red.RasterCount in (1, 3) and red.GetRasterBand(1).GetColorTable() is None
+            if jpeg:
+                gdal.Translate(nome, red, format="JPEG", creationOptions=["QUALITY=90"])
+            else:
+                _png_de_dataset(gdal, red, nome)
+            f = gdal.VSIFOpenL(nome, "rb")
+            dados = gdal.VSIFReadL(1, gdal.VSIStatL(nome).size, f)
+            gdal.VSIFCloseL(f)
+        finally:
+            for n in (nome, nome + ".aux.xml"):
+                if gdal.VSIStatL(n):
+                    gdal.Unlink(n)
+        return 200, {"janela": [x0, y0, x1, y1], "img": f"data:image/{'jpeg' if jpeg else 'png'};base64," + base64.b64encode(bytes(dados)).decode("ascii")}
+    except Exception:  # noqa: BLE001 — sem o pormenor fica a imagem reduzida
+        return 400, {"erro": idioma.t("Pedido inválido.")}
 
 
 def imagem(q: dict) -> tuple[int, bytes | None]:

@@ -305,7 +305,7 @@ def _gerar_documentos_parcela(escolhidos, val, pasta, base, pdf, feitos, vazios,
         try:
             trocar_no_docx(a, destino, trocas)
         except PermissionError:
-            return 409, {"erro": idioma.t("Não consegui gravar {nome}: está aberto no Word?", nome=destino.name)}
+            return 409, {"erro": idioma.t("Não consegui salvar {nome}: está aberto no Word?", nome=destino.name)}
         feitos.append(destino.name)
         if pdf:
             erro = _pdf_pelo_word(destino, destino.with_suffix(".pdf"))

@@ -26,7 +26,7 @@
   // [ferramenta, separador (aba) onde vive, nomes]
   const COMANDOS = [
     ["cad", "cad", "L PL LINHA LINE PLINE POLILINHA POLYLINE"],
-    ["cad:selecionar", "cad", "SEL SELECIONAR SELECT"],
+    ["cad:selecionar", null, "SEL SELECIONAR SELECT"],
     ["cad:retangulo", "cad", "REC RET RETANGULO RECTANG RECTANGLE"],
     ["cad:circulo", "cad", "C CI CIRCULO CIRCLE"],
     ["cad:hatch", "cad", "H BH HATCH TRAMA PREENCHER"],
@@ -59,7 +59,6 @@
     ["cota:inclinacao", "cotas", "INCL INCLINACAO DECLIVE"],
     ["cota:rumo", "cotas", "RUMO AZ AZIMUTE"],
     ["cota:coord", "cotas", "ID COORD COORDENADAS"],
-    ["cota:selecionar", "cotas", "SELCOTA"],
     ["cota:continua", "cotas", "DCO DIMCONTINUE CONTINUA"],
     ["cota:base", "cotas", "DBA DIMBASELINE COTABASE"],
     ["cota:raio", "cotas", "DRA DIMRADIUS RAIO"],
@@ -70,13 +69,24 @@
     ["cad:parcela-desenhar", "parcelas", "PAD PARCELADES"],
     ["cad:desmembrar", "parcelas", "DES DESMEMBRAR DIVIDIR"],
     ["cad:unir", "parcelas", "UNI UNIR JUNTARPARCELAS"],
+    ["virar", "terreno", "VA VIRAR"],
+    ["apagar", "terreno", "AT APAGARTRI"],
+    ["apagar-pol", "terreno", "APP"],
+    ["apagar-linha", "terreno", "APL"],
+    ["remover", "terreno", "RP REMOVERPONTO"],
+    ["forcar", "terreno", "FA FORCAR"],
+    ["editar", "terreno", "EP EDITARPONTO"],
+    ["perfil", "perfis", "PE PERFIL"],
     ["mover", null, "P PAN N NAVEGAR"],
   ];
+  // as letras de uma tecla (com a linha escondida) também servem escritas aqui, se não forem já outro comando
+  const LETRAS = { T: "TR", K: "CO", E: "DT", R: "RO", X: "EX" };
   const semAcento = (t) => String(t).normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim();
   const PORNOME = new Map();
   for (const [f, aba, nomes] of COMANDOS) for (const n of nomes.split(" ")) PORNOME.set(n, { f, aba });
+  for (const [l, c] of Object.entries(LETRAS)) if (!PORNOME.has(l)) PORNOME.set(l, PORNOME.get(c));
   // comandos que não são ferramentas (para as sugestões e o "?")
-  const ESPECIAIS = [["Z", IDIOMA.t("ver tudo")], ["ZJ", IDIOMA.t("zoom janela")], ["ZA", IDIOMA.t("zoom anterior")], ["VISTA", IDIOMA.t("vistas guardadas")], ["U", IDIOMA.t("desfazer")],
+  const ESPECIAIS = [["APAGAR", IDIOMA.t("apagar o que está escolhido (Delete)")], ["Z", IDIOMA.t("ver tudo")], ["ZJ", IDIOMA.t("zoom janela")], ["ZA", IDIOMA.t("zoom anterior")], ["VISTA", IDIOMA.t("vistas guardadas")], ["U", IDIOMA.t("desfazer")],
     ["DE", IDIOMA.t("a partir de (ponto base + deslocamento)")], ["M2P", IDIOMA.t("meio entre 2 pontos")], ["ATALHOS", IDIOMA.t("os seus atalhos de comandos")], ["?", IDIOMA.t("lista dos comandos")]];
   const CHAVE_ATALHOS = "vertice:atalhos";
   let atalhos = {};   // { ALIAS: "COMANDO" } — os do utilizador, neste computador (como o acad.pgp)
@@ -87,15 +97,15 @@
   const caixa = document.createElement("div");
   caixa.id = "cmd-linha";
   caixa.innerHTML = `<div id="cmd-hist" aria-live="polite"></div>
-    <label id="cmd-fila"><span id="cmd-pedido">${IDIOMA.t("Comando:")}</span><span id="cmd-opcoes"></span><input id="cmd-in" type="text" autocomplete="off" spellcheck="false"
-      placeholder="${IDIOMA.t("escreva um comando (L, M, CO, O, TR, DI, PARCELA… ? lista) ou um ponto (E,N · @dE,dN · @dist<azimute)")}"></label>`;
+    <label id="cmd-fila"><span id="cmd-pedido">${IDIOMA.t("Comando:")}</span><span id="cmd-opcoes"></span><input id="cmd-in" type="text" autocomplete="off" spellcheck="false" title=""
+      placeholder="${IDIOMA.t("escreva um comando (L, M, CO, O, TR, DI, PARCELA… ? lista) ou um ponto (E,N · @dE,dN · @dist<azimute)")}"><span id="cmd-ult" title="${IDIOMA.t("As últimas respostas: clique na linha de comando para as ver")}"></span></label>`;
   vista.appendChild(caixa);
   const hist = caixa.querySelector("#cmd-hist"), inp = caixa.querySelector("#cmd-in"), pedido = caixa.querySelector("#cmd-pedido");
   const opcoesEl = caixa.querySelector("#cmd-opcoes");
   const css = document.createElement("style");
   css.textContent = `
   #vista { --cmd-h: 0px; }
-  #vista.com-cmd { --cmd-h: 52px; }
+  #vista.com-cmd { --cmd-h: 25px; }
   #cmd-linha { display: none; }
   #vista.com-cmd:has(#ferramentas:not([hidden])) #cmd-linha { display: flex; flex-direction: column; position: absolute; left: var(--ferr-w); right: 0; bottom: 0;
     height: var(--cmd-h); z-index: 5; box-sizing: border-box; padding: 3px 10px 4px; background: var(--fundo-2); border-top: 1px solid var(--linha);
@@ -104,7 +114,11 @@
   #vista.com-cmd:has(#ferramentas:not([hidden])) #cv { height: calc(100% - var(--cmd-h)); }
   #vista.com-fita.com-cmd:has(#ferramentas:not([hidden])) #cv { height: calc(100% - var(--fita-h) - var(--cmd-h)); }
   #vista.com-cmd:has(#ferramentas:not([hidden])) #painel-perfil, #vista.com-cmd:has(#ferramentas:not([hidden])) #doca { bottom: var(--cmd-h); }
-  #cmd-hist { flex: 1; min-height: 0; overflow: hidden; color: var(--suave); white-space: nowrap; text-overflow: ellipsis; display: flex; flex-direction: column; justify-content: flex-end; }
+  /* o histórico abre por cima da linha ao clicar nela, e fecha ao escrever ou ao sair */
+  #cmd-hist { display: none; position: absolute; left: 0; right: 0; bottom: 100%; padding: 5px 10px; background: var(--fundo-2); border-top: 1px solid var(--linha); color: var(--suave); white-space: nowrap; }
+  #cmd-linha.aberta #cmd-hist { display: block; }
+  #cmd-ult { flex: 0 1 auto; max-width: 42%; min-width: 0; margin-left: auto; color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #cmd-ult.erro { color: var(--destaque); }
   #cmd-hist div { overflow: hidden; text-overflow: ellipsis; }
   #cmd-hist .erro { color: var(--destaque); }
   #cmd-fila { display: flex; align-items: center; gap: 6px; margin: 0; }
@@ -126,22 +140,27 @@
   #cmd-atalhos textarea { width: 100%; min-height: 220px; font: 12px Consolas, monospace; }`;
   document.head.appendChild(css);
 
-  const linhas = [];
+  const linhas = [], ult = caixa.querySelector("#cmd-ult");
+  const abrirHist = (sim) => caixa.classList.toggle("aberta", sim);
+  caixa.querySelector("#cmd-fila").addEventListener("click", (e) => { if (!e.target.closest("a")) abrirHist(!inp.value); });
+  inp.addEventListener("input", () => abrirHist(false)); inp.addEventListener("blur", () => abrirHist(false));
+  inp.addEventListener("keydown", () => abrirHist(false), true);
   let aPedir = null;      // uma opção à espera do valor escrito: { rot, atual(), gravar(v), nome, ferr }
   function escrever(t, erro) {
-    linhas.push({ t, erro }); while (linhas.length > 2) linhas.shift();
+    linhas.push({ t, erro }); while (linhas.length > 8) linhas.shift();
+    if (linhas.length > 1) { ult.textContent = t; ult.className = erro ? "erro" : ""; }   // (a primeira é só a ajuda, que já está no campo)
     hist.innerHTML = linhas.map((l) => `<div class="${l.erro ? "erro" : ""}" title="${l.t.replace(/"/g, "&quot;")}">${l.t.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]))}</div>`).join("");
   }
   // a instrução da ferramenta (a mesma do rodapé) fica como pedido
   const msg = document.getElementById("msg");
-  const nomeAtivo = () => { const f = S.ferr; return f && f !== "mover" ? NOME_FERR(f) : ""; };
+  const nomeAtivo = () => { const f = S.ferr; return f && f !== "mover" && f !== "cad:selecionar" ? NOME_FERR(f) : ""; };   // (a seta é o descanso: pede um comando)
   function atualizarPedido() {
     const n = nomeAtivo();
     if (aPedir && aPedir.ferr !== S.ferr) aPedir = null;       // mudou de comando: a pergunta caiu
     pedido.textContent = aPedir ? `${aPedir.rot} <${aPedir.atual()}>:` : n ? `${n}:` : IDIOMA.t("Comando:");
     mostrarOpcoes();
     inp.title = msg?.textContent || "";
-    if (n && msg?.textContent) inp.placeholder = msg.textContent;
+    if (n) inp.placeholder = IDIOMA.t("ponto (E,N · @dE,dN · @dist<azimute) ou opção");   // a instrução está no rodapé
     else inp.placeholder = IDIOMA.t("escreva um comando (L, M, CO, O, TR, DI, PARCELA… ? lista) ou um ponto (E,N · @dE,dN · @dist<azimute)");
   }
   if (msg) new MutationObserver(atualizarPedido).observe(msg, { childList: true, characterData: true, subtree: true });
@@ -299,14 +318,17 @@
       const pt = lerPonto(t);
       if (pt) { darPonto(pt); return; }
     } catch (e) { escrever(e.message, true); return; }
+    if (["APAGAR", "ERASE", "DEL"].includes(T)) { window.SETA?.apagar(); return; }
     if (["U", "UNDO", "DESFAZER"].includes(T)) { document.getElementById("btn-desfazer")?.click(); escrever("desfazer"); return; }
     if (["Z", "ZE", "ZOOM", "VER", "VERTUDO"].includes(T)) { document.getElementById("btn-ajustar")?.click(); escrever(IDIOMA.t("ver tudo")); return; }
     if (window.VISTA && ["ZJ", "ZW", "ZJANELA", "ZWINDOW"].includes(T)) { window.VISTA.zoomJanela(); escrever(IDIOMA.t("zoom janela")); return; }
     if (window.VISTA && ["ZA", "ZP", "ZANTERIOR", "ZPREVIOUS"].includes(T)) { window.VISTA.zoomAnterior(); escrever(IDIOMA.t("zoom anterior")); return; }
     if (window.VISTA && ["VISTA", "VISTAS", "VIEW", "V"].includes(T)) {
-      const nomes = window.VISTA.lista().map((v) => v.nome), n = (window.prompt(nomes.length ? IDIOMA.t("Vista: o nome de uma vista para lá ir, ou um nome novo para guardar a atual (há: {lista})", { lista: nomes.join(", ") }) : IDIOMA.t("Vista: o nome de uma vista para lá ir, ou um nome novo para guardar a atual"), "") || "").trim();
-      if (!n) return;
+      const nomes = window.VISTA.lista().map((v) => v.nome);
+      window.PEDIR.um(IDIOMA.t("Vista: escolha uma para lá ir, ou escreva um nome novo para guardar a atual"), "", { sugestoes: nomes }).then((r) => {
+      const n = (r || "").trim(); if (!n) return;
       if (nomes.some((x) => x.toLowerCase() === n.toLowerCase())) { window.VISTA.abrirVista(n); escrever(IDIOMA.t("vista {n}", { n })); } else { window.VISTA.guardarVista(n); escrever(IDIOMA.t("vista {n} guardada", { n })); }
+      });
       return;
     }
     const c = PORNOME.get(T);
@@ -395,7 +417,7 @@
   // com a linha à vista, o que se escreve com o rato no desenho vai para ela (como no AutoCAD/ZWCAD): letras, números, @, ?
   // e - (no CAD e nas Cotas). Nada arranca sem Enter ou espaço. Com a linha escondida, ficam os atalhos de uma tecla.
   window.addEventListener("keydown", (e) => {
-    if (despachar) return;
+    if (despachar || document.querySelector("dialog[open]")) return;   // com uma pergunta aberta, as teclas são dela
     if (window.CAD?.entradaDinamica?.(e)) return;   // com a entrada dinâmica (F12) os números vão para junto do cursor
     if (!vista.classList.contains("com-cmd") || ferrs.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
     if (["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName) || e.target.isContentEditable) return;
@@ -408,9 +430,20 @@
   const btn = document.createElement("button");
   btn.type = "button"; btn.id = "cmd-alternar";
   btn.innerHTML = `<svg class="fita-ic" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M2 4h16v12H2zM5 8l3 2-3 2M10 13h5"/></svg><span class="fita-nome" data-curto="Comando">${IDIOMA.t("Linha de comando")}</span>`;
+  // os botões mostram o que funciona agora: com a linha à vista, o comando a escrever nela (TR); sem ela, a letra (T)
+  function letrasNosBotoes(lig) {
+    ferrs.querySelectorAll("button kbd").forEach((k) => {
+      const b = k.closest("button"), c = COMANDOS.find((x) => x[0] === b.dataset.ferr);
+      k.dataset.letra = k.dataset.letra || k.textContent;
+      const nomes = c ? c[2].split(" ") : [];
+      k.textContent = !lig ? k.dataset.letra : nomes.includes(k.dataset.letra) ? k.dataset.letra : nomes[0] || "";
+      k.hidden = !k.textContent;
+    });
+  }
   function aplicar(lig) {
     vista.classList.toggle("com-cmd", lig);
     btn.setAttribute("aria-pressed", String(lig));
+    letrasNosBotoes(lig);
     btn.title = lig ? IDIOMA.t("Esconder a linha de comando (por baixo do desenho)") : IDIOMA.t("Mostrar a linha de comando por baixo do desenho, como no CAD");
     try { localStorage.setItem(CHAVE, lig ? "1" : "0"); } catch (e) { /* nada */ }
     window.dispatchEvent(new Event("resize"));

@@ -1,8 +1,9 @@
 // topo_historico.js — Desfazer (Ctrl+Z) e refazer (Ctrl+Y ou Ctrl+Shift+Z) em toda a Superfície, pela ordem das ações:
-//   superfície (o histórico que já existia), desenho CAD, parcelas, perfis, estradas, rotundas e ligações.
+//   superfície, pontos do projeto apagados, desenho CAD, parcelas, perfis, estradas, rotundas e ligações.
 // Cada parte tem um "estado" (o que o utilizador define). Sempre que a página grava (agendarGravacao), o estado de cada
 // parte compara-se com o anterior; se mudou, guarda-se o anterior. Assim qualquer ferramenta, atual ou futura, fica coberta.
-// Fora daqui: o que vai direto para o servidor (importar/apagar pontos, grupos) — tem confirmação e cópias .bak.
+// Os pontos apagados vivem no servidor: a entrada { pts } guarda os registos, para os repor ou voltar a apagar.
+// Fora daqui: importar, digitar e editar pontos do projeto, e os grupos (vão direto para o servidor, com cópia .bak).
 (function () {
   "use strict";
   const AN = window.ANALISE;
@@ -24,7 +25,7 @@
     { nome: "ajustes", obter: () => window.AJUSTES?.estado(), repor: (v) => window.AJUSTES.repor(v) },
   ];
   const MAX = 150;
-  let ultimo = new Map(), desfazer = [], refazer = [], aplicando = false, nGrupo = 0;
+  let ultimo = new Map(), desfazer = [], refazer = [], aplicando = false, nGrupo = 0, ocupado = false;
   const foto = (p) => { try { const v = p.obter(); return v === undefined ? null : JSON.stringify(v); } catch (e) { return null; } };
   function basear() { ultimo = new Map(PARTES.map((p) => [p.nome, foto(p)])); }
   function limpar() { desfazer = []; refazer = []; basear(); botoes(); }
@@ -40,7 +41,7 @@
       if (antes != null) {
         // alterações da mesma parte em menos de 1 s (ex.: criar e logo ajustar) contam como uma só ação
         const u = desfazer[desfazer.length - 1], agora = Date.now();
-        if (u && !u.sup && u.parte === p && agora - u.t < 1000) { u.depois = f; u.t = agora; }
+        if (u && !u.sup && !u.pts && u.parte === p && agora - u.t < 1000) { u.depois = f; u.t = agora; }
         else desfazer.push({ parte: p, antes, depois: f, t: agora, grupo });
         mudou = true;
       }
@@ -55,13 +56,36 @@
     try { ultimo.set(parte.nome, json); parte.repor(JSON.parse(json)); }
     finally { aplicando = false; basear(); agendarOriginal(); }
   }
+  const porNoFim = (e) => { desfazer.push(e); refazer = []; if (desfazer.length > MAX) desfazer.shift(); botoes(); };
+  // apagar sem perguntar: o aviso traz o botão Desfazer, que volta ao que era antes (antes = a última entrada da fila nessa altura)
+  const topoFila = () => desfazer[desfazer.length - 1] || null;
+  async function voltarA(antes) { while (desfazer.length && topoFila() !== antes) { const n = desfazer.length; await fazerDesfazer(); if (desfazer.length >= n) break; } }
+  function avisar(texto, antes) { const agora = topoFila(); if (agora && agora !== antes) window.APAGADO(texto, () => voltarA(antes), () => topoFila() === agora); }
+  function apagarCom(texto, fn) {
+    registar(); const antes = topoFila(); if (antes) antes.t = 0;   // não se junta à ação anterior: desfazer repõe só o que se apagou
+    fn(); registar();
+    mensagem(topoFila() === antes ? texto : texto + " " + IDIOMA.t("Ctrl+Z desfaz.")); avisar(texto, antes);
+  }
+  // pontos do projeto: apagar entra na fila; o botão "Repor" tira de lá a entrada (já está desfeita)
+  function pontosApagados(regs) { if (Array.isArray(regs) && regs.length) { registar(); const antes = topoFila(); porNoFim({ pts: regs }); avisar(regs.length === 1 ? IDIOMA.t("1 ponto apagado.") : IDIOMA.t("{n} pontos apagados.", { n: IDIOMA.num(regs.length, 0) }), antes); } }
+  function pontosRepostos(regs) { desfazer = desfazer.filter((e) => e.pts !== regs); botoes(); }
+  // pedidos ao servidor: enquanto um corre, as teclas repetidas não fazem nada
+  async function comServidor(fn) { ocupado = true; try { await fn(); } catch (err) { mensagem(IDIOMA.t("Não foi possível desfazer ou refazer: ") + err.message, "erro"); } finally { ocupado = false; botoes(); } }
   function fazerDesfazer() {
+    if (ocupado) return;
     const e = desfazer.pop();
     if (!e) { mensagem(IDIOMA.t("Nada para desfazer.")); return; }
-    if (e.sup) {   // ações da superfície: o histórico que já existia (não se refazem)
+    if (e.pts) {
+      return comServidor(async () => { if (await window.SELPONTOS.repor(e.pts)) refazer.push(e); else desfazer.push(e); });
+    }
+    if (e.sup) {   // ações da superfície: o histórico dela; guarda-se como estava, para refazer
       // só se a entrada ainda estiver no topo do histórico da superfície (pode ter sido desfeita por dentro ou apagada ao triangular)
-      if (S.historico[S.historico.length - 1] === e.ref) { desfazerSup(); mensagem(IDIOMA.t("Desfeito: superfície (as alterações da superfície não se podem refazer).")); }
-      else fazerDesfazer();
+      if (S.historico[S.historico.length - 1] === e.ref) {
+        guardarOriginal(true); e.depois = S.historico.pop();
+        // com o histórico cheio, guardar tira a entrada mais antiga: a desta ação continua a ser a última
+        desfazerSup(); refazer.push(e); mensagem(IDIOMA.t("Desfeito: superfície. Ctrl+Y refaz."));
+      }
+      else { botoes(); return fazerDesfazer(); }
       botoes(); return;
     }
     aplicar(e.parte, e.antes); refazer.push(e);
@@ -72,8 +96,18 @@
     mensagem(IDIOMA.t("Desfeito: {nomes}. Ctrl+Y refaz.", { nomes: nomes.reverse().join(IDIOMA.t(" e ")) })); botoes();
   }
   function fazerRefazer() {
+    if (ocupado) return;
     const e = refazer.pop();
     if (!e) { mensagem(IDIOMA.t("Nada para refazer.")); return; }
+    if (e.pts) {
+      comServidor(async () => { try { e.pts = await window.SELPONTOS.apagarOutraVez(e.pts); if (e.pts.length) desfazer.push(e); } catch (err) { refazer.push(e); throw err; } });
+      return;
+    }
+    if (e.sup) {
+      guardarOriginal(true); e.ref = S.historico[S.historico.length - 1];
+      S.historico.push(e.depois); e.depois = null; desfazerSup();   // aplica o estado guardado
+      desfazer.push(e); mensagem(IDIOMA.t("Refeito: {nomes}.", { nomes: IDIOMA.t("superfície") })); botoes(); return;
+    }
     aplicar(e.parte, e.depois); desfazer.push(e);
     const nomes = [e.parte.nome];
     while (e.grupo && refazer.length && refazer[refazer.length - 1].grupo === e.grupo) {
@@ -90,9 +124,11 @@
   const guardarOriginal = window.guardarHistorico, desfazerSup = window.desfazer;
   window.guardarHistorico = function () {
     const r = guardarOriginal.apply(this, arguments);
-    desfazer.push({ sup: true, ref: S.historico[S.historico.length - 1] }); refazer = []; if (desfazer.length > MAX) desfazer.shift();
-    botoes(); return r;
+    porNoFim({ sup: true, ref: S.historico[S.historico.length - 1] }); return r;
   };
+  // triangular de novo apaga o histórico da superfície: as entradas dela saem das duas filas
+  const triangularOriginal = window.triangular;
+  window.triangular = function () { const r = triangularOriginal.apply(this, arguments); desfazer = desfazer.filter((e) => !e.sup); refazer = refazer.filter((e) => !e.sup); botoes(); return r; };
   // ao abrir (ou mudar de) superfície: o histórico recomeça
   const carregarAnterior = window.carregarSuperficie;
   window.carregarSuperficie = function (d) {
@@ -102,7 +138,7 @@
   };
   // teclas (antes das da página): Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z; dentro de caixas de texto fica o desfazer do texto
   window.addEventListener("keydown", (e) => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || document.querySelector("dialog[open]")) return;
     if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName) || e.target.isContentEditable) return;
     const k = e.key.toLowerCase();
     if (k === "z" && !e.shiftKey) { e.preventDefault(); e.stopImmediatePropagation(); fazerDesfazer(); }
@@ -112,20 +148,21 @@
   const bd = document.getElementById("btn-desfazer");
   let br = document.getElementById("btn-refazer");
   if (bd && !br) {
-    br = document.createElement("button"); br.id = "btn-refazer"; br.textContent = IDIOMA.t("↷ Refazer"); br.title = IDIOMA.t("Refazer (Ctrl+Y)"); br.disabled = true;
+    br = document.createElement("button"); br.id = "btn-refazer"; br.textContent = "↷"; br.title = IDIOMA.t("Refazer (Ctrl+Y)"); br.disabled = true;
     bd.after(br);
   }
   if (bd) { bd.onclick = fazerDesfazer; bd.title = IDIOMA.t("Desfazer (Ctrl+Z): superfície, desenho CAD, parcelas, perfis, estradas, rotundas, ligações"); }
   if (br) br.onclick = fazerRefazer;
+  const nomeDe = (e) => (e.pts ? IDIOMA.t("pontos apagados") : e.sup ? IDIOMA.t("superfície") : e.parte.nome);
   function botoes() {
     const ultimoE = desfazer[desfazer.length - 1], proximo = refazer[refazer.length - 1];
-    if (bd) { bd.disabled = !desfazer.length; bd.title = ultimoE ? IDIOMA.t("Desfazer: {o} (Ctrl+Z)", { o: ultimoE.sup ? IDIOMA.t("superfície") : ultimoE.parte.nome }) : IDIOMA.t("Nada para desfazer (Ctrl+Z)"); }
-    if (br) { br.disabled = !refazer.length; br.title = proximo ? IDIOMA.t("Refazer: {nome} (Ctrl+Y)", { nome: proximo.parte.nome }) : IDIOMA.t("Nada para refazer (Ctrl+Y)"); }
+    if (bd) { bd.disabled = !desfazer.length; bd.title = ultimoE ? IDIOMA.t("Desfazer: {o} (Ctrl+Z)", { o: nomeDe(ultimoE) }) : IDIOMA.t("Nada para desfazer (Ctrl+Z)"); }
+    if (br) { br.disabled = !refazer.length; br.title = proximo ? IDIOMA.t("Refazer: {nome} (Ctrl+Y)", { nome: nomeDe(proximo) }) : IDIOMA.t("Nada para refazer (Ctrl+Y)"); }
   }
   // o reconstruir da superfície mexe no botão Desfazer: volta a pô-lo como deve estar
   const reconstruirOriginal = window.reconstruir;
   if (reconstruirOriginal) window.reconstruir = function () { const r = reconstruirOriginal.apply(this, arguments); botoes(); return r; };
 
-  window.HISTORICO = { desfazer: fazerDesfazer, refazer: fazerRefazer, limpar, estado: () => ({ desfazer: desfazer.length, refazer: refazer.length }) };
+  window.HISTORICO = { desfazer: fazerDesfazer, refazer: fazerRefazer, limpar, apagar: apagarCom, avisar, topo: topoFila, pontosApagados, pontosRepostos, estado: () => ({ desfazer: desfazer.length, refazer: refazer.length }) };
   basear(); botoes();
 })();

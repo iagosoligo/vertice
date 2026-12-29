@@ -106,9 +106,9 @@
       const lista = filtrados.slice(0, MAX);
       caixa.innerHTML = `
         <div class="gp-bts">
-          <button class="${modo === "importar" ? "" : "principal"}" data-gp="importar">${IDIOMA.t("Importar CSV…")}</button>
-          <button data-gp="digitar">${IDIOMA.t("Digitar pontos…")}</button>
-          <button data-gp="csv" ${pts.length ? "" : "disabled"} title="${IDIOMA.t("Todos os pontos, ou só os da procura")}">${IDIOMA.t("Exportar CSV")}</button>
+          <button class="so-coluna ${modo === "importar" ? "" : "principal"}" data-gp="importar">${IDIOMA.t("Importar CSV…")}</button>
+          <button class="so-coluna" data-gp="digitar">${IDIOMA.t("Digitar pontos…")}</button>
+          <button class="so-coluna" data-gp="csv" ${pts.length ? "" : "disabled"} title="${IDIOMA.t("Todos os pontos, ou só os da procura")}">${IDIOMA.t("Exportar CSV")}</button>
           ${(o.topo || []).map((t) => `<button data-gp-topo="${esc(t.id)}" title="${esc(t.titulo || "")}">${esc(t.rotulo)}</button>`).join("")}
         </div>
         ${blocoImportar()}${blocoDigitar()}
@@ -142,14 +142,14 @@
       caixa.querySelectorAll("[data-ir]").forEach((x) => x.onclick = () => { const p = pts.find((q) => q.num === x.dataset.ir); if (p) o.irPara(p); });
       caixa.querySelectorAll("[data-ed]").forEach((x) => x.onclick = async () => {
         const p = pts.find((q) => q.num === x.dataset.ed); if (!p) return;
-        const d = prompt(IDIOMA.t("Descrição do ponto {num}:", { num: p.num }), p.desc); if (d === null) return;
-        const g = prompt(IDIOMA.t("Origem do ponto {num}:", { num: p.num }), p.origem); if (g === null) return;
+        const r = await window.PEDIR(IDIOMA.t("Ponto {num}", { num: p.num }), [{ id: "desc", rot: IDIOMA.t("Descrição"), valor: p.desc }, { id: "origem", rot: IDIOMA.t("Origem"), valor: p.origem, sugestoes: origens }]); if (!r) return;
+        const d = r.desc, g = r.origem;
         try { await pedir(api("pontos/editar"), { num: p.num, desc: d, origem: g }); aviso(IDIOMA.t("Ponto {num} alterado.", { num: p.num })); await mudou(); }
         catch (e) { aviso(e.message, true); }
       });
       caixa.querySelectorAll("[data-del]").forEach((x) => x.onclick = async () => {
-        if (!confirm(IDIOMA.t("Apagar o ponto {del} do projeto?", { del: x.dataset.del }))) return;
-        try { await pedir(api("pontos/apagar"), { nums: [x.dataset.del] }); aviso(IDIOMA.t("Ponto {del} apagado.", { del: x.dataset.del })); await mudou(); }
+        if (!window.HISTORICO && !confirm(IDIOMA.t("Apagar o ponto {del} do projeto?", { del: x.dataset.del }) + "\n\n" + IDIOMA.t("Não se pode desfazer nesta página."))) return;   // no Gabinete, o Ctrl+Z repõe-no
+        try { const r = await pedir(api("pontos/apagar"), { nums: [x.dataset.del] }); window.HISTORICO?.pontosApagados?.(r.removidos); aviso(IDIOMA.t("Ponto {del} apagado.", { del: x.dataset.del })); await mudou(); }
         catch (e) { aviso(e.message, true); }
       });
       if (modo === "importar") {

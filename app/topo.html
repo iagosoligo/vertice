@@ -19,16 +19,17 @@
   main:has(#lateral[hidden]) { grid-template-columns: 1fr; }
   @media (max-width: 800px) { main { grid-template-columns: 1fr; grid-template-rows: 60vh auto; } }
   /* barra lateral: painel + ícones; clicar no ícone aberto recolhe o painel */
-  aside#lateral { display: grid; grid-template-columns: 318px auto; min-height: 0; border-left: 1px solid var(--linha); }
+  aside#lateral { display: grid; grid-template-columns: var(--lat-w, 318px) auto; min-height: 0; border-left: 1px solid var(--linha); }
   aside#lateral[data-recolhido] { grid-template-columns: auto; }
   aside#lateral[data-recolhido] .painel-lateral { display: none; }
   aside#lateral .rail { border-left: 1px solid var(--linha); }
   aside#lateral[data-recolhido] .rail { border-left: 0; }
-  #acoes-vista { position: absolute; top: 12px; right: 12px; z-index: 3; display: flex; gap: 0;
-    background: rgba(28,33,38,.94); border: 1px solid var(--linha); border-radius: 6px; padding: 4px; }
-  #acoes-vista button { background: transparent; border-color: transparent; padding: 5px 10px; font-size: 13px; }
-  #acoes-vista button:hover:not(:disabled) { background: var(--elevado); }
-  #vista:has(#vazio:not([hidden])) #acoes-vista, #vista:has(#ferramentas[hidden]) #acoes-vista { display: none; }
+  /* Desfazer, Refazer e Ver tudo: na barra de cima, ao lado do "Guardado às…" (como no SIGEF, Layout e Voos) */
+  .hist { display: flex; } .hist button { padding: 5px 9px; }
+  body:has(#ferramentas[hidden]) .hist { display: none; }
+  /* o que já está na fita não se repete no painel; no modo coluna fica */
+  main:has(#vista.com-fita #ferramentas:not([hidden])) .so-coluna { display: none !important; }
+  @media (max-width: 1400px) { aside#lateral { --lat-w: 296px; } }
   #vista { position: relative; background: var(--campo); min-height: 0; overflow: hidden; }
   #vista canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   /* ferramentas: coluna à esquerda do desenho, em vertical. Separadores (grupos) em cima, as ferramentas do grupo por baixo
@@ -138,6 +139,8 @@
   /* a barra de mensagens fica sempre numa linha: uma mensagem comprida não muda a altura do mapa (o desenho não "salta");
      o texto completo aparece ao passar o rato */
   footer #msg { color: var(--texto); min-width: 0; flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* uma instrução que não cabe passa a letra pequena em duas linhas, sem mudar a altura da barra */
+  footer #msg.longa { white-space: normal; font-size: 11px; line-height: 13px; max-height: 26px; margin: -4px 0; }
   footer #coords { flex: 0 0 auto; white-space: nowrap; }
   footer { flex-wrap: nowrap; overflow: hidden; }
   footer #msg.aviso { color: var(--destaque); }
@@ -151,6 +154,7 @@
   <span class="contexto" id="contexto"></span>
   <div class="acoes">
     <span id="gravado"></span>
+    <span class="hist"><button id="btn-desfazer" class="fantasma" disabled title="Desfazer (Ctrl+Z)">↶</button><button id="btn-refazer" class="fantasma" disabled title="Refazer (Ctrl+Y)">↷</button><button id="btn-ajustar" class="fantasma" title="Ver tudo">⤢</button></span>
     <a class="botao" id="btn-nuvem" hidden>Ver na nuvem</a>
     <button id="btn-pasta" hidden>Abrir pasta</button>
     <button class="principal" id="btn-exportar" hidden>Exportar DXF</button>
@@ -161,9 +165,6 @@
 <main>
   <div id="vista">
     <canvas id="cv"></canvas>
-    <div id="acoes-vista">
-      <button id="btn-desfazer" disabled title="Desfazer (Ctrl+Z)">↶ Desfazer</button><button id="btn-ajustar" title="Ver tudo">⤢ Ver tudo</button>
-    </div>
     <div id="ferramentas" hidden>
       <div class="ferr-abas" role="tablist" aria-label="Grupos de ferramentas">
         <button role="tab" data-grupo-aba="superficie" aria-selected="true" title="Edição da superfície: corrigir a triangulação, virar arestas, apagar triângulos, pontos">Edição</button>
@@ -171,10 +172,11 @@
         <button role="tab" data-grupo-aba="cad" aria-selected="false" title="Desenho CAD: polilinhas com snap, offset, trim, blocos, texto (camadas e snaps no painel da direita)">CAD</button>
         <button role="tab" data-grupo-aba="cotas" aria-selected="false" title="Medir e cotar: distâncias, áreas, ângulos, rumos e coordenadas (opções no painel da direita)">Cotas</button>
       </div>
+      <button data-ferr="cad:selecionar" id="ferr-seta" aria-pressed="true" title="Selecionar, em todos os separadores: clique escolhe; clique-clique = retângulo; arrastar = laço (Shift junta, Ctrl tira; Delete apaga; Esc limpa)">Selecionar</button>
       <div class="ferr-grupo" role="tabpanel" data-grupo="superficie">
-        <button data-ferr="virar" aria-pressed="true" title="Virar a diagonal de dois triângulos">Virar aresta<kbd>V</kbd></button>
+        <button data-ferr="virar" aria-pressed="false" title="Virar a diagonal de dois triângulos">Virar aresta<kbd>V</kbd></button>
         <button data-ferr="apagar" aria-pressed="false" title="Apagar triângulos (clique ou janela)">Apagar triângulos<kbd>A</kbd></button>
-        <button data-ferr="remover" aria-pressed="false" title="Remover ponto: tirar um ponto da superfície">Remover ponto<kbd>R</kbd></button>
+        <button data-ferr="remover" aria-pressed="false" title="Tirar ponto: o ponto sai da superfície e continua no projeto">Tirar ponto<kbd>R</kbd></button>
         <button data-ferr="forcar" aria-pressed="false" title="Forçar uma aresta entre dois pontos">Forçar aresta<kbd>F</kbd></button>
         <button data-ferr="editar" aria-pressed="false" title="Editar ponto: corrigir número, cota, descrição ou origem">Editar ponto<kbd>E</kbd></button>
       </div>
@@ -186,8 +188,6 @@
         <button id="ferr-p-lista" title="Abrir a lista de perfis na barra lateral">Lista de perfis</button>
       </div>
       <div class="ferr-grupo" role="tabpanel" data-grupo="cad" hidden>
-        <button data-ferr="cad:selecionar" aria-pressed="false" title="Selecionar linhas, blocos e textos (Shift junta); arrastar vértices; Delete apaga">Selecionar</button>
-        <span class="sep" aria-hidden="true"></span>
         <button data-ferr="cad" aria-pressed="false" title="Polilinha 3D com snap; clicar no 1.º vértice fecha; duplo clique ou Enter termina">Polilinha<kbd>L</kbd></button>
         <button data-ferr="cad:hatch" aria-pressed="false" title="Preencher uma linha fechada">Hatch<kbd>H</kbd></button>
         <button data-ferr="cad:bloco" aria-pressed="false" title="Inserir um bloco (nome, rotação e escala no painel da direita)">Bloco<kbd>B</kbd></button>
@@ -211,7 +211,6 @@
         <button data-ferr="cad:selrapida" aria-pressed="false" title="Seleção rápida (QSELECT): por tipo, camada, comprimento, área, cota...">Sel. rápida</button>
       </div>
       <div class="ferr-grupo" role="tabpanel" data-grupo="cotas" hidden>
-        <button data-ferr="cota:selecionar" aria-pressed="false" title="Selecionar e arrastar cotas (Shift junta); Delete apaga">Selecionar</button>
         <button data-ferr="cota:medir" aria-pressed="false" title="Medir: distâncias 2D/3D, desnível, inclinação, azimute, área (pode guardar como cota)">Medir</button>
         <span class="sep" aria-hidden="true"></span>
         <button data-ferr="cota:distancia" aria-pressed="false" title="Cota de distância: dois pontos e a posição da linha de cota">Distância</button>
@@ -300,8 +299,8 @@
     <section>
       <h2>Pontos</h2>
       <div class="grupo-botoes">
-        <button id="btn-pickados" title="Pontos pickados e importados de CSV na página do projeto">Juntar pontos do projeto</button>
-        <label class="botao" for="f-csv">Juntar CSV…</label>
+        <button id="btn-pickados" title="Pontos pickados e importados de CSV na página do projeto">Acrescentar pontos do projeto</button>
+        <label class="botao" for="f-csv">Acrescentar CSV…</label>
       </div>
       <div class="opcao" id="caixa-grupo-juntar" hidden style="margin-top:6px">
         <label for="grupo-juntar" style="margin-right:6px">Do grupo</label>
@@ -347,16 +346,26 @@
       <div class="opcao"><input type="checkbox" id="v-pontos" checked><label for="v-pontos">Mostrar pontos</label></div>
       <div class="opcao"><input type="checkbox" id="v-etq-pontos"><label for="v-etq-pontos">Etiquetas dos pontos (número, cota, descrição)</label></div>
     </section>
-    <section>
-      <h2>Ortofoto</h2>
-      <p class="nota" id="orto-nome" style="margin-top:0">Sem ortofoto. Ajuda a decidir para que lado virar as arestas.</p>
-      <div class="grupo-botoes"><button id="btn-orto">Escolher ortofoto…</button><button id="btn-orto-tirar" hidden>Remover</button></div>
-      <div id="orto-ctl" hidden>
-        <div class="opcao" style="margin-top:8px"><input type="checkbox" id="v-orto" checked><label for="v-orto">Mostrar ortofoto</label></div>
-        <label for="orto-op">Opacidade</label>
-        <input type="range" id="orto-op" min="15" max="100" step="5" value="100" style="width:100%">
       </div>
+      <div role="tabpanel" data-aba="referencias" id="ref-painel">
+        <div class="titulo-painel">Referências</div>
+    <section>
+      <div class="grupo-botoes" id="ref-botoes" style="margin-top:0"><button id="btn-orto" title="A ortofoto principal do projeto (uma só), para ficheiros muito grandes">Escolher ortofoto…</button></div>
+      <h2 style="margin-top:12px">No desenho</h2>
+      <div class="ref-lista">
+        <div id="ref-dxf" class="ref-lista"></div>
+        <div class="ref" id="orto-cartao" hidden>
+          <div class="l1"><input type="checkbox" id="v-orto" checked title="Mostrar"><span id="orto-nome"></span></div>
+          <small>Ortofoto do projeto</small>
+          <div class="l2" id="orto-ctl"><label for="orto-op">Opacidade</label><input type="range" id="orto-op" min="10" max="100" step="5" value="100"></div>
+          <div class="l2"><button id="btn-orto-ir" title="Enquadrar">◎</button><button id="btn-orto-tirar" hidden title="Tirar a ortofoto do projeto (o ficheiro fica)">Tirar</button></div>
+        </div>
+        <div id="ref-imagens" class="ref-lista"></div>
+        <div id="ref-satelite" class="ref-lista"></div>
+      </div>
+      <p class="nota" id="ref-vazio">Imagens (GeoTIFF, JPG/PNG com .jgw/.pgw…), PDF ou DXF por baixo do desenho, ligados ao ficheiro: quando ele muda, a referência acompanha (⟳ ou ao abrir o projeto). Não entram no DXF do projeto.</p>
     </section>
+    <section id="ref-da-nuvem"></section>
       </div>
       <div role="tabpanel" data-aba="analise">
         <div class="titulo-painel">Análise</div>
@@ -368,13 +377,13 @@
       <select id="ref-sel"><option value="">Nenhuma</option><option value="plano">Plano horizontal (cota fixa)</option></select>
       <div id="ref-plano" hidden style="margin-top:8px"><label for="ref-cota">Cota do plano (m)</label><input type="number" id="ref-cota" step="0.01"></div>
       <p class="nota" id="ref-info">Para volumes e perfis: antes e depois de uma obra, terreno e plataforma, levantamento e keypoints da nuvem.</p>
-      <label class="check" style="display:flex;gap:6px;align-items:flex-start;margin-top:6px"><input type="checkbox" id="vol-inverter" style="margin-top:3px">
-        <span>Inverter o sentido: volumes = comparação − superfície<br><small class="nota">Ex.: Superfície = terreno natural, Comparar com = levantamento posterior: o que subiu é aterro, o que desceu é corte.</small></span></label>
+      <label class="check" style="display:flex;gap:6px;align-items:flex-start;margin-top:6px" title="Ex.: Superfície = terreno natural, Comparar com = levantamento posterior: o que subiu é aterro, o que desceu é corte."><input type="checkbox" id="vol-inverter" style="margin-top:3px">
+        <span>Inverter o sentido: volumes = comparação − superfície</span></label>
 
     </section>
     <section>
       <h2>Volumes</h2>
-      <div class="grupo-botoes"><button id="btn-poligono">Desenhar polígono</button><button id="btn-poligono-tirar" hidden>Tirar polígono</button></div>
+      <div class="grupo-botoes"><button id="btn-poligono" class="so-coluna">Desenhar polígono</button><button id="btn-poligono-tirar" hidden>Tirar polígono</button></div>
       <p class="nota" id="pol-info">Sem polígono: conta toda a área em comum.</p>
       <label for="vol-malha" style="margin-top:8px">Malha de cálculo (m)</label>
       <input type="number" id="vol-malha" placeholder="automática" step="0.05" min="0.05">
@@ -413,6 +422,7 @@
       <button role="tab" data-aba="parcelas" title="Parcelas: áreas fechadas pelas linhas do CAD, com etiqueta (nome, área, anotação)"><svg viewBox="0 0 24 24"><path d="M3 4h10v7H3z"/><path d="M13 4h8v16h-8z"/><path d="M3 11h10v9H3z"/></svg><span>Parcelas</span></button>
       <button role="tab" data-aba="terreno" title="Terreno"><svg viewBox="0 0 24 24"><path d="M3 19 9 6l5 9 3-5 4 9z"/><path d="M9 6l3 13M14 15l-5 4M17 10l-3 9"/></svg><span>Terreno</span></button>
       <button role="tab" data-aba="desenho" title="Desenho"><svg viewBox="0 0 24 24"><path d="M3 17c3-1 4-5 8-5s5 3 10 2"/><path d="M3 12c3-1 5-6 9-6s5 3 9 2"/><path d="M3 21c4 0 6-3 9-3s6 2 9 1"/></svg><span>Desenho</span></button>
+      <button role="tab" data-aba="referencias" title="Referências: ortofotos, imagens, PDF e DXF por baixo do desenho"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3z"/><path d="M3 16l5-5 5 5 3-3 5 5"/><circle cx="16.5" cy="9" r="1.5"/></svg><span>Referências</span></button>
       <button role="tab" data-aba="analise" title="Análise"><svg viewBox="0 0 24 24"><path d="M3 20h18"/><path d="M4 16l5-6 4 3 7-8"/><path d="M4 20v-4M9 20v-10M13 20v-7M20 20V5"/></svg><span>Análise</span></button>
       <button role="tab" data-aba="perfis" title="Perfis: desenhados, por coordenadas ou por alinhamento"><svg viewBox="0 0 24 24"><path d="M3 17l5-6 4 3 4-7 5 5"/><path d="M3 21h18"/></svg><span>Perfis</span></button>
       <button role="tab" data-aba="obra" title="Obra"><svg viewBox="0 0 24 24"><path d="M7 21c0-6 2-12 5-18"/><path d="M17 21c0-6-2-12-5-18"/><path d="M12 7v2M12 13v2M12 19v2"/></svg><span>Obra</span></button>
@@ -430,7 +440,7 @@ const S = {
   arestas: new Map(),    // "a_b" -> [índices de triângulos]
   fixas: new Set(),      // arestas viradas à mão: nunca são mexidas automaticamente
   usados: new Set(),     // pontos que pertencem à superfície
-  historico: [], ferr: "virar", cam: { cx: 0, cy: 0, esc: 1 }, realce: null, nome: "",
+  historico: [], ferr: "cad:selecionar", cam: { cx: 0, cy: 0, esc: 1 }, realce: null, nome: "",
   removidos: new Set(),  // números dos pontos removidos à mão: não voltam ao juntar pontos
 };
 const $ = s => document.querySelector(s);
@@ -447,7 +457,16 @@ function aciHex(n) {
   const f = m => { const kk = (m + h / 60) % 6; return Math.round(255 * (v - v * sat * Math.max(0, Math.min(kk, 4 - kk, 1)))); };
   return `rgb(${f(5)},${f(3)},${f(1)})`;
 }
-const corDe = c => (c == null || c === 256 || c === 0) ? ACI_HEX[7] : aciHex(c);   // camadas são criadas com a cor 7
+// no ecrã (fundo preto) as cores escuras clareiam até se lerem; no DXF ficam como são
+function corClara(hex) {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex), r = /^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/.exec(hex); if (!m && !r) return hex;
+  let v = m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : r.slice(1).map(Number);
+  const lum = (q) => { const [a, b, c] = q.map((x) => { x /= 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return .2126 * a + .7152 * b + .0722 * c; };
+  if (lum(v) >= .22) return hex;
+  for (let k = 0; k < 20 && lum(v) < .22; k++) v = v.map((x) => x + (255 - x) * .08);
+  return `rgb(${v.map(Math.round).join(",")})`;
+}
+const corDe = c => (c == null || c === 256 || c === 0) ? ACI_HEX[7] : corClara(aciHex(c));   // camadas são criadas com a cor 7
 function regraDoPonto(desc) {
   if (!REGRAS) return null;
   if (CACHE_REGRA.has(desc)) return CACHE_REGRA.get(desc);
@@ -964,7 +983,7 @@ function juntarPontos(lista) {
   compactar(); reconstruir();
   const partes = [IDIOMA.t("{n} pontos acrescentados à superfície", { n: r.ok })];
   if (lista.length - novos.length - jaRemovidos) partes.push(IDIOMA.t("{n} já existiam", { n: lista.length - novos.length - jaRemovidos }));
-  if (jaRemovidos) partes.push(jaRemovidos === 1 ? IDIOMA.t("1 foi removido à mão e ficou de fora") : IDIOMA.t("{n} foram removidos à mão e ficaram de fora", { n: jaRemovidos }));
+  if (jaRemovidos) partes.push(jaRemovidos === 1 ? IDIOMA.t("1 foi tirado à mão e ficou de fora") : IDIOMA.t("{n} foram tirados à mão e ficaram de fora", { n: jaRemovidos }));
   if (r.duplicado) partes.push(IDIOMA.t("{duplicado} na mesma posição de outro ponto", { duplicado: r.duplicado }));
   if (r.excluido) partes.push(IDIOMA.t("{excluido} com códigos excluídos", { excluido: r.excluido }));
   if (r.isolado) partes.push(IDIOMA.t("{isolado} sem ligação possível ao contorno", { isolado: r.isolado }));
@@ -1393,7 +1412,7 @@ cv.addEventListener("wheel", e => {
   S.cam.cx = x - (sx - W()/2) / S.cam.esc; S.cam.cy = y - (H()/2 - sy) / S.cam.esc; emInteracao(); desenharLeve();
 }, { passive: false });
 /* grupos de ferramentas (separadores por cima do desenho): cada grupo lembra a última ferramenta que usou */
-const ultimaFerr = { superficie: "virar", perfis: "perfil", cad: "cad:selecionar", cotas: "cota:selecionar" };
+const ultimaFerr = { superficie: "cad:selecionar", perfis: "cad:selecionar", cad: "cad:selecionar", cotas: "cad:selecionar" };
 function mostrarGrupo(g) {
   document.querySelectorAll("#ferramentas [data-grupo-aba]").forEach(b => b.setAttribute("aria-selected", b.dataset.grupoAba === g));
   document.querySelectorAll("#ferramentas .ferr-grupo").forEach(p => p.hidden = p.dataset.grupo !== g);
@@ -1439,7 +1458,7 @@ window.addEventListener("keydown", e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); desfazer(); return; }
   const k = e.key.toLowerCase();
   if (window.teclaAnalise && teclaAnalise(S.ferr, e)) return;
-  if (k === "escape") { S.forcarInicio = null; S.realce = null; desenhar(); if (S.ferr === "forcar") mensagem(IDIOMA.t("Cancelado. Clique no primeiro ponto.")); return; }
+  if (k === "escape") { S.forcarInicio = null; S.realce = null; desenhar(); if (S.ferr === "forcar") mensagem(IDIOMA.t("Cancelado. Clique no primeiro ponto.")); else if (S.ferr !== "cad:selecionar") ferramenta("cad:selecionar"); return; }
   if (k === "v") ferramenta("virar"); if (k === "a") ferramenta("apagar"); if (k === "n") ferramenta("mover"); if (k === "r") ferramenta("remover");
   if (k === "f") ferramenta("forcar"); if (k === "e") ferramenta("editar"); if (k === "p") ferramenta("perfil");
   if (k === "m" && !$("#ferr-p-mover").disabled) $("#ferr-p-mover").click();
@@ -1454,7 +1473,7 @@ function resumo() {
     <dt>${IDIOMA.t("Na superfície")}</dt><dd>${S.usados.size}</dd>
     ${fora ? `<dt>${IDIOMA.t("Fora (a vermelho)")}</dt><dd>${fora}</dd>` : ""}
     <dt>${IDIOMA.t("Triângulos")}</dt><dd>${S.tri.length}</dd>
-    ${S.removidos.size ? `<dt>${IDIOMA.t("Removidos à mão")}</dt><dd>${S.removidos.size}</dd>` : ""}
+    ${S.removidos.size ? `<dt>${IDIOMA.t("Tirados à mão")}</dt><dd>${S.removidos.size}</dd>` : ""}
     <dt>${IDIOMA.t("Arestas viradas à mão")}</dt><dd>${[...S.fixas].filter(k => S.arestas.has(k)).length}</dd>
     <dt>${IDIOMA.t("Cota mínima")}</dt><dd>${zs.length ? minimo(zs).toFixed(2) : "—"}</dd>
     <dt>${IDIOMA.t("Cota máxima")}</dt><dd>${zs.length ? maximo(zs).toFixed(2) : "—"}</dd>
@@ -1482,7 +1501,7 @@ async function pedir(url, corpo) {
   if (!r.ok) throw new Error(d.erro || `Erro ${r.status}`);
   return d;
 }
-function mensagem(t, tipo = "") { const m = $("#msg"); m.textContent = t; m.title = t; m.className = tipo === true ? "aviso" : tipo; }
+function mensagem(t, tipo = "") { const m = $("#msg"); m.textContent = t; m.title = t; m.className = tipo === true ? "aviso" : tipo; if (m.scrollWidth > m.clientWidth) m.classList.add("longa"); }
 
 /* -- gravação automática no servidor */
 let temporizador = null, aGravar = null;
@@ -1507,8 +1526,9 @@ function agendarGravacao() {
   clearTimeout(temporizador);
   temporizador = setTimeout(gravarAgora, S.tri.length > 40000 ? 2500 : 800);
 }
+window.guardarPagina = () => (temporizador ? gravarAgora() : mensagem(IDIOMA.t("Está tudo guardado.")));   // Ctrl+S (barra.js)
 async function gravarAgora() {
-  clearTimeout(temporizador);
+  clearTimeout(temporizador); temporizador = null;
   if (aGravar) await aGravar;
   aGravar = (async () => {
     $("#gravado").textContent = IDIOMA.t("A guardar…");
@@ -1572,7 +1592,7 @@ async function pontosPickados() {
 function mostrarEditor() {
   $("#vazio").hidden = true; $("#ferramentas").hidden = false; $("#lateral").hidden = false;
   $("#btn-exportar").hidden = false; $("#btn-pasta").hidden = false;
-  ajustarCanvas(); verTudo(); ferramenta("virar");
+  ajustarCanvas(); verTudo(); ferramenta("cad:selecionar");
   carregarOrto();
   prepararGrupoJuntar();
 }
@@ -1826,9 +1846,10 @@ function mostrarOrtoInfo(info) {
   // projeto sem superfície e sem desenho: ao chegar a ortofoto, a vista vai para ela
   if (ORTO.info && S.semSuperficie && !(S.usados || []).length && !(window.CAD?.linhas?.() || []).length && !(window.PONTOS?.lista?.() || []).length) setTimeout(verTudo, 50);
   ORTO.mosaicos.clear(); ORTO.fila = [];
-  $("#orto-ctl").hidden = !ORTO.info; $("#btn-orto-tirar").hidden = !ORTO.info;
-  $("#btn-orto").textContent = ORTO.info ? IDIOMA.t("Trocar…") : IDIOMA.t("Escolher ortofoto…");
-  if (!ORTO.info) { $("#orto-nome").textContent = IDIOMA.t("Sem ortofoto. Ajuda a decidir para que lado virar as arestas."); desenhar(); return; }
+  $("#orto-cartao").hidden = $("#btn-orto-tirar").hidden = !ORTO.info;
+  $("#btn-orto").textContent = ORTO.info ? IDIOMA.t("Trocar ortofoto…") : IDIOMA.t("Escolher ortofoto…");
+  $("#orto-nome").title = ORTO.info?.caminho || "";
+  if (!ORTO.info) { $("#orto-nome").textContent = ""; desenhar(); return; }
   const px = ORTO.info.pixel_m ? " · " + IDIOMA.t("pixel de {d} cm", { d: (ORTO.info.pixel_m * 100).toFixed(1) }) : "";
   if (ORTO.info.estado === "a_preparar") {
     $("#orto-nome").textContent = IDIOMA.t("{nome}: a preparar as reduções para o zoom (só da primeira vez, pode demorar uns minutos)…", { nome: ORTO.info.nome });
@@ -1852,11 +1873,22 @@ $("#btn-orto").onclick = async () => {
   } catch (e) { mensagem(e.message, "erro"); }
 };
 $("#btn-orto-tirar").onclick = async () => {
-  try { await pedir("/api/topo/orto/remover", CTX); mostrarOrtoInfo(null); mensagem(IDIOMA.t("Ortofoto removida (o ficheiro não foi apagado).")); }
+  try { await pedir("/api/topo/orto/remover", CTX); mostrarOrtoInfo(null); mensagem(IDIOMA.t("Ortofoto tirada do projeto (o ficheiro não foi apagado).")); }
   catch (e) { mensagem(e.message, "erro"); }
 };
-$("#v-orto").onchange = desenharLeve;
+// mostrar e opacidade: ficam lembrados neste computador, por projeto
+const CHAVE_ORTO = "vertice:orto:" + (CTX?.projeto || CTX?.nuvem || "");
+function lembrarOrto() { try { localStorage.setItem(CHAVE_ORTO, JSON.stringify({ ver: $("#v-orto").checked, op: +$("#orto-op").value })); } catch (e) {} }
+try { const o = JSON.parse(localStorage.getItem(CHAVE_ORTO) || "null"); if (o) { $("#v-orto").checked = o.ver !== false; $("#orto-op").value = o.op || 100; } } catch (e) {}
+$("#v-orto").onchange = () => { lembrarOrto(); desenharLeve(); window.OBJETOS?.atualizar?.(); };
 $("#orto-op").oninput = desenharLeve;
+$("#orto-op").onchange = lembrarOrto;
+$("#btn-orto-ir").onclick = irOrto;
+function irOrto() {
+  const e = ORTO.info?.extensao; if (!e) return;
+  S.cam.cx = (e[0] + e[2]) / 2 - S.ox; S.cam.cy = (e[1] + e[3]) / 2 - S.oy;
+  S.cam.esc = 0.9 * Math.min(W() / Math.max(e[2] - e[0], 1e-3), H() / Math.max(e[3] - e[1], 1e-3)); desenhar();
+}
 $("#v-etq-pontos").onchange = desenhar;
 $("#vista-modo").onchange = () => {
   const planta = $("#vista-modo").value === "planta";
@@ -1876,9 +1908,20 @@ $("#btn-pickados").onclick = async () => {
   if (!p.length) { mensagem(gid ? IDIOMA.t("Esse grupo não tem pontos.") : IDIOMA.t("Ainda não há pontos neste trabalho (pickados ou importados)."), true); return; }
   juntarPontos(p);
 };
-$("#btn-retri").onclick = () => {
+$("#btn-retri").onclick = async () => {
+  if (!S.pontos.length) {   // ainda não há superfície: não há o que triangular de novo; propõe criá-la
+    const pts = CTX ? await pontosPickados() : [];
+    if (pts.length < 3) { mensagem(IDIOMA.t("Ainda não há pontos para triangular (são precisos pelo menos 3). Importe-os ou digite-os no separador Pontos."), true); return; }
+    if (!await ESCOLHA(IDIOMA.t("Ainda não há superfície. Criá-la com os {n} pontos do projeto?", { n: milhar(pts.length) }),
+      [{ valor: true, rot: IDIOMA.t("Criar superfície"), principal: true }])) return;
+    if (temporizador) await gravarAgora();   // o desenho por guardar volta a ler-se do servidor
+    await comecarComPontos(pts, IDIOMA.t("pontos do projeto")); return;
+  }
   if ((S.historico.length || S.fixas.size) && !confirm(IDIOMA.t("Triangular de novo descarta as arestas viradas e os triângulos apagados. Continuar?"))) return;
-  triangular(); mensagem(IDIOMA.t("Superfície triangulada de novo."));
+  if (typeof Delaunator === "undefined") { triangular(); return; }   // ela diz o que falta
+  triangular();
+  if (S.tri.length) mensagem(IDIOMA.t("Superfície triangulada de novo."));
+  else mensagem(IDIOMA.t("Não ficou nenhum triângulo: veja os códigos excluídos e se há pelo menos 3 pontos em sítios diferentes."), true);
 };
 $("#btn-max").onclick = () => { const L = parseFloat($("#max-aresta").value); if (L > 0) apagarArestasLongas(L); };
 $("#btn-desfazer").onclick = desfazer;
@@ -1890,9 +1933,9 @@ $("#btn-exportar").onclick = async () => {
     const r = await pedir("/api/topo/exportar", CTX);
     const c = r.contagem || {};
     if (c.linhas !== undefined && c["Curvas (polilinhas)"] === undefined)   // projeto sem superfície: só o desenho CAD
-      mensagem(c.linhas === 1 ? IDIOMA.t("Desenho gravado: {arquivo} (1 linha). Use \"Abrir pasta\" para a encontrar.", { arquivo: r.arquivo }) : IDIOMA.t("Desenho gravado: {arquivo} ({n} linhas). Use \"Abrir pasta\" para a encontrar.", { arquivo: r.arquivo, n: milhar(c.linhas) }));
-    else mensagem((c.linhas_cad ? IDIOMA.t("Planta gravada: {arquivo} ({c} curvas, {e} etiquetas, {l} linhas do CAD). Use \"Abrir pasta\" para a encontrar.", { arquivo: r.arquivo, c: milhar(c["Curvas (polilinhas)"] || 0), e: milhar(c["Etiquetas de curvas"] || 0), l: milhar(c.linhas_cad) })
-        : IDIOMA.t("Planta gravada: {arquivo} ({c} curvas, {e} etiquetas). Use \"Abrir pasta\" para a encontrar.", { arquivo: r.arquivo, c: milhar(c["Curvas (polilinhas)"] || 0), e: milhar(c["Etiquetas de curvas"] || 0) })) +
+      mensagem(c.linhas === 1 ? IDIOMA.t("Desenho guardado: {arquivo} (1 linha). Use \"Abrir pasta\" para a encontrar.", { arquivo: r.arquivo }) : IDIOMA.t("Desenho guardado: {arquivo} ({n} linhas). Use \"Abrir pasta\" para a encontrar.", { arquivo: r.arquivo, n: milhar(c.linhas) }));
+    else mensagem((c.linhas_cad ? IDIOMA.t("Planta guardada: {arquivo} ({c} curvas, {e} etiquetas, {l} linhas do CAD). Use \"Abrir pasta\" para a encontrar.", { arquivo: r.arquivo, c: milhar(c["Curvas (polilinhas)"] || 0), e: milhar(c["Etiquetas de curvas"] || 0), l: milhar(c.linhas_cad) })
+        : IDIOMA.t("Planta guardada: {arquivo} ({c} curvas, {e} etiquetas). Use \"Abrir pasta\" para a encontrar.", { arquivo: r.arquivo, c: milhar(c["Curvas (polilinhas)"] || 0), e: milhar(c["Etiquetas de curvas"] || 0) })) +
                   "");
   } catch (e) { mensagem(e.message, "erro"); }
   b.disabled = false;
@@ -1927,6 +1970,7 @@ if (document.readyState === "loading") document.addEventListener("DOMContentLoad
 <script src="/app/drenagem_geo.js"></script>
 <script src="/app/topo_drenagem.js"></script>
 <script src="/app/topo_ajustes.js"></script>
+<script src="/app/escolha.js"></script>
 <script src="/app/topo_selecao.js"></script>
 <script src="/app/topo_implantacao.js"></script>
 <script src="/app/topo_obra.js"></script>
@@ -1952,6 +1996,8 @@ for (const [lista, destino] of [["#lista-estradas", "#obra-estradas"], ["#lista-
 <script src="/app/topo_separadores.js"></script>
 <script src="/app/topo_sem_terreno.js"></script>
 <script src="/app/topo_satelite.js"></script>
+<script src="/app/topo_orto_cad.js"></script>
+<script src="/app/topo_orto_nuvem.js"></script>
 <script src="/app/topo_sigef.js"></script>
 <script src="/app/topo_layout.js"></script>
 <script src="/app/transladar.js"></script>
@@ -1986,6 +2032,8 @@ for (const [lista, destino] of [["#lista-estradas", "#obra-estradas"], ["#lista-
 <script src="/app/topo_historico.js"></script>
 <script src="/app/topo_objetos.js"></script>
 <script src="/app/topo_propriedades.js"></script>
+<script src="/app/topo_seta.js"></script>
+<script src="/app/topo_comecar.js"></script>
 <script src="/app/topo_copias.js"></script>
 <script src="/app/sobre.js"></script>
 <script src="/app/saidas.js"></script>

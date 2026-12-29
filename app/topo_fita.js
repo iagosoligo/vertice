@@ -55,15 +55,15 @@
   const SECCOES = {
     superficie: [[IDIOMA.t("Triangulação"), ["virar", "apagar", "apagar-pol", "apagar-linha", "forcar"]], [IDIOMA.t("Pontos"), ["remover", "editar"]]],
     perfis: [[IDIOMA.t("Criar"), ["perfil", "ferr-p-coord", "ferr-p-alin"]], [IDIOMA.t("Editar"), ["ferr-p-mover", "ferr-p-lista"]]],
-    cad: [[IDIOMA.t("Selecionar"), ["cad:selecionar"]], [IDIOMA.t("Desenhar"), ["cad", "cad:hatch", "cad:bloco", "cad:texto"]],
+    cad: [[IDIOMA.t("Desenhar"), ["cad", "cad:hatch", "cad:bloco", "cad:texto"]],
           [IDIOMA.t("Modificar"), ["cad:offset", "cad:trim", "cad:fillet", "cad:juntar", "cad:mover", "cad:copiar", "cad:rodar"]],
           [IDIOMA.t("Editar"), ["cad:esticar", "cad:matriz", "cad:chanfro", "cad:alongar", "cad:alinhar", "cad:dividir", "cad:copiarprop", "cad:duplicados", "cad:selrapida"]]],
-    cotas: [[IDIOMA.t("Medir"), ["cota:selecionar", "cota:medir"]], [IDIOMA.t("Cotar"), ["cota:distancia", "cota:area", "cota:angulo", "cota:inclinacao", "cota:rumo", "cota:coord"]],
+    cotas: [[IDIOMA.t("Medir"), ["cota:medir"]], [IDIOMA.t("Cotar"), ["cota:distancia", "cota:area", "cota:angulo", "cota:inclinacao", "cota:rumo", "cota:coord"]],
             [IDIOMA.t("Série e anotar"), ["cota:continua", "cota:base", "cota:raio", "cota:diametro", "cota:chamada"]]],
     parcelas: [[IDIOMA.t("Criar"), ["cad:parcela", "cad:parcela-linha", "cad:parcela-desenhar"]], [IDIOMA.t("Dividir"), ["cad:desmembrar", "cad:unir"]], [IDIOMA.t("Saídas"), ["pc-csv"]]],
   };
   const CURTO = { [IDIOMA.t("Apagar triângulos")]: IDIOMA.t("Apagar"), [IDIOMA.t("Apagar por polígono")]: IDIOMA.t("Por polígono"), [IDIOMA.t("Apagar por polilinha")]: IDIOMA.t("Por polilinha"),
-    [IDIOMA.t("Virar aresta")]: IDIOMA.t("Virar"), [IDIOMA.t("Remover ponto")]: IDIOMA.t("Remover"), [IDIOMA.t("Forçar aresta")]: IDIOMA.t("Forçar"), [IDIOMA.t("Editar ponto")]: IDIOMA.t("Editar"),
+    [IDIOMA.t("Virar aresta")]: IDIOMA.t("Virar"), [IDIOMA.t("Tirar ponto")]: IDIOMA.t("Tirar"), [IDIOMA.t("Forçar aresta")]: IDIOMA.t("Forçar"), [IDIOMA.t("Editar ponto")]: IDIOMA.t("Editar"),
     [IDIOMA.t("Por coordenadas…")]: IDIOMA.t("Coordenadas…"), [IDIOMA.t("Por alinhamento…")]: IDIOMA.t("Alinhamento…"), [IDIOMA.t("Mover pontos")]: IDIOMA.t("Mover pontos"), [IDIOMA.t("Lista de perfis")]: IDIOMA.t("Lista") };
   const chave = (b) => b.dataset.ferr || b.id;
   const COMPACTAS = new Set([IDIOMA.t("Editar")]);   // secções de botões pequenos (3 filas, ícone e nome lado a lado)
@@ -88,7 +88,7 @@
       b.addEventListener("click", () => {
         const o = document.getElementById(alvo);
         if (o && !o.disabled) { o.click(); return; }
-        if (f && typeof window.ferramenta === "function") window.ferramenta(S.ferr === f ? "mover" : f);
+        if (f && typeof window.ferramenta === "function") window.ferramenta(S.ferr === f ? "cad:selecionar" : f);
         else window.Subabas?.mostrar?.("parcelas");
       });
       g.appendChild(b);
@@ -132,10 +132,19 @@
   }
   ferr.querySelectorAll(".ferr-grupo").forEach(arrumar);
 
+  // a seta (Selecionar), sempre à vista, no princípio (topo_seta.js junta-lhe o filtro)
+  const seta = document.getElementById("ferr-seta"), setaSec = document.createElement("div"); setaSec.className = "fita-sec fita-seta";
+  setaSec.innerHTML = `<div class="fita-bts"></div><div class="fita-rot">${IDIOMA.t("Selecionar")}</div>`;
+  if (seta) {
+    seta.textContent = "";
+    seta.insertAdjacentHTML("afterbegin", `${icone("cad:selecionar")}<span class="fita-nome" data-curto="${IDIOMA.t("Selecionar")}">${IDIOMA.t("Selecionar")}</span>`);
+    ferr.querySelector(".ferr-grupo").before(setaSec); setaSec.querySelector(".fita-bts").append(seta);
+  }
+
   // Navegar e o botão de trocar fita/coluna, numa secção "Vista" no fim
   const nav = ferr.querySelector(':scope > button[data-ferr="mover"]');
   const vistaSec = document.createElement("div"); vistaSec.className = "fita-sec fita-vista";
-  vistaSec.innerHTML = `<div class="fita-bts"></div><div class="fita-rot">${IDIOMA.t("Vista")}</div>`;
+  vistaSec.innerHTML = `<div class="fita-bts"></div><div class="fita-rot">${IDIOMA.t("Navegação")}</div>`;
   const modoBtn = document.createElement("button");
   modoBtn.type = "button"; modoBtn.id = "fita-modo";
   modoBtn.innerHTML = `${icone("modo")}<span class="fita-nome" data-curto="${IDIOMA.t("Coluna")}">${IDIOMA.t("Coluna")}</span>`;
@@ -167,7 +176,7 @@
   #vista.com-fita { --fita-h: 68px; }
   #vista.com-fita:has(#ferramentas:not([hidden])) #cv { left: 0; width: 100%; top: var(--fita-h); height: calc(100% - var(--fita-h)); }
   #vista.com-fita:has(#ferramentas:not([hidden])) #painel-perfil, #vista.com-fita:has(#ferramentas:not([hidden])) #doca { left: 0; }
-  #vista.com-fita:has(#ferramentas:not([hidden])) #acoes-vista { top: calc(var(--fita-h) + 10px); }
+  @media (max-height: 760px) { #vista.com-fita .fita-rot { display: none !important; } }   /* ecrã baixo: sem os nomes das secções */
   #vista.com-fita #ferramentas { right: 0; bottom: auto; width: auto; height: var(--fita-h); flex-direction: row; align-items: stretch; gap: 0;
     padding: 4px 6px 2px; border-right: 0; border-bottom: 1px solid var(--linha); overflow-x: auto; overflow-y: hidden; }
   #vista.com-fita #ferr-titulo { display: none; }

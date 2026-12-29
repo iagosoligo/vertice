@@ -40,8 +40,10 @@
           if (d < dm) { dm = d; melhor = l; } }
       }
       if (!melhor) { mensagem(IDIOMA.t("Clique em cima de uma polilinha fechada do CAD."), true); return; }
-      const dentro = confirm(IDIOMA.t("Polilinha da camada {camada}.\n\nOK = apagar os triângulos DENTRO dela\nCancelar = apagar os triângulos FORA dela", { camada: melhor.camada }));
-      apagarPorPoligono(melhor.pts.map((q) => [q[0], q[1]]), !dentro);
+      const P = melhor.pts.map((q) => [q[0], q[1]]);
+      window.ESCOLHA(IDIOMA.t("Polilinha da camada {camada}: que triângulos quer apagar?", { camada: melhor.camada }),
+        [{ valor: "dentro", rot: IDIOMA.t("Apagar os de dentro"), perigo: true }, { valor: "fora", rot: IDIOMA.t("Apagar os de fora"), perigo: true }])
+        .then((r) => { if (r) apagarPorPoligono(P, r === "fora"); else mensagem(IDIOMA.t("Cancelado: nada foi apagado.")); });
     }
   }, true);
   cv.addEventListener("dblclick", (e) => { if (S.ferr !== "apagar-pol") return; e.stopImmediatePropagation(); e.preventDefault(); if (pol && pol.length > 3) pol.pop(); const P = pol; pol = null; apagarPorPoligono(P, false); }, true);

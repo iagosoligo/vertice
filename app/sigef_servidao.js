@@ -207,8 +207,7 @@
       if (acao === "tabela") dialogoTabela(sv);
       else if (acao === "eixo") ligar(sv.id);
       else if (acao === "apagar") {
-        if (!confirm(IDIOMA.t("Apagar {nome}?", { nome: sv.nome }))) return;
-        p.instantaneo(); p.estado().servidoes = lista().filter((x) => x !== sv); p.mudou();
+        p.instantaneo(); p.estado().servidoes = lista().filter((x) => x !== sv); p.mudou(); p.apagado(IDIOMA.t("“{nome}” apagada.", { nome: sv.nome }));
       } else if (acao === "dados") {
         const q = parcelas().find((x) => x.id === sv.parcela);
         const r = await dialogoDados(sv, q); if (!r) return;

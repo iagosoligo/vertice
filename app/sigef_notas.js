@@ -234,8 +234,8 @@
     const sl = q("#nt-sel"); if (sl) sl.onchange = (e) => { notaSel = e.target.value; exSel = null; montar(); };
     const nv = q("#nt-nova"); if (nv) nv.onclick = () => { notaSel = null; caixa.innerHTML = ""; caixa.innerHTML = `<h2 style="margin:0 0 6px;display:flex">${IDIOMA.t("Nova nota devolutiva")}<span style="flex:1"></span><button class="mini" id="nt-fechar">✕</button></h2>` + entrada(); ligar(); };
     const ap = q("#nt-apagar"); if (ap) ap.onclick = () => {
-      if (!confirm(IDIOMA.t("Apagar esta nota e as respostas? (Ctrl+Z desfaz)"))) return;
       fotoTirada = false; alterar(() => { const l = notas(), i = l.findIndex((x) => x.id === notaSel); if (i >= 0) l.splice(i, 1); notaSel = l.length ? l[l.length - 1].id : null; exSel = null; });
+      P().apagado(IDIOMA.t("Nota apagada, com as respostas."), montar);
     };
     const pdf = q("#nt-pdf"); if (pdf) { pdf.onclick = () => q("#nt-arq").click(); q("#nt-arq").onchange = (e) => lerFicheiro(e.target.files[0]); }
     const ler = q("#nt-ler"); if (ler) ler.onclick = () => criarNota(q("#nt-texto").value);

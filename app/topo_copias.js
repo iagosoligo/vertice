@@ -33,7 +33,7 @@
     let r; try { r = await pedir(api("copias")); } catch (e) { mensagem(IDIOMA.t("Não foi possível ler as cópias: ") + e.message, true); return; }
     dlg.innerHTML = `
       <header><h2>${IDIOMA.t("Cópias de segurança")}</h2><button id="cp-x" aria-label="${IDIOMA.t("Fechar")}">✕</button></header>
-      <p class="sub">${IDIOMA.t("O Vértice guarda sozinho uma cópia do projeto (pontos, grupos, superfícies, desenho e obra; as nuvens não) antes de gravar, no máximo de {min} em {min} minutos. Ficam as {recentes} mais recentes e uma por dia nos últimos {dias} dias. Repor uma cópia faz primeiro uma cópia do estado atual, por isso também se pode desfazer.", { min: r.intervalo_min, recentes: r.recentes, dias: r.dias })}</p>
+      <p class="sub">${IDIOMA.t("O Vértice guarda sozinho uma cópia do projeto (pontos, grupos, superfícies, desenho e obra; as nuvens não) antes de guardar, no máximo de {min} em {min} minutos. Ficam as {recentes} mais recentes e uma por dia nos últimos {dias} dias. Repor uma cópia faz primeiro uma cópia do estado atual, por isso também se pode desfazer.", { min: r.intervalo_min, recentes: r.recentes, dias: r.dias })}</p>
       <div class="lista">${r.copias.length ? r.copias.map((c) => `<div class="cp">
           <span>${quando(c.data)}<br><small>${IDIOMA.t("{n} ficheiros", { n: c.ficheiros ?? "?" })} · ${tamanho(c.bytes)}</small></span>
           <span class="m ${c.motivo === "automática" ? "" : "manual"}">${escapar(c.motivo)}</span>

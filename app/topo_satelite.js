@@ -1,7 +1,7 @@
 // topo_satelite.js — Gabinete: imagem de satélite por baixo do desenho (e da ortofoto, se houver).
 // Mosaicos da Esri (World Imagery) postos no sistema do projeto com os polinómios de /api/plano/geo (os mesmos do
 // fundo da Fotogrametria e do SIGEF): sem bibliotecas de projeções. Só num projeto (é preciso o EPSG dele).
-// Opções no separador Terreno → Ver (secção "Satélite"): ligar e opacidade; ficam guardadas neste computador.
+// Opções no separador Referências (o último da lista, por ficar por baixo de tudo): ligar e opacidade; ficam guardadas neste computador.
 // Desenha-se no ecrã a cada pintura, antes da ortofoto (topo.html chama window.desenharFundoSatelite).
 (function () {
   "use strict";
@@ -80,17 +80,15 @@
     c.restore();
   }
 
-  // a secção "Satélite" no separador Ver, antes da Ortofoto
+  // o cartão "Satélite" no fim da lista do separador Referências
   function painel() {
-    const orto = document.getElementById("btn-orto")?.closest("section");
-    if (!orto || document.getElementById("sat-ligar")) return;
-    const s = document.createElement("section");
-    s.innerHTML = `<h2>${IDIOMA.t("Satélite")}</h2>
-      <div class="opcao"><input type="checkbox" id="sat-ligar" ${opc.ligado ? "checked" : ""}><label for="sat-ligar">${IDIOMA.t("Imagem de satélite por baixo do desenho")}</label></div>
-      <label for="sat-op">${IDIOMA.t("Opacidade")}</label>
-      <input type="range" id="sat-op" min="20" max="100" step="5" value="${opc.opacidade}" style="width:100%">
-      <p class="nota" style="margin-top:4px">${IDIOMA.t("Precisa de internet. Posta no sistema do projeto (para conferir, não para medir).")} <span id="sat-credito"></span></p>`;
-    orto.before(s);
+    const sitio = document.getElementById("ref-satelite");
+    if (!sitio || document.getElementById("sat-ligar")) return;
+    const s = document.createElement("div"); s.className = "ref";
+    s.innerHTML = `<div class="l1"><input type="checkbox" id="sat-ligar" ${opc.ligado ? "checked" : ""} title="${IDIOMA.t("Mostrar")}"><label for="sat-ligar">${IDIOMA.t("Satélite")}</label></div>
+      <div class="l2"><label for="sat-op">${IDIOMA.t("Opacidade")}</label><input type="range" id="sat-op" min="20" max="100" step="5" value="${opc.opacidade}"></div>
+      <small>${IDIOMA.t("Precisa de internet. Posta no sistema do projeto (para conferir, não para medir).")} <span id="sat-credito"></span></small>`;
+    sitio.append(s);
     s.querySelector("#sat-ligar").onchange = (e) => { opc.ligado = e.target.checked; falhou = false; guardar(); desenharLeve(); };
     s.querySelector("#sat-op").oninput = (e) => { opc.opacidade = +e.target.value; guardar(); desenharLeve(); };
   }

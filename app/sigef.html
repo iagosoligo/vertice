@@ -39,7 +39,8 @@
   details.dobra > summary { cursor: pointer; font-size: var(--t-s); color: var(--suave); padding: 2px 0; }
 
   #mapa-caixa { position: relative; min-width: 0; min-height: 0; background: var(--campo); }
-  #mapa { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  #mapa-caixa { --topo-h: 0px; }
+  #mapa { position: absolute; left: 0; top: var(--topo-h); width: 100%; height: calc(100% - var(--topo-h)); display: block; cursor: grab; }
   #mapa.desenhar { cursor: crosshair; }
   #mapa.arrastar { cursor: grabbing; }
   .sobre-mapa { position: absolute; z-index: 3; background: rgba(28, 33, 38, .92); border: 1px solid var(--linha); border-radius: var(--raio-painel); padding: 6px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -47,12 +48,16 @@
   #barra-mapa .sep { width: 1px; align-self: stretch; background: var(--linha); margin: 0 2px; }
   #barra-mapa label { font-size: var(--t-s); display: inline-flex; gap: 4px; align-items: center; color: var(--suave); cursor: pointer; }
   button.ativo { border-color: var(--destaque); color: var(--destaque); background: var(--destaque-suave); }
-  #topo-mapa { position: absolute; z-index: 3; top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; pointer-events: none; }
-  #topo-mapa > .sobre-mapa { position: static; pointer-events: auto; }
-  #pesquisa-incra { margin-left: auto; width: min(380px, 100%); }
-  #pesquisa-incra form { display: flex; gap: 6px; flex: 1 1 100%; }
+  /* a barra e a pesquisa ocupam o topo; o mapa começa por baixo (--topo-h, sigef_incra.js) */
+  #topo-mapa { position: absolute; z-index: 3; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; gap: 5px 10px; align-items: center; padding: 5px 10px; background: var(--fundo-2); border-bottom: 1px solid var(--linha); }
+  #topo-mapa > .sobre-mapa { position: relative; padding: 0; border: 0; background: none; max-width: 100%; }
+  #topo-mapa button { padding: 4px 9px; }
+  #pesquisa-incra { margin-left: auto; flex: 1 1 340px; max-width: 460px; flex-wrap: nowrap; }
+  #pesquisa-incra form { display: flex; gap: 6px; flex: 1 1 auto; min-width: 0; }
+  #pesquisa-incra #pi-area { white-space: nowrap; }
   #pesquisa-incra input { flex: 1; min-width: 0; }
-  #pi-res { flex: 1 1 100%; max-height: 50vh; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+  #pi-res[hidden] { display: none; }
+  #pi-res { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 5; padding: 6px; background: var(--superficie); border: 1px solid var(--linha); border-radius: var(--raio-painel); box-shadow: var(--sombra); max-height: 50vh; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
   #pi-res .pi-cab, #pi-res .pi-vazio { font-size: var(--t-xs); color: var(--suave); padding: 2px 4px; }
   #pi-res .pi-item { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; padding: 5px 7px; font-size: var(--t-s); white-space: normal; }
   #pi-res .pi-item span { font-size: var(--t-xs); color: var(--suave); }
@@ -103,6 +108,7 @@
   </div>
 </header>
 <script src="/app/barra.js"></script>
+<script src="/app/escolha.js"></script>
 <main>
   <aside class="lado" id="lado-esq"></aside>
   <div id="mapa-caixa">

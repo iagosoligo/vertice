@@ -14,7 +14,7 @@
     { nome: "LANCIS", cor: "#ffd54f", tipo: "continua", visivel: true },
   ];
   const FERR = {
-    selecionar: { tecla: "", nome: IDIOMA.t("Selecionar"), ajuda: IDIOMA.t("Clique num objeto (Shift + clique junta). Num sítio vazio: clique-clique = janela (para a direita só os de dentro, para a esquerda também os cruzados); carregar e arrastar = laço (idem, conforme comece para a direita ou para a esquerda). Arraste os vértices ou os “+” da linha selecionada; Delete apaga; Ctrl + clique apaga um troço. O botão do meio ou o direito movem a vista.") },
+    selecionar: { tecla: "", nome: IDIOMA.t("Selecionar"), ajuda: IDIOMA.t("Clique para escolher; num sítio vazio, clique-clique = retângulo, carregar e arrastar = laço. Shift junta, Ctrl tira; Delete apaga; Esc limpa. O botão do meio ou o direito movem a vista.") },
     linha: { tecla: "l", nome: IDIOMA.t("Polilinha"), ajuda: IDIOMA.t("Clique os vértices (com snap, também aos da própria linha); A liga/desliga os arcos (ponto intermédio e ponto final); clicar no primeiro vértice fecha; duplo clique ou Enter termina; C fecha; Backspace desfaz o último; Esc cancela.") },
     offset: { tecla: "o", nome: IDIOMA.t("Offset"), ajuda: IDIOMA.t("Clique numa linha e depois no lado para onde vai a paralela (à distância indicada).") },
     trim: { tecla: "t", nome: IDIOMA.t("Trim"), ajuda: IDIOMA.t("Clique no troço a cortar: é cortado até às interseções mais próximas com as outras linhas.") },
@@ -493,7 +493,7 @@
   function pedeObjeto() {
     const t = ferr();
     if (EXT[t]) return EXT[t].pedeObjeto?.() || null;
-    if (t === "selecionar") return "tudo";
+    if (t === "selecionar") return !window.SETA || window.SETA.deixa("desenho") ? "tudo" : null;
     if (["trim", "estender"].includes(t)) return "linhas";
     if (["fillet", "juntar"].includes(t) && !passo?.base) return "linhas";
     if (["offset", "quebrar"].includes(t) && !passo) return "linhas";
@@ -654,7 +654,6 @@
     const p = pontoNoCursor(sx, sy);
     if (EXT[t]) return EXT[t].clique?.(p, { e, sx, sy, x, y }) ?? true;
     if (t === "selecionar") {
-      if (e.ctrlKey || e.metaKey) { const h = linhaEm(sx, sy); if (h) apagarTroco(h.l, h.m.seg); return true; }   // Ctrl + clique: apaga o troço
       const esc = preSel?.i ? preSelAtual() : null;   // escolhido com o Tab (sobrepostos)
       const hitT = esc ? (esc.tipo === "texto" ? txtPorId(esc.id) : null) : textoEm(sx, sy);
       const hit = esc ? (esc.tipo === "linha" && linhaPorId(esc.id) ? { l: linhaPorId(esc.id) } : null) : !hitT ? linhaEm(sx, sy) : null;
@@ -666,7 +665,7 @@
       }
       if (hitT) { selTxt = hitT.id; sel = null; selIns = null; selecao = new Set([selTxt]); painel(); desenhar(); mensagem(IDIOMA.t("Texto selecionado: edite-o no painel. Mover (M), Copiar (K), Rodar (R) ou Delete.")); return true; }
       if (hit) { sel = hit.l.id; selIns = null; selTxt = null; selecao = new Set([sel]); painel(); desenhar();
-        mensagem(IDIOMA.t("Linha selecionada ({camada}). Arraste os vértices ou os “+”; Delete num vértice apaga-o; Ctrl + clique apaga um troço; Esc tira a seleção.", { camada: hit.l.camada })); return true; }
+        mensagem(IDIOMA.t("Linha selecionada ({camada}). Arraste os vértices ou os “+”; Delete num vértice apaga-o; Esc limpa a seleção.", { camada: hit.l.camada })); return true; }
       if (hitI) { selIns = hitI.id; sel = null; selTxt = null; selecao = new Set([selIns]); painel(); desenhar(); mensagem(IDIOMA.t("Bloco {bloco} selecionado. Mover (M), Copiar (K), Explodir ou Delete.", { bloco: hitI.bloco })); return true; }
       if (!e.shiftKey) { sel = null; selIns = null; selTxt = null; selecao.clear(); painel(); desenhar(); }   // clique no vazio limpa a seleção
       return true;
@@ -758,10 +757,12 @@
       gravar(); desenhar(); mensagem(IDIOMA.t("Bloco {nome} inserido. Clique para mais um (Esc termina).", { nome: b.nome })); return true;
     }
     if (t === "texto") {
-      const txt = prompt(IDIOMA.t("Texto (pode editá-lo depois no painel, com várias linhas):"), ""); if (!txt?.trim()) return true;
+      window.PEDIR.um(IDIOMA.t("Texto"), "", { tipo: "longo", dica: IDIOMA.t("Shift+Enter muda de linha. Pode editá-lo depois no painel.") }).then((txt) => {
+      if (!txt?.trim()) return;
       const n = { id: novoId(), texto: txt, pos: [p.x, p.y, p.z], camada: cad.atual, rot: +opc.texto.rot || 0, alinhar: opc.texto.alinhar,
                   ...(opc.texto.altura ? { altura_mm: +opc.texto.altura } : {}) };
-      cad.textos.push(n); gravar(); desenhar(); mensagem(IDIOMA.t("Texto na camada {camada}. Clique para outro (espaço termina).", { camada: n.camada })); return true;
+      cad.textos.push(n); gravar(); desenhar(); mensagem(IDIOMA.t("Texto na camada {camada}. Clique para outro (espaço termina).", { camada: n.camada }));
+      }); return true;
     }
     if (t === "rodar") {
       if (!passo) {
@@ -858,7 +859,7 @@
   // arrastar os vértices da linha selecionada (antes do mapa, para a vista não se mover)
   cv.addEventListener("mousedown", (e) => {
     if (!emCad() || ferr() !== "selecionar" || !sel || e.button !== 0) return;
-    if (e.ctrlKey || e.metaKey || e.shiftKey) return;   // Ctrl + clique apaga um troço; Shift + clique seleciona: não agarram vértices nem "+"
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;   // Shift e Ctrl juntam e tiram da seleção: não agarram vértices nem "+"
     const l = linhaPorId(sel); if (!l) return;
     const r = cv.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
     let i = l.pts.findIndex((p) => { const [x, y] = paraEcra(p[0], p[1]); return Math.hypot(x - sx, y - sy) < 9; });
@@ -880,10 +881,7 @@
   window.addEventListener("mouseup", (e) => { if (!arrastar) return; e.stopImmediatePropagation(); arrastar = null; gravar(); mensagem(IDIOMA.t("Vértice movido.")); }, true);
 
   /* ---------------------------------------------------------------- janela, cruzamento e laço (Selecionar) */
-  // Como nos CAD: num sítio vazio, clique-clique = janela; carregar e arrastar = laço. Para a direita só os objetos
-  // inteiros lá dentro (azul); para a esquerda também os que tocam (verde). Shift junta. O botão esquerdo não move a
-  // vista nesta ferramenta (o do meio e o direito movem).
-  let janelaSel = null, gestoSel = null, ratoSel = null;   // janela: 1.º canto (ecrã e mundo); gesto: botão em baixo
+  // o rato, o retângulo e o laço são da seta comum a todos os separadores (topo_seta.js); aqui ficam os objetos numa área
   const segCruza = (a, b, c, d) => {
     const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
     const d1 = o(c, d, a), d2 = o(c, d, b), d3 = o(a, b, c), d4 = o(a, b, d);
@@ -914,67 +912,6 @@
     }
     return ids;
   }
-  function aplicarArea(P, cruzar, juntar, como) {
-    const ids = objetosNaArea(P, cruzar);
-    selecao = juntar ? new Set([...selecao, ...ids]) : new Set(ids);
-    const so = selecao.size === 1 ? [...selecao][0] : null;
-    sel = so && linhaPorId(so) ? so : null; selIns = so && insPorId(so) ? so : null; selTxt = so && txtPorId(so) ? so : null;
-    painel(); desenhar();
-    mensagem(`${como} (${cruzar ? IDIOMA.t("também os cruzados") : IDIOMA.t("só os de dentro")}): ` + (ids.length === 1 ? IDIOMA.t("1 objeto") : IDIOMA.t("{n} objetos", { n: ids.length })) + "; "
-      + (selecao.size === 1 ? IDIOMA.t("1 selecionado (Shift junta; Esc tira a seleção).") : IDIOMA.t("{n} selecionados (Shift junta; Esc tira a seleção).", { n: selecao.size })));
-  }
-  const noEcra = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-  // a janela ou o laço a desenhar: azul contínuo (só os de dentro) ou verde tracejado (também os cruzados)
-  const sobreAntesJanela = window.desenharAnaliseSobre;
-  window.desenharAnaliseSobre = (...a) => {
-    sobreAntesJanela?.(...a);
-    if (!emCad() || ferr() !== "selecionar") return;
-    let P = null, cruzar = false;
-    if (janelaSel && ratoSel) { const [x0, y0] = [janelaSel.sx, janelaSel.sy], [x1, y1] = ratoSel; P = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]; cruzar = x1 < x0; }
-    else if (gestoSel?.moveu) { P = gestoSel.pts.map((q) => paraEcra(q[0], q[1])); if (ratoSel) P.push(ratoSel); cruzar = gestoSel.cruzar; }
-    if (!P) return;
-    ctx.save(); ctx.lineWidth = 1.5; ctx.strokeStyle = cruzar ? "#4cd07d" : "#4c9dff"; ctx.fillStyle = cruzar ? "rgba(76,208,125,.12)" : "rgba(76,157,255,.12)";
-    if (cruzar) ctx.setLineDash([6, 4]);
-    ctx.beginPath(); P.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
-  };
-  cv.addEventListener("mousedown", (e) => {   // depois do arrastar dos vértices (que, se agarrar, pára aqui)
-    if (!emCad() || ferr() !== "selecionar" || e.button !== 0 || e.ctrlKey || e.metaKey || passo) return;
-    e.stopImmediatePropagation(); e.preventDefault();
-    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();   // o preventDefault não tira o foco de um campo: sem isto o Esc ia para lá
-    const [sx, sy] = noEcra(e); gestoSel = { sx, sy, pts: [paraMundo(sx, sy)], moveu: false, cruzar: false };
-  }, true);
-  window.addEventListener("mousemove", (e) => {
-    if (!emCad() || ferr() !== "selecionar") return;
-    const [sx, sy] = noEcra(e); ratoSel = [sx, sy];
-    const g = gestoSel;
-    if (g && (e.buttons & 1) && !janelaSel) {
-      if (!g.moveu && Math.hypot(sx - g.sx, sy - g.sy) > 5) { g.moveu = true; g.cruzar = sx < g.sx; }
-      const u = paraEcra(...g.pts[g.pts.length - 1]);
-      if (g.moveu && Math.hypot(sx - u[0], sy - u[1]) > 3) g.pts.push(paraMundo(sx, sy));
-    }
-    if (janelaSel || g?.moveu) desenharLeve();
-  });
-  window.addEventListener("mouseup", (e) => {
-    const g = gestoSel; if (!g || e.button !== 0) return;
-    gestoSel = null;
-    const [sx, sy] = noEcra(e);
-    if (g.moveu && !janelaSel) { g.pts.push(paraMundo(sx, sy)); if (g.pts.length >= 3) aplicarArea(g.pts, g.cruzar, e.shiftKey, IDIOMA.t("Laço")); else desenhar(); return; }
-    if (janelaSel) {   // segundo canto
-      const j = janelaSel; janelaSel = null;
-      if (Math.hypot(sx - j.sx, sy - j.sy) < 4) { if (!e.shiftKey) { sel = null; selIns = null; selTxt = null; selecao.clear(); painel(); } desenhar(); return; }
-      const [ax, ay] = j.w, [bx, by] = paraMundo(sx, sy);
-      aplicarArea([[ax, ay], [bx, ay], [bx, by], [ax, by]], sx < j.sx, e.shiftKey, IDIOMA.t("Janela")); return;
-    }
-    // um clique: num objeto (ou num ponto do projeto) faz o que sempre fez; no vazio começa a janela
-    const ponto = !e.shiftKey && window.PONTOS?.pontoEm?.(sx, sy);
-    if (textoEm(sx, sy) || linhaEm(sx, sy) || insercaoEm(sx, sy) || ponto) {
-      const [wx, wy] = paraMundo(sx, sy); window.cliqueAnalise?.(S.ferr, wx, wy, e); return;
-    }
-    window.PONTOS?.escolher?.(null);
-    janelaSel = { sx, sy, w: paraMundo(sx, sy) }; desenharLeve();
-    mensagem(IDIOMA.t("Janela: clique no canto oposto — para a direita só os de dentro, para a esquerda também os cruzados (o mesmo sítio tira a seleção; Esc cancela)."));
-  });
-
   /* ---------------------------------------------------------------- barra de estado e entrada dinâmica */
   // Barra de estado (rodapé, como nos CAD): SNAP F3 · ORTO F8 · POLAR F10 (e o incremento) · RASTREIO F11 · DIN F12.
   const ESTADOS = { snapLig: ["SNAP", "F3", IDIOMA.t("Snaps ligados ou suspensos (os escolhidos no painel mantêm-se)")],
@@ -1092,8 +1029,6 @@
     if (k === "l" && !mod && !emCad()) { ferramenta("cad"); return true; }
     if (!emCad()) {
       if (anteriorTecla && anteriorTecla(f, e)) return true;
-      // fora do Desenho (Navegar, seleção de pontos...), o Esc também tira a seleção do Desenho, se nada mais o usou
-      if (k === "escape" && selecao.size) { sel = null; selIns = null; selTxt = null; selecao.clear(); painel(); desenhar(); mensagem(IDIOMA.t("Seleção do desenho tirada.")); }
       return false;
     }
     const fn = { F3: "snapLig", F8: "ortho", F10: "polar", F11: "rastreio", F12: "din" }[e.key];
@@ -1114,7 +1049,6 @@
       if (desenhando) { desenhando = null; mensagem(IDIOMA.t("Linha cancelada.")); }
       else if (passo) { passo = null; if (["bloco", "base"].includes(ferr())) ferramenta("cad"); mensagem(IDIOMA.t("Cancelado.")); }
       else if (ferr() !== "selecionar") { ferramenta("cad:selecionar"); return true; }   // nada a cancelar: volta a Selecionar
-      else if (janelaSel || gestoSel) { janelaSel = null; gestoSel = null; mensagem(IDIOMA.t("Janela cancelada.")); }
       else { sel = null; selIns = null; selTxt = null; selecao.clear(); }
       desenhar(); painel(); return true;
     }
@@ -1181,7 +1115,7 @@
       mensagem(IDIOMA.t("A preparar o KML…"));
       await gravarAgora();                        // o KML faz-se do que está gravado
       const r = await pedir(`/api/projetos/${encodeURIComponent(CTX.projeto)}/kml`, { por_grupo: true, perfis: true, curvas: true, rotulos: true, desenho: true });
-      mensagem(IDIOMA.t("KML gravado, com {n} elementos do desenho: {arquivo}", { n: r.contagem.desenho, arquivo: r.pasta + "\\" + r.arquivo })
+      mensagem(IDIOMA.t("KML guardado, com {n} elementos do desenho: {arquivo}", { n: r.contagem.desenho, arquivo: r.pasta + "\\" + r.arquivo })
         + (r.falhas?.length ? " " + IDIOMA.t("DXF de referência que não consegui ler: {nomes}.", { nomes: r.falhas.join(", ") }) : ""));
     } catch (e) { mensagem(IDIOMA.t("Não foi possível exportar o KML: {erro}", { erro: e.message }), true); }
   }
@@ -1266,9 +1200,9 @@
     sel = null; selIns = null; selecao.clear(); gravar(); desenhar(); mensagem(n === 1 ? IDIOMA.t("Explodido: 1 linha.") : IDIOMA.t("Explodido: {n} linhas.", { n }));
   }
   // criar bloco a partir das linhas selecionadas: nome -> ponto base -> as linhas passam a bloco, inserido no ponto base
-  function criarBloco() {
+  async function criarBloco() {
     const ids = [...selecao].filter((id) => linhaPorId(id)); if (!ids.length) { mensagem(IDIOMA.t("Selecione as linhas do bloco (Shift + clique para várias)."), true); return; }
-    const nome = prompt(IDIOMA.t("Nome do bloco:"), `BLOCO${Object.keys(cad.blocos).length + 1}`)?.trim().toUpperCase().replace(/[^A-Z0-9_-]+/g, "_"); if (!nome) return;
+    const nome = (await window.PEDIR.um(IDIOMA.t("Nome do bloco:"), `BLOCO${Object.keys(cad.blocos).length + 1}`))?.trim().toUpperCase().replace(/[^A-Z0-9_-]+/g, "_"); if (!nome) return;
     if (cad.blocos[nome] && !confirm(IDIOMA.t("Já existe o bloco {nome}. Substituir a definição (as inserções passam a usar a nova)?", { nome }))) return;
     ferramenta("cad:base"); passo = { criarBloco: true, ids, nome };
     mensagem(IDIOMA.t("Bloco {nome}: clique no ponto base (com snap).", { nome }));
@@ -1407,7 +1341,7 @@
       ${t === "hatch" ? `<div class="opcoes">${IDIOMA.t("Padrão")} <select id="cad-hpad"><option value="diagonal">${IDIOMA.t("Diagonal")}</option><option value="cruzado">${IDIOMA.t("Cruzado")}</option><option value="solido">${IDIOMA.t("Sólido")}</option></select>
         ${IDIOMA.t("Cor")} <input type="color" id="cad-hcor" value="${opc.hatch.cor || "#e6e8ea"}"><label style="margin:0;display:flex;gap:4px;align-items:center"><input type="checkbox" id="cad-hcam" ${opc.hatch.cor ? "" : "checked"}> ${IDIOMA.t("da camada")}</label></div>` : ""}
       ${t && EXT[t]?.painel ? `<div class="opcoes">${EXT[t].painel()}</div>` : ""}
-      <p class="nota" style="margin:0 0 6px">${t && FERR[t] ? escapar(FERR[t].ajuda) : IDIOMA.t("Escolha uma ferramenta (ou tecla L para desenhar). Esc cancela; Delete apaga a linha selecionada.")}</p>
+      <p class="nota so-coluna" style="margin:0 0 6px">${t && FERR[t] ? escapar(FERR[t].ajuda) : IDIOMA.t("Escolha uma ferramenta (ou tecla L para desenhar). Esc cancela; Delete apaga a linha selecionada.")}</p>
       <div class="snaps">${Object.entries(NOMES_SNAP).map(([n, r]) => `<label><input type="checkbox" data-snap="${n}" ${opc.snap[n] ? "checked" : ""}> ${r}</label>`).join("")}</div>
       <div class="grupo-botoes" style="margin-bottom:6px"><button id="cad-dxf-imp" title="${IDIOMA.t("Trazer linhas, arcos, círculos, splines e textos de um DXF (ZWCAD, AutoCAD, Civil 3D)")}">${IDIOMA.t("Importar DXF…")}</button><button id="cad-dxf" title="${IDIOMA.t("DXF da planta, com as linhas; sem superfície, só o desenho")}">${IDIOMA.t("Exportar DXF")}</button><button id="cad-kml" title="${IDIOMA.t("O desenho, os pontos, os perfis e as curvas do projeto, para abrir no Google Earth")}">${IDIOMA.t("Exportar KML")}</button>${t ? `<button id="cad-sair">${IDIOMA.t("Sair do CAD")}</button>` : ""}</div>
       ${htmlImportacao()}
@@ -1495,7 +1429,7 @@
       $c("#imp-ok").onclick = importarDXF;
       $c("#imp-x").onclick = () => { importacao = null; painel(); mensagem(IDIOMA.t("Importação cancelada.")); };
     }
-    const sair = $c("#cad-sair"); if (sair) sair.onclick = () => ferramenta("mover");
+    const sair = $c("#cad-sair"); if (sair) sair.onclick = () => ferramenta("cad:selecionar");
     const off = $c("#cad-off"); if (off) off.onchange = () => { opc.offset = +off.value; guardarOpc(); };
     const rai = $c("#cad-raio"); if (rai) rai.onchange = () => { opc.raio = +rai.value; guardarOpc(); };
     const esf = $c("#cad-escf"); if (esf) esf.onchange = () => { opc.escalaF = +esf.value; guardarOpc(); };
@@ -1571,8 +1505,8 @@
     const lts = $c("#cad-ltscale"); if (lts) lts.onchange = () => { const v = +String(lts.value).replace(",", "."); if (v > 0) cad.ltscale = v; else delete cad.ltscale; desenhar(); gravar(); mensagem(IDIOMA.t("Escala do tipo de linha: {n} (tracejados no ecrã e no DXF).", { n: cad.ltscale || 1 })); };
     caixa.querySelectorAll("[data-q]").forEach((b) => b.onclick = () => { const c = cad.camadas[+b.dataset.q]; c.quebra = !c.quebra; gravar(); });
     $c("#cad-quebras").onclick = aplicarQuebras;
-    caixa.querySelectorAll("[data-nome]").forEach((b) => b.onclick = () => {
-      const c = cad.camadas[+b.dataset.nome], n = prompt(IDIOMA.t("Nome da camada (no DXF):"), c.nome)?.trim().toUpperCase();
+    caixa.querySelectorAll("[data-nome]").forEach((b) => b.onclick = async () => {
+      const c = cad.camadas[+b.dataset.nome], n = (await window.PEDIR.um(IDIOMA.t("Nome da camada (no DXF):"), c.nome))?.trim().toUpperCase();
       if (!n || n === c.nome) return;
       if (camada(n)) { mensagem(IDIOMA.t("Já existe uma camada com esse nome."), true); return; }
       for (const x of cad.linhas) if (x.camada === c.nome) x.camada = n;
@@ -1626,7 +1560,6 @@
     }
     sel = null; selIns = null; selTxt = null; selecao = new Set(); desenhando = null; passo = null; painel(); avisar();
   };
-  document.querySelector('button[role=tab][data-aba="cad"]')?.addEventListener("click", () => { if (!emCad()) setTimeout(() => ferramenta("cad:selecionar"), 0); });
 
   /* ---------------------------------------------------------------- menu do botão direito (topo_menu.js) */
   const MC = window.MENU_CONTEXTO;
@@ -1675,7 +1608,7 @@
 
   // objetos do Desenho selecionados (o clique direito num objeto sem nada escolhido escolhe-o)
   MC?.registar((ctx) => {
-    if (!selecao.size && !window.SELPONTOS?.n?.()) {
+    if (!selecao.size && !window.SELPONTOS?.n?.() && (!window.SETA || window.SETA.deixa("desenho"))) {
       const o = textoEm(ctx.sx, ctx.sy) || linhaEm(ctx.sx, ctx.sy)?.l || insercaoEm(ctx.sx, ctx.sy);
       if (o) escolherObjetos([o.id]);
     }
@@ -1724,6 +1657,8 @@
         acao: () => window.SIGEF_GABINETE.desmembrarCom(l) });
     if (fechadas.length && window.SIGEF_GABINETE) extra.push({ rot: fechadas.length === 1 ? IDIOMA.t("Enviar para o SIGEF") : IDIOMA.t("Enviar {n} para o SIGEF", { n: fechadas.length }), acao: () => window.SIGEF_GABINETE.enviarLinhas(fechadas) });
     if (extra.length) itens.push({ sep: true }, ...extra);
+    const tr = l && CG.segs(l).length > 1 ? linhaEm(ctx.sx, ctx.sy) : null;   // o troço debaixo do rato (antes era Ctrl + clique)
+    if (tr?.l === l) itens.push({ sep: true }, { rot: IDIOMA.t("Apagar este troço"), perigo: true, acao: () => apagarTroco(l, tr.m.seg) });
     itens.push({ sep: true }, { rot: objs.length === 1 ? IDIOMA.t("Apagar") : IDIOMA.t("Apagar os {n}", { n: objs.length }), titulo: IDIOMA.t("Delete (Ctrl+Z desfaz)"), perigo: true, acao: () => window.CAD.acaoSelecao("apagar") });
     return itens;
   }, { ordem: 10 });
@@ -1748,16 +1683,17 @@
     const E = ctx.wx + S.ox, N = ctx.wy + S.oy, z = zSuperficie(ctx.wx, ctx.wy), zt = Number.isFinite(z) ? z.toFixed(3) : "";
     itens.push({ rot: IDIOMA.t("Copiar as coordenadas daqui"), titulo: `E ${E.toFixed(3)}  N ${N.toFixed(3)}${zt ? `  Z ${zt}` : ""}`, acao: async () => {
       const t = [E.toFixed(3), N.toFixed(3), zt].filter(Boolean).join("\t");
-      try { await navigator.clipboard.writeText(t); mensagem(IDIOMA.t("Copiado: {t}", { t: t.replace(/\t/g, "  ") })); } catch (e) { prompt(IDIOMA.t("Coordenadas (copie com Ctrl+C):"), t); } } });
+      try { await navigator.clipboard.writeText(t); mensagem(IDIOMA.t("Copiado: {t}", { t: t.replace(/\t/g, "  ") })); } catch (e) { window.PEDIR.um(IDIOMA.t("Coordenadas (copie com Ctrl+C):"), t); } } });
     if (typeof CTX !== "undefined" && CTX?.projeto) itens.push({ rot: IDIOMA.t("Ponto novo aqui…"), acao: async () => {
       const usados = new Set((window.PONTOS?.lista?.() || []).map((p) => String(p.num)));
       let prox = 1 + Math.max(0, ...[...usados].filter((s) => /^\d+$/.test(s)).map(Number)); while (usados.has(String(prox))) prox++;
-      const r = prompt(IDIOMA.t("Ponto em E {E}  N {N}\nNúmero e descrição (p. ex. “{prox} MURO”):", { E: E.toFixed(3), N: N.toFixed(3), prox }), `${prox} `); if (r == null || !r.trim()) return;
-      const [num, ...resto] = r.trim().split(/\s+/);
-      let zz = zt;
-      if (!zz) { const q = prompt(IDIOMA.t("Não há superfície aqui. Cota (Z):"), "0"); if (q == null) return; zz = q; }
+      const r = await window.PEDIR(IDIOMA.t("Ponto novo em E {E}, N {N}", { E: E.toFixed(3), N: N.toFixed(3) }), [{ id: "num", rot: IDIOMA.t("Número"), valor: prox, obrigatorio: true },
+        { id: "desc", rot: IDIOMA.t("Descrição"), dica: IDIOMA.t("ex.: MURO") },
+        { id: "z", rot: IDIOMA.t("Cota (Z)"), tipo: "numero", obrigatorio: true, valor: zt || "0", dica: zt ? IDIOMA.t("lida na superfície") : IDIOMA.t("não há superfície aqui") }], { ok: IDIOMA.t("Acrescentar") });
+      if (!r) return;
+      const num = r.num.trim().replace(/\s+/g, "_"), zz = r.z;
       try {
-        const d = await pedir(`/api/projetos/${encodeURIComponent(CTX.projeto)}/pontos/adicionar`, { pontos: [{ num, x: E.toFixed(3), y: N.toFixed(3), z: zz, desc: resto.join(" "), origem: "" }] });
+        const d = await pedir(`/api/projetos/${encodeURIComponent(CTX.projeto)}/pontos/adicionar`, { pontos: [{ num, x: E.toFixed(3), y: N.toFixed(3), z: zz, desc: r.desc.trim(), origem: "" }] });
         if (!d.acrescentados) { mensagem(IDIOMA.t("O ponto {num} já existe.", { num }), true); return; }
         await window.PONTOS?.recarregar?.(); mensagem(IDIOMA.t("Ponto {num} acrescentado.", { num }));
       } catch (e) { mensagem(e.message, true); }

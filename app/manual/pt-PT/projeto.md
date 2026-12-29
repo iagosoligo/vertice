@@ -5,6 +5,8 @@ dos pontos e a exportação para o Google Earth. Abre-se pelo Início (abrir um 
 
 ## Geral
 
+O botão amarelo é o próximo passo: importar pontos, abrir no visualizador (há nuvem) ou abrir no Gabinete (há pontos).
+
 - **Nuvens de pontos:** a lista das nuvens do projeto, com a origem dos pontos de cada uma. **Acrescentar** junta uma
   nuvem já processada; "Tirar do projeto" não apaga a nuvem. **Levar nuvens para a pasta do projeto** move os ficheiros
   de `dados\` para a pasta `nuvens` do projeto (com as correções e o afinamento de cada uma).
@@ -34,7 +36,7 @@ estilo na planta. Na planta, o grupo mais acima ganha.
 
 ## Google Earth
 
-**Exportar KML** grava na pasta das saídas os pontos, o desenho do Gabinete, as parcelas do SIGEF, os eixos dos perfis e as curvas de nível, colados ao terreno do
+**Exportar KML** guarda na pasta das saídas os pontos, o desenho do Gabinete, as parcelas do SIGEF, os eixos dos perfis e as curvas de nível, colados ao terreno do
 Google Earth. Precisa do sistema de coordenadas do projeto.
 
 ## Configurações (⚙)

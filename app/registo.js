@@ -2,7 +2,7 @@
 //
 // Cada nuvem do projeto tem uma matriz rígida (registo_geo.js), guardada em projetos/<id>/registo.json, e o Potree
 // mostra-a já transformada (posição + quaternião da nuvem). Enquanto se trabalha nada muda nos ficheiros;
-// "Gravar" grava nuvens novas.
+// "Guardar" grava nuvens novas.
 //
 // Raciocínio por GRUPOS (como os "clusters" do FARO Scene):
 //   - a árvore tem grupos (com subgrupos) e nuvens; arrasta-se para organizar;
@@ -59,6 +59,8 @@
       st.estado = { versao: 1, nuvens: {}, ligacoes: [], grupos: {}, ...d };
     } catch (e) { mensagem(IDIOMA.t("Não foi possível ler o registo do projeto: {erro}", { erro: e.message }), true); }
     st.carregado = true;
+    try { const p = await (await fetch("/api/projetos/" + encodeURIComponent(PROJETO))).json(); st.semNuvens = Array.isArray(p.nuvens) && !p.nuvens.length; } catch (e) { /* fica como estava */ }
+    if (st.semNuvens) desenhar();
     setInterval(vigiar, 500);
     vigiar();
     ligarRato();
@@ -149,7 +151,7 @@
     if (g) x.grupo = g; else delete x.grupo;
   }
 
-  function agruparLigadas() {
+  async function agruparLigadas() {
     const vis = new Set(nuvens().filter((pc) => pc.visible).map((pc) => pc.name)), nos = [];
     const visitar = (g) => { for (const k of filhosDe(g)) { const ns = nuvensDe(k); if (!ns.length) continue;
       if (ns.every((n) => vis.has(n))) nos.push(k); else if (ehG(k)) visitar(idDe(k)); } };
@@ -157,7 +159,7 @@
     if (nos.length < 2) return mensagem(IDIOMA.t("Ligue (visíveis) pelo menos duas nuvens ou grupos para os agrupar."), true);
     const pais = new Set(nos.map(paiDe)), pai = pais.size === 1 ? [...pais][0] : null;
     const n = Object.keys(grupos()).length + 1;
-    const nome = prompt(IDIOMA.t("Agrupar {n} peças ({lista}).", { n: nos.length, lista: nos.map(rotuloNo).join(", ") }) + "\n" + IDIOMA.t("Nome do grupo:"), IDIOMA.t("Grupo {n}", { n }));
+    const nome = await window.PEDIR.um(IDIOMA.t("Agrupar {n} peças ({lista}).", { n: nos.length, lista: nos.map(rotuloNo).join(", ") }) + "\n" + IDIOMA.t("Nome do grupo:"), IDIOMA.t("Grupo {n}", { n }));
     if (!nome) return;
     const id = "g" + Math.random().toString(16).slice(2, 8);
     mudar(() => {
@@ -168,8 +170,8 @@
     desenhar();
     mensagem(IDIOMA.t("Grupo \"{nome}\" criado. Escolha o método e carregue em Registar; também pode arrastar nuvens para dentro dele.", { nome: grupos()[id].nome }));
   }
-  function grupoVazio() {
-    const n = Object.keys(grupos()).length + 1, nome = prompt(IDIOMA.t("Nome do grupo novo (arraste para ele as nuvens ou grupos):"), "Grupo " + n);
+  async function grupoVazio() {
+    const n = Object.keys(grupos()).length + 1, nome = await window.PEDIR.um(IDIOMA.t("Nome do grupo novo (arraste para ele as nuvens ou grupos):"), "Grupo " + n);
     if (!nome) return;
     const id = "g" + Math.random().toString(16).slice(2, 8);
     mudar(() => { grupos()[id] = { nome: nome.trim() || "Grupo " + n, trancado: false }; });
@@ -246,13 +248,15 @@
   function mudar(fn) {
     st.hist.push(instantaneo());
     if (st.hist.length > 80) st.hist.shift();
+    st.refazer = [];
     fn();
     gravarDepois();
     desenhar();
   }
-  function desfazer() {
-    const s = st.hist.pop();
-    if (!s) return mensagem(IDIOMA.t("Nada para desfazer."));
+  function desfazer(refaz = false) {
+    const s = (refaz ? st.refazer ||= [] : st.hist).pop();
+    if (!s) return mensagem(refaz ? IDIOMA.t("Nada para refazer.") : IDIOMA.t("Nada para desfazer."));
+    (refaz ? st.hist : st.refazer ||= []).push(instantaneo());
     const d = JSON.parse(s);
     st.estado.nuvens = d.nuvens; st.estado.ligacoes = d.ligacoes;
     if (d.bloco) st.estado.bloco = d.bloco;
@@ -260,18 +264,29 @@
     if (d.juntas) st.estado.juntas = d.juntas;
     for (const pc of nuvens()) mostrarNaVista(pc);
     gravarDepois(); desenhar();
-    mensagem(IDIOMA.t("Desfeito."));
+    mensagem(refaz ? IDIOMA.t("Refeito.") : IDIOMA.t("Desfeito."));
+  }
+  // os botões de cima: do Registo ou da Trajetória, conforme o painel à vista
+  function botoesHist() {
+    const h = window.TRAJETORIA?.hist?.(), [a, b] = h ? h.n() : [st.hist.length, (st.refazer || []).length];
+    el("btn-desfazer").disabled = !a; el("btn-refazer").disabled = !b;
+  }
+  if (el("btn-desfazer")) {
+    el("btn-desfazer").onclick = () => { const h = window.TRAJETORIA?.hist?.(); if (h) h.desfazer(); else desfazer(); botoesHist(); };
+    el("btn-refazer").onclick = () => { const h = window.TRAJETORIA?.hist?.(); if (h) h.refazer(); else desfazer(true); botoesHist(); };
+    setInterval(botoesHist, 300);
   }
   let tGravar = 0;
   function gravarDepois(ms = 600) {
-    clearTimeout(tGravar);
+    clearTimeout(tGravar); window.ESTADO_GUARDAR?.("por");
     return new Promise((feito) => {
       tGravar = setTimeout(async () => {
         try {
           const r = await fetch("/api/registo/gravar", { method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ projeto: PROJETO, estado: st.estado }) });
           if (!r.ok) throw new Error((await r.json()).erro || r.status);
-        } catch (e) { mensagem(IDIOMA.t("O registo não foi guardado: {erro}", { erro: e.message }), true); }
+          window.ESTADO_GUARDAR?.("feito");
+        } catch (e) { window.ESTADO_GUARDAR?.("erro"); mensagem(IDIOMA.t("O registo não foi guardado: {erro}", { erro: e.message }), true); }
         feito();
       }, ms);
     });
@@ -374,7 +389,7 @@
     }, true);
     window.addEventListener("mouseup", (e) => {
       if (arrasto) {
-        if (arrasto.moveu) { st.hist.push(arrasto.hist); gravarDepois(); desenhar(); }
+        if (arrasto.moveu) { st.hist.push(arrasto.hist); st.refazer = []; gravarDepois(); desenhar(); }
         arrasto = null; e.stopPropagation();
         return;
       }
@@ -388,8 +403,8 @@
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && st.rato) { modoRato(null); e.stopPropagation(); }
       // Ctrl+Z desfaz no registo (com o separador à vista e fora das caixas de texto)
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && el("rg-bloco") && el("rg-bloco").offsetParent !== null
-          && !(e.target && e.target.closest && e.target.closest("input, textarea, select, [contenteditable]"))) { e.preventDefault(); e.stopPropagation(); desfazer(); }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key) && el("rg-bloco") && el("rg-bloco").offsetParent !== null
+          && !(e.target && e.target.closest && e.target.closest("input, textarea, select, [contenteditable]"))) { e.preventDefault(); e.stopPropagation(); desfazer(e.key.toLowerCase() === "y" || e.shiftKey); }
     }, true);
   }
   // st.ctx = { k: nó do registo, para: "ponto" (de controlo) | "nuvem" (em comum) }
@@ -560,19 +575,24 @@
     if (!corpo || !st.carregado) return;
     if (premido) { pendente = true; return; }
     const lista = nuvens(), movidas = lista.filter((pc) => !G.descrever(matriz(pc.name)).identidade), k = st.sel;
+    if (!lista.length && st.semNuvens) {
+      corpo.innerHTML = `<p class="rg-nota">${IDIOMA.t("Este projeto ainda não tem nuvens. O registo junta várias leituras do scanner ou põe-nas nas coordenadas do projeto.")}</p>
+        <div class="rg-linha"><a class="botao principal" id="rg-ir-projeto" href="/app/projeto.html?projeto=${encodeURIComponent(PROJETO)}">${IDIOMA.t("Acrescentar nuvens ao projeto")}</a></div>`;
+      return;
+    }
     corpo.innerHTML = `
-      <p class="rg-nota">${IDIOMA.t("Organize as nuvens em grupos (arraste-as na árvore), escolha o grupo e o método e carregue em Registar. Só mexe o que está dentro do grupo. Até gravar, a mudança é só na vista.")}</p>
+      <p class="rg-nota">${IDIOMA.t("Organize as nuvens em grupos (arraste-as na árvore), escolha o grupo e o método e carregue em Registar. Só mexe o que está dentro do grupo. Até guardar, a mudança é só na vista.")}</p>
       <div class="rg-arvore">${arvore() || '<p class="rg-nota">' + IDIOMA.t("Sem nuvens carregadas.") + '</p>'}
         ${Object.keys(grupos()).length ? '<div class="rg-raiz" title="' + IDIOMA.t("Largue aqui para tirar do grupo") + '">' + IDIOMA.t("⤒ largar aqui para tirar do grupo") + '</div>' : ""}</div>
       ${lista.length > 1 ? `<div class="rg-linha"><button data-acao="agrupar" title="${IDIOMA.t("Junta as nuvens (e grupos) ligadas num grupo novo")}">${IDIOMA.t("▣ Agrupar as ligadas")}</button>
         <button data-acao="grupo-vazio" title="${IDIOMA.t("Cria um grupo vazio; depois arraste para ele as nuvens")}">${IDIOMA.t("＋ Grupo vazio")}</button></div>` : ""}
-      ${movidas.length ? '<p class="rg-aviso">' + IDIOMA.t("Nuvens movidas: os cortes, o afinamento, os keypoints e a Superfície continuam a usar o ficheiro gravado até as gravar. Os pontos que pickar agora ficam já na posição nova.") + '</p>' : ""}
+      ${movidas.length ? '<p class="rg-aviso">' + IDIOMA.t("Nuvens movidas: os cortes, o afinamento, os keypoints e a Superfície continuam a usar o ficheiro guardado até as guardar. Os pontos que pickar agora ficam já na posição nova.") + '</p>' : ""}
       ${k ? blocoNo(k) : ""}
       ${window.REGISTO_SECCAO ? window.REGISTO_SECCAO.blocoHtml() : ""}
-      <h3>${IDIOMA.t("Gravar")}</h3>
-      <p class="rg-nota">${IDIOMA.t("Grava nuvens novas na posição atual (as originais ficam como estão) e troca-as no projeto.")}</p>
-      <div class="rg-linha">${k && nuvensDe(k).some((n) => !G.descrever(matriz(n)).identidade) ? `<button data-acao="gravar-no" ${st.tarefa ? "disabled" : ""}>${IDIOMA.t("Gravar as de {k}…", { k: esc(rotuloNo(k)) })}</button>` : ""}
-        <button data-acao="gravar-todas" class="rg-principal" ${movidas.length && !st.tarefa ? "" : "disabled"}>${IDIOMA.t("Gravar todas as movidas…")}</button></div>`;
+      <h3>${IDIOMA.t("Guardar")}</h3>
+      <p class="rg-nota">${IDIOMA.t("Guarda nuvens novas na posição atual (as originais ficam como estão) e troca-as no projeto.")}</p>
+      <div class="rg-linha">${k && nuvensDe(k).some((n) => !G.descrever(matriz(n)).identidade) ? `<button data-acao="gravar-no" ${st.tarefa ? "disabled" : ""}>${IDIOMA.t("Guardar as de {k}…", { k: esc(rotuloNo(k)) })}</button>` : ""}
+        <button data-acao="gravar-todas" class="rg-principal" ${movidas.length && !st.tarefa ? "" : "disabled"}>${IDIOMA.t("Guardar todas as movidas…")}</button></div>`;
     desenharEstado();
   }
 
@@ -641,7 +661,7 @@
     if (x.troco) return `<p class="rg-nota">${IDIOMA.t("Troço {n} de {de} (preso aos vizinhos por juntas).", { n: x.troco.i + 1, de: esc(limpo(x.de)) })}</p>`;
     const passo = st.passoTrocos || 100;
     return `<details><summary>${IDIOMA.t("Deriva (SLAM): partir em troços")}</summary>
-      <p class="rg-nota">${IDIOMA.t("Uma leitura SLAM deriva ao longo do percurso (0,1–0,2% é normal) e um registo rígido não a põe certa em todo o lado. Partida em troços pela ordem do percurso (GpsTime), cada troço vira uma peça, presa aos vizinhos por juntas que a deixam vergar. Grava nuvens novas ao lado da original (que não muda, mas sai do projeto).")}</p>
+      <p class="rg-nota">${IDIOMA.t("Uma leitura SLAM deriva ao longo do percurso (0,1–0,2% é normal) e um registo rígido não a põe certa em todo o lado. Partida em troços pela ordem do percurso (GpsTime), cada troço vira uma peça, presa aos vizinhos por juntas que a deixam vergar. Guarda nuvens novas ao lado da original (que não muda, mas sai do projeto).")}</p>
       <div class="rg-linha"><label>${IDIOMA.t("Troços de")}</label><select data-passo-trocos>${[50, 75, 100, 150, 200].map((v) => `<option value="${v}"${v === passo ? " selected" : ""}>${IDIOMA.t("{v} m de caminho", { v })}</option>`).join("")}</select>
         <button data-acao="partir" ${st.tarefa || st.ocupado ? "disabled" : ""}>${IDIOMA.t("✂ Partir em troços…")}</button></div></details>`;
   }
@@ -658,7 +678,7 @@
     const ligs = st.estado.ligacoes.filter((l) => l.nuvem === n || (l.alvo && l.alvo.tipo === "nuvem" && l.alvo.nuvem === n));
     const nPares = blocoCfg().pares.filter((p) => p.a === n || p.b === n).length;
     if (!confirm(IDIOMA.t("Partir {n} ({comprimento} m de caminho em {n2} min) em {n3} troços de ~{passo} m?", { n: limpo(n), comprimento: fmt(pl.comprimento, 0), n2: fmt(pl.duracao / 60, 1), n3: pl.trocos.length, passo }) + "\n\n" +
-                 IDIOMA.t("Grava {n} nuvens novas (~{gb} GB no total) ao lado da original, que não muda mas sai do projeto.", { n: pl.trocos.length, gb: fmt(pl.tamanho / 1e9, 1) }) + "\n" +
+                 IDIOMA.t("Guarda {n} nuvens novas (~{gb} GB no total) ao lado da original, que não muda mas sai do projeto.", { n: pl.trocos.length, gb: fmt(pl.tamanho / 1e9, 1) }) + "\n" +
                  IDIOMA.t("{n} ponto(s) marcado(s) passam para o troço certo (pelo tempo).", { n: ligs.length }) +
                  (nPares ? " " + IDIOMA.t("Os {n} pares medidos com esta leitura são esquecidos (meça-os outra vez).", { n: nPares }) : ""))) return;
     const pontos = [];
@@ -1038,7 +1058,7 @@
     else if (acao === "agrupar") agruparLigadas();
     else if (acao === "grupo-vazio") grupoVazio();
     else if (acao === "desagrupar") desagrupar(bt.dataset.g);
-    else if (acao === "renomear-grupo") { const g = grupos()[bt.dataset.g], n = g && prompt(IDIOMA.t("Nome do grupo:"), g.nome); if (n && n.trim()) mudar(() => { g.nome = n.trim(); }); }
+    else if (acao === "renomear-grupo") { const g = grupos()[bt.dataset.g]; if (g) window.PEDIR.um(IDIOMA.t("Nome do grupo:"), g.nome).then((n) => { if (n && n.trim()) mudar(() => { g.nome = n.trim(); }); }); }
     else if (acao === "trancar") { const g = grupos()[bt.dataset.g]; if (g) mudar(() => { g.trancado = !trancado(bt.dataset.g); }); }
     else if (acao === "metodo") mudar(() => { const x = regDe(k); x.metodo = { ...cfgDe(k), metodo: bt.dataset.m }; });
     else if (acao === "registar") registar(k);
@@ -1053,7 +1073,7 @@
     else if (acao === "marcar-comum") { modoRato(st.rato === "origem" ? null : "origem", null, { k, para: "nuvem" }); if (st.rato) mensagem(IDIOMA.t("Clique no ponto numa peça do grupo (Esc cancela).")); }
     else if (acao === "alvo-nuvem" && l) { modoRato(st.rato === "alvo" && st.alvoDe === l.id ? null : "alvo", l.id, { k, para: "nuvem" }); if (st.rato) mensagem(IDIOMA.t("Clique no mesmo ponto ({nome}) noutra peça.", { nome: l.nome })); }
     else if (acao === "tirar" && l) mudar(() => { st.estado.ligacoes = st.estado.ligacoes.filter((q) => q !== l); });
-    else if (acao === "repor" && !ehG(k) && confirm(IDIOMA.t("Voltar {k} à posição do ficheiro? (Pode desfazer.)", { k: limpo(idDe(k)) }))) mudar(() => definirMatriz(idDe(k), G.I()));
+    else if (acao === "repor" && !ehG(k)) { mudar(() => definirMatriz(idDe(k), G.I())); const n = st.hist.length; window.APAGADO(IDIOMA.t("{k} voltou à posição do ficheiro.", { k: limpo(idDe(k)) }), () => desfazer(), () => st.hist.length === n); }
     else if (acao === "desfazer") desfazer();
     else if (acao === "csv") exportarCsv(k);
     else if (acao === "icp") afinarIcp();
@@ -1109,7 +1129,7 @@
   async function gravarLista(nomes) {
     const lista = nomes.filter((n) => !G.descrever(matriz(n)).identidade);
     if (!lista.length) return mensagem(IDIOMA.t("Nenhuma destas nuvens está movida."));
-    const suf = prompt(IDIOMA.t("Gravar {n} nuvem(ns) movida(s): {lista}.", { n: lista.length, lista: lista.map(limpo).join(", ") }) + "\n" +
+    const suf = await window.PEDIR.um(IDIOMA.t("Guardar {n} nuvem(ns) movida(s): {lista}.", { n: lista.length, lista: lista.map(limpo).join(", ") }) + "\n" +
                        IDIOMA.t("Cada uma fica ao lado da original (que não muda), com este sufixo no nome:"), "_reg");
     if (suf === null) return;
     await gravarVarias(lista.map((n) => [n, limpo(n) + (suf.trim() || "_reg")]));
@@ -1133,7 +1153,7 @@
           body: JSON.stringify({ projeto: PROJETO, nuvem: velha, matriz: M, nome, resumo: resumoDe(velha) }) });
         r = await resp.json();
         if (!resp.ok) throw new Error(r.erro || resp.status);
-      } catch (e) { mensagem(IDIOMA.t("{pre}não foi possível gravar: {message}", { pre, message: e.message }), true); break; }
+      } catch (e) { mensagem(IDIOMA.t("{pre}não foi possível guardar: {message}", { pre, message: e.message }), true); break; }
       for (const a of r.avisos || []) alert(`${limpo(velha)}: ${a}`);
       st.tarefa = r.tarefa; desenhar();
       const t = await esperarTarefa(r.tarefa, "A gravar…", pre);
@@ -1178,8 +1198,8 @@
       const resp = await fetch("/api/projetos/" + encodeURIComponent(PROJETO), { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ nuvens: lista2, camadas }) });
       if (!resp.ok) throw new Error((await resp.json()).erro || resp.status);
-    } catch (e) { desenhar(); return mensagem(IDIOMA.t("Gravada(s): {novas}, mas não consegui trocá-las no projeto ({message}). Junte-as à mão.", { novas, message: e.message }), true); }
-    mensagem(IDIOMA.t("Gravada(s): {novas} ({n} s). A recarregar o visualizador…", { novas, n: Math.round((Date.now() - t0) / 1000) }));
+    } catch (e) { desenhar(); return mensagem(IDIOMA.t("Guardada(s): {novas}, mas não consegui trocá-las no projeto ({message}). Junte-as à mão.", { novas, message: e.message }), true); }
+    mensagem(IDIOMA.t("Guardada(s): {novas} ({n} s). A recarregar o visualizador…", { novas, n: Math.round((Date.now() - t0) / 1000) }));
     setTimeout(() => location.reload(), 1200);
   }
 

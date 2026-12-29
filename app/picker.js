@@ -45,11 +45,14 @@
   // Grupos de pontos do projeto (avaliados no servidor, ver grupos.py)
   const grupos = { lista: [], ativos: new Set(), conhecidos: new Set() };
   try { grupos.ativos = new Set(JSON.parse(localStorage.getItem("picker_grupos_" + (PROJETO || "")) || "[]")); } catch (e) {}
+  grupos.fora = new Set();   // grupos escondidos (caixa desmarcada); "ativos" é o "ver só estes"
+  try { grupos.fora = new Set(JSON.parse(localStorage.getItem("picker_grupos_fora_" + (PROJETO || "")) || "[]")); } catch (e) {}
   let arquivo = []; // lotes guardados à parte: { id, nome, criado_em, pontos: [...] }
   const MAX_LISTA = 300;   // linhas na lista do painel (os mais recentes); o resto continua guardado
   const camada = { cv: null, ctx: null, chave: "", sujo: true, arrasto: null, sobre: null, ecra: [] };
   let proximoNumero = NUMERO_INICIAL;
-  let modoPick = true;
+  // o Visualizador abre com o pick desligado: quem só quer ver não cria pontos sem querer (no Registo continua ligado)
+  let modoPick = false, avisouPick = false;
   let cotaForcada = "";   // "" = regra do código; senão um modo para toda a sessão
   let mostrarRotulos = true;
   // visualização dos pontos (separador Pontos): tamanho, conteúdo dos rótulos e cor
@@ -80,9 +83,8 @@
     registrarRecente();
     criarPainel();
     criarCamada();
-    restaurar();
+    restaurar().finally(carregarGrupos);   // só depois dos pontos: o filtro precisa de saber quais já existem
     setInterval(renderOrigens, 1500);   // as nuvens entram na cena depois do picker
-    setTimeout(carregarGrupos, 800);
 
     // Um clique sem arrastar = pick. Arrastar continua a navegar normalmente.
     const canvas = viewer.renderer.domElement;
@@ -98,6 +100,7 @@
 
       // window.pickerPausado: outra ferramenta (ex.: correções) está a usar os cliques
       if (modoPick && !window.pickerPausado && moveu <= 4) pickar(e);
+      else if (!modoPick && !avisouPick && !window.pickerPausado && moveu <= 4) { avisouPick = true; aviso(IDIOMA.t("O pick está desligado. Para marcar pontos, ligue-o na barra de cima (ou tecla P)."), 6000); }
     });
     document.addEventListener("keydown", aoTeclar);
   }
@@ -277,6 +280,10 @@
     recarregarGrupos: () => carregarGrupos(),
     gruposAtivos: () => [...grupos.ativos],
     definirAtivos: (ids) => { grupos.ativos = new Set(ids); try { localStorage.setItem("picker_grupos_" + PROJETO, JSON.stringify([...grupos.ativos])); } catch (e) {} camada.sujo = true; renderGrupos(); },
+    mostraGrupo: (id) => mostraGrupo(id),
+    mudarGrupo: (id, on) => mudarGrupo(id, on),
+    soGrupo: (id) => { grupos.ativos = new Set(grupos.ativos.size === 1 && grupos.ativos.has(id) ? [] : [id]); guardarFiltro(); },
+    pontosVisiveis: () => pontos.filter((p) => corDoPonto(p) !== null).map(({ num, x, y, z, desc }) => ({ num, x, y, z, desc })),
     visivel: () => pontos.filter((p) => corDoPonto(p) !== null).length,
     total: () => pontos.length,
     vis: () => ({ ...vis }),
@@ -469,13 +476,11 @@
     return true;
   }
 
-  // Apaga só os pontos pickados; os importados ficam (removem-se na página do projeto, por importação)
+  // Apaga só os pontos pickados; os importados ficam (apagam-se na página do projeto, por importação)
   function limparTodos() {
     const pickados = pontos.filter((p) => !protegido(p));
     if (!pickados.length) { aviso(IDIOMA.t("Não há pontos pickados para apagar.")); return; }
     const ficam = pontos.length - pickados.length;
-    if (!confirm(IDIOMA.t("Apagar os {n} pontos pickados?", { n: pickados.length }) +
-      (ficam ? "\n\n" + IDIOMA.t("Os {n} pontos importados ficam.", { n: ficam }) : "") + "\n\n" + IDIOMA.t("Ctrl+Z desfaz."))) return;
     const itens = tirarPontos(pickados);
     const numAntes = proximoNumero;
     // a numeração continua depois dos números que ainda existem (base e arquivo), para não os repetir
@@ -489,7 +494,7 @@
     });
     salvar();
     atualizarTela();
-    aviso(IDIOMA.t("{n} pontos pickados apagados. Ctrl+Z desfaz.", { n: itens.length }));
+    apagado((itens.length === 1 ? IDIOMA.t("1 ponto pickado apagado.") : IDIOMA.t("{n} pontos pickados apagados.", { n: itens.length })) + (ficam ? " " + IDIOMA.t("Os {n} pontos importados ficam.", { n: ficam }) : ""));
   }
 
   // ---------- Teclado ----------
@@ -618,14 +623,17 @@
       (n ? " " + (n === 1 ? IDIOMA.t("1 ponto atualizado.") : IDIOMA.t("{n} pontos atualizados.", { n })) : ""));
   }
 
+  // aviso com o botão Desfazer, logo a seguir a apagar (que já registou a ação)
+  function apagado(texto) { const a = historico.desfazer[historico.desfazer.length - 1]; window.APAGADO(texto, desfazer, () => historico.desfazer[historico.desfazer.length - 1] === a); }
+
   // ---------- Seleção ----------
   const selecionados = () => pontos.filter((p) => p.sel);
-  function selecionar(como) {
+  async function selecionar(como) {
     if (como === "todos") pontos.forEach((p) => (p.sel = true));
     else if (como === "nenhum") pontos.forEach((p) => (p.sel = false));
     else if (como === "novos") pontos.forEach((p) => (p.sel = !p.exportado));
     else if (como === "codigo") {
-      const c = (prompt(IDIOMA.t("Selecionar os pontos com que código? (ex.: TN, MU, CX)"), el("pk-desc").value.trim().split(" ")[0]) || "").trim().toUpperCase();
+      const c = (await window.PEDIR.um(IDIOMA.t("Selecionar os pontos com que código? (ex.: TN, MU, CX)"), el("pk-desc").value.trim().split(" ")[0], { sugestoes: [...new Set(pontos.map((p) => p.desc.trim().split(/\s+/)[0].toUpperCase()).filter(Boolean))].sort() }) || "").trim().toUpperCase();
       if (!c) return;
       pontos.forEach((p) => (p.sel = (p.desc.trim().split(/\s+/)[0] || "").toUpperCase() === c));
     } else if (como === "grupo") {
@@ -634,32 +642,52 @@
     } else if (como === "origem") {
       const SEM = IDIOMA.t("(sem origem)");
       const existentes = [...new Set(pontos.map((p) => p.origem || SEM))];
-      const o = prompt(IDIOMA.t("Selecionar os pontos com que origem? Existentes: {lista}", { lista: existentes.join(", ") }), existentes[0] || "");
+      const o = existentes.length ? await window.PEDIR.um(IDIOMA.t("Selecionar os pontos com que origem?"), existentes[0], { tipo: "lista", opcoes: existentes.map((x) => [x, x]) }) : null;
       if (o === null) return;
       const alvo = o.trim().toLowerCase() === SEM.toLowerCase() ? "" : o.trim().toLowerCase();
       pontos.forEach((p) => (p.sel = (p.origem || "").toLowerCase() === alvo));
     } else if (como === "intervalo") {
-      const t = prompt(IDIOMA.t("Selecionar que números? (ex.: 50010-50050)"), "");
-      const m = (t || "").match(/(\d+)\s*[-–a]\s*(\d+)/);
-      if (!m) { if (t) aviso(IDIOMA.t("Escreva o intervalo como 50010-50050.")); return; }
-      const a = Number(m[1]), b = Number(m[2]);
+      const nums = pontos.map((p) => p.num).filter(Number.isFinite);
+      const r = await window.PEDIR(IDIOMA.t("Selecionar pontos pelo número"), [{ id: "de", rot: IDIOMA.t("Do número"), tipo: "numero", obrigatorio: true, valor: nums.length ? nums.reduce((a, b) => Math.min(a, b)) : "" },
+        { id: "ate", rot: IDIOMA.t("Ao número"), tipo: "numero", obrigatorio: true, valor: nums.length ? nums.reduce((a, b) => Math.max(a, b)) : "" }]);
+      if (!r) return;
+      const a = Number(r.de), b = Number(r.ate);
       pontos.forEach((p) => (p.sel = p.num >= Math.min(a, b) && p.num <= Math.max(a, b)));
     }
     camada.sujo = true;
     atualizarTela();
   }
   // ---------- Grupos: mostrar só alguns, cada um com a sua cor ----------
-  // Sem grupos marcados mostra-se tudo a amarelo. Com grupos marcados, cada ponto fica com a cor do
-  // primeiro grupo marcado a que pertence (pela prioridade do projeto); os outros escondem-se.
+  // Desmarcar um grupo (grupos.fora) esconde os pontos dele, mesmo os que também estão noutro grupo.
+  // "Ver só este" (grupos.ativos) mostra só os desses grupos e, enquanto durar, manda sobre os escondidos.
   // Pontos acabados de pickar, que o servidor ainda não avaliou, ficam sempre visíveis.
   // null = escondido pelo filtro de grupos. A cor segue a escolha do separador Pontos:
   // por grupo (o primeiro grupo do ponto, pela prioridade), por origem, por código ou única.
+  const mostraGrupo = (id) => (grupos.ativos.size ? grupos.ativos.has(id) : !grupos.fora.has(id));
+  function mudarGrupo(id, on) {
+    if (grupos.ativos.size) {
+      on ? grupos.ativos.add(id) : grupos.ativos.delete(id);
+      if (!grupos.ativos.size) grupos.fora.add(id);   // desmarcar o último do "ver só" não pode voltar a mostrá-lo
+    } else on ? grupos.fora.delete(id) : grupos.fora.add(id);
+    guardarFiltro();
+  }
+  function guardarFiltro() {
+    try {
+      localStorage.setItem("picker_grupos_" + PROJETO, JSON.stringify([...grupos.ativos]));
+      localStorage.setItem("picker_grupos_fora_" + PROJETO, JSON.stringify([...grupos.fora]));
+    } catch (e) {}
+    camada.sujo = true;
+    renderGrupos();
+    window.dispatchEvent(new Event("picker:mudou"));   // o perfil e o corte horizontal também mostram os pontos
+  }
   function corDoPonto(p) {
     const n = String(p.num);
     let doGrupo = null;
     if (grupos.ativos.size) {
       for (const g of grupos.lista) if (grupos.ativos.has(g.id) && g.membros.has(n)) { doGrupo = g; break; }
       if (!doGrupo && grupos.conhecidos.has(n)) return null;
+    } else if (grupos.fora.size && grupos.lista.some((g) => grupos.fora.has(g.id) && g.membros.has(n))) {
+      return null;
     } else if (vis.corPor === "grupo") {
       for (const g of grupos.lista) if (g.membros.has(n)) { doGrupo = g; break; }
     }
@@ -676,9 +704,11 @@
       grupos.lista = ((await r.json()).grupos || []).map((g) => ({ ...g, membros: new Set(g.numeros) }));
       grupos.conhecidos = new Set(pontos.map((p) => String(p.num)));
       for (const id of [...grupos.ativos]) if (!grupos.lista.some((g) => g.id === id)) grupos.ativos.delete(id);
+      for (const id of [...grupos.fora]) if (!grupos.lista.some((g) => g.id === id)) grupos.fora.delete(id);
     } catch (e) { return; }
     renderGrupos();
     camada.sujo = true;
+    window.dispatchEvent(new Event("picker:mudou"));
   }
   function renderGrupos() {
     const caixa = el("pk-grupos-caixa");
@@ -690,16 +720,14 @@
       linha.className = "pk-grupo";
       linha.innerHTML = `<input type="checkbox"><span class="pk-bola"></span><span class="pk-gnome"></span><small></small>`;
       const cb = linha.querySelector("input");
-      cb.checked = grupos.ativos.has(g.id);
+      cb.checked = mostraGrupo(g.id);
       linha.querySelector(".pk-bola").style.background = g.cor || "#f2c200";
       linha.querySelector(".pk-gnome").textContent = g.nome;
       linha.querySelector("small").textContent = g.numeros.length;
       cb.addEventListener("change", () => {
-        cb.checked ? grupos.ativos.add(g.id) : grupos.ativos.delete(g.id);
-        try { localStorage.setItem("picker_grupos_" + PROJETO, JSON.stringify([...grupos.ativos])); } catch (e) {}
-        camada.sujo = true;
+        mudarGrupo(g.id, cb.checked);
         const vis = pontos.filter((p) => corDoPonto(p) !== null).length;
-        aviso(grupos.ativos.size ? IDIOMA.t("A mostrar {vis} de {n} pontos.", { vis, n: pontos.length }) : IDIOMA.t("A mostrar todos os pontos."));
+        aviso(vis < pontos.length ? IDIOMA.t("A mostrar {vis} de {n} pontos.", { vis, n: pontos.length }) : IDIOMA.t("A mostrar todos os pontos."));
       });
       el("pk-grupos").appendChild(linha);
     }
@@ -713,11 +741,9 @@
       lista = (await r.json()).grupos || [];
     } catch (e) { aviso(IDIOMA.t("Não foi possível ler os grupos do projeto.")); return; }
     if (!lista.length) { aviso(IDIOMA.t("Este projeto ainda não tem grupos. Crie-os na página do projeto.")); return; }
-    const txt = lista.map((g, i) => `${i + 1}. ${g.nome} (${g.numeros.length})`).join("\n");
-    const resp = (prompt(IDIOMA.t("Selecionar os pontos de que grupo? Escreva o número ou o nome:\n\n") + txt, "1") || "").trim();
-    if (!resp) return;
-    const g = lista[parseInt(resp, 10) - 1] || lista.find((x) => x.nome.toLowerCase() === resp.toLowerCase());
-    if (!g) { aviso(IDIOMA.t("Não há nenhum grupo “{nome}”.", { nome: resp })); return; }
+    const resp = await window.PEDIR.um(IDIOMA.t("Selecionar os pontos de que grupo?"), "0", { tipo: "lista", opcoes: lista.map((g, i) => [String(i), `${g.nome} (${g.numeros.length})`]) });
+    if (resp === null) return;
+    const g = lista[+resp];
     const nums = new Set(g.numeros);
     pontos.forEach((p) => (p.sel = nums.has(String(p.num))));
     camada.sujo = true;
@@ -736,10 +762,7 @@
   }
   function apagarSelecionados() {
     const todos = selecionados(), s = todos.filter((p) => !protegido(p)), ficam = todos.length - s.length;
-    if (!s.length) { if (ficam) aviso(IDIOMA.t("Os {ficam} selecionados são importados: removem-se na página do projeto.", { ficam })); return; }
-    if (!confirm(IDIOMA.t("Apagar os {n} pontos pickados selecionados?", { n: s.length }) +
-      (ficam ? "\n\n" + IDIOMA.t("{n} importados ficam (removem-se na página do projeto).", { n: ficam }) : "") +
-      "\n\n" + IDIOMA.t("Para os guardar à parte use \"Arquivar\". Ctrl+Z desfaz."))) return;
+    if (!s.length) { if (ficam) aviso(IDIOMA.t("Os {ficam} selecionados são importados: apagam-se na página do projeto.", { ficam })); return; }
     const itens = tirarPontos(s);
     registar({
       nome: `apagar ${itens.length} ${itens.length === 1 ? "ponto" : "pontos"}`,
@@ -747,7 +770,7 @@
       refazer() { tirarPontos(itens.map((x) => x.p)); },
     });
     salvar(); atualizarTela();
-    aviso(IDIOMA.t("{n} pontos apagados.", { n: itens.length }) + (ficam ? " " + IDIOMA.t("{n} importados ficaram.", { n: ficam }) : "") + " " + IDIOMA.t("Ctrl+Z desfaz."));
+    apagado((itens.length === 1 ? IDIOMA.t("1 ponto apagado.") : IDIOMA.t("{n} pontos apagados.", { n: itens.length })) + (ficam ? " " + IDIOMA.t("{n} importados ficaram.", { n: ficam }) : ""));
   }
 
   // ---------- Arquivo: pontos guardados à parte, que se podem repor ----------
@@ -756,12 +779,12 @@
     // fonte: "" para pickados; "csv:<ficheiro>" para pontos importados na página do projeto
     return { num, x, y, z, desc, nuvem: nuvem || "", origem: origem || "", fonte: fonte || "", exportado: !!exportado };
   }
-  function arquivarSelecionados() {
+  async function arquivarSelecionados() {
     const todos = selecionados(), s = todos.filter((p) => !protegido(p)), ficam = todos.length - s.length;
     if (!s.length) { if (ficam) aviso(IDIOMA.t("Os {ficam} selecionados são importados: não se arquivam no visualizador.", { ficam })); return; }
     const agora = new Date();
     const padrao = IDIOMA.t("Lote de {data}", { data: agora.toLocaleDateString(IDIOMA.locale) + " " + agora.toLocaleTimeString(IDIOMA.locale, { hour: "2-digit", minute: "2-digit" }) });
-    const nome = prompt(IDIOMA.t("Arquivar {n} pontos pickados.", { n: s.length }) + (ficam ? " " + IDIOMA.t("({n} importados ficam.)", { n: ficam }) : "") + " " + IDIOMA.t("Nome do lote:"), padrao);
+    const nome = await window.PEDIR.um(IDIOMA.t("Arquivar {n} pontos pickados.", { n: s.length }) + (ficam ? " " + IDIOMA.t("({n} importados ficam.)", { n: ficam }) : "") + " " + IDIOMA.t("Nome do lote:"), padrao);
     if (nome === null) return;
     const lote = { id: "l" + Date.now().toString(36), nome: nome.trim() || padrao, criado_em: agora.toISOString().slice(0, 19), pontos: s.map(limpo) };
     arquivo.push(lote);
@@ -806,7 +829,6 @@
   }
   function apagarLote(id) {
     const lote = arquivo.find((l) => l.id === id); if (!lote) return;
-    if (!confirm(IDIOMA.t("Apagar o lote \"{nome}\" ({n} pontos)?\n\nCtrl+Z desfaz enquanto o visualizador estiver aberto.", { nome: lote.nome, n: lote.pontos.length }))) return;
     const pos = arquivo.indexOf(lote);
     arquivo = arquivo.filter((l) => l !== lote);
     registar({
@@ -815,6 +837,7 @@
       refazer() { arquivo = arquivo.filter((l) => l !== lote); },
     });
     salvar(); atualizarTela();
+    apagado(IDIOMA.t("Lote “{nome}” apagado ({n} pontos).", { nome: lote.nome, n: lote.pontos.length }));
   }
   function renderArquivo() {
     const caixa = el("pk-arquivo"), n = arquivo.reduce((s, l) => s + l.pontos.length, 0);
@@ -850,6 +873,7 @@
   }
 
   function salvar() {
+    window.ESTADO_GUARDAR?.("por");
     const dados = dadosParaGuardar();
     try {
       localStorage.setItem(CHAVE, JSON.stringify(dados));
@@ -868,9 +892,11 @@
           body: JSON.stringify(dadosParaGuardar()),
         });
         if (!r.ok) throw new Error(r.status);
+        window.ESTADO_GUARDAR?.("feito");
         if (grupos.lista.length) carregarGrupos();   // os pontos novos podem ter entrado em grupos
       } catch (e) {
-        aviso(IDIOMA.t("Não foi possível guardar os pontos no servidor. Exporte o CSV por segurança."));
+        window.ESTADO_GUARDAR?.("erro");
+        aviso(IDIOMA.t("Não foi possível guardar os pontos no projeto. Exporte o CSV por segurança."));
       }
     }, 600);
   }
@@ -1150,16 +1176,16 @@
   }
 
   // edição em lote dos selecionados
-  function editarSelecionados(campo) {
+  async function editarSelecionados(campo) {
     const todos = selecionados(), s = todos.filter((p) => !protegido(p)), ficam = todos.length - s.length;
     if (!s.length) { if (ficam) aviso(IDIOMA.t("Os {ficam} selecionados são importados: editam-se na página do projeto.", { ficam })); return; }
     const extra = ficam ? " " + IDIOMA.t("({n} importados ficam como estão)", { n: ficam }) : "";
     let v;
     if (campo === "desc") {
-      v = prompt(IDIOMA.t("Nova descrição para os {n} pontos pickados selecionados{extra}:", { n: s.length, extra }), s[0].desc || "");
+      v = await window.PEDIR.um(IDIOMA.t("Nova descrição para os {n} pontos pickados selecionados{extra}:", { n: s.length, extra }), s[0].desc || "");
       if (v === null || !v.trim()) return;
     } else {
-      v = prompt(IDIOMA.t("Origem para os {n} pontos pickados selecionados{extra} (ex.: {ex}):", { n: s.length, extra, ex: ORIGENS.slice(0, 4).join(", ") }), s[0].origem || "");
+      v = await window.PEDIR.um(IDIOMA.t("Origem para os {n} pontos pickados selecionados{extra}:", { n: s.length, extra }), s[0].origem || "", { obrigatorio: false, sugestoes: ORIGENS });
       if (v === null) return;
     }
     v = v.trim();

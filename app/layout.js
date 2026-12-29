@@ -14,7 +14,7 @@
   const NS = "http://www.w3.org/2000/svg";
 
   let L = null, lista = [], sel = new Set(), pilha = [], refazer = [], sujo = false, tGravar = null;
-  let ferr = "selecionar", acao = null, espaco = false, linhaNova = null;
+  let ferr = "selecionar", acao = null, espaco = false, linhaNova = null, janela = null;   // janela: 1.º canto do retângulo de seleção (mm do papel)
   const vista = { zoom: 1, ox: 0, oy: 0 };
   const svg = $("#folha");
   let caixas = new Map();           // id → {x0, y0, x1, y1} (mm), do último desenho
@@ -198,9 +198,9 @@
         out += `<rect data-pega="${k}" x="${hx - 5}" y="${hy - 5}" width="10" height="10" fill="#f2c200" stroke="#1c2126" stroke-width="1" style="cursor:${k === "nw" || k === "se" ? "nwse" : "nesw"}-resize"/>`;
       }
     }
-    if (acao?.tipo === "caixa") {
-      const [a, b] = ecra(Math.min(acao.x0, acao.x1), Math.min(acao.y0, acao.y1)), [d, f] = ecra(Math.max(acao.x0, acao.x1), Math.max(acao.y0, acao.y1));
-      out += `<rect x="${a}" y="${b}" width="${d - a}" height="${f - b}" fill="rgba(242,194,0,.08)" stroke="#f2c200" stroke-width="1"/>`;
+    const area = acao?.tipo === "laco" && acao.moveu ? acao : janela?.rato ? { pts: cantos(janela.p, janela.rato), cruzar: janela.rato[0] < janela.p[0] } : null;
+    if (area) {   // azul: só os de dentro; verde tracejado: também os cruzados (como no Gabinete)
+      out += `<polygon points="${area.pts.map((p) => ecra(p[0], p[1]).join(",")).join(" ")}" fill="${area.cruzar ? "rgba(76,208,125,.12)" : "rgba(76,157,255,.12)"}" stroke="${area.cruzar ? "#4cd07d" : "#4c9dff"}" stroke-width="1.5"${area.cruzar ? ' stroke-dasharray="6 4"' : ""}/>`;
     }
     if (linhaNova?.pts.length) {
       const pts = [...linhaNova.pts, ...(linhaNova.rato ? [linhaNova.rato] : [])].map((p) => ecra(p[0], p[1]).join(",")).join(" ");
@@ -239,7 +239,7 @@
   function instantaneo() { pilha.push(JSON.stringify(L.elementos)); if (pilha.length > 80) pilha.shift(); refazer.length = 0; }
   function mudou() { sujo = true; estado(); clearTimeout(tGravar); tGravar = setTimeout(gravar, 1500); desenhar(); painel(); }
   function estado(t) {
-    $("#estado-gravar").textContent = t || (sujo ? IDIOMA.t("Alterações por gravar") : "");
+    $("#estado-gravar").textContent = t || (sujo ? IDIOMA.t("Alterações por guardar") : "");
     $("#btn-gravar").disabled = !sujo || !L; $("#btn-desfazer").disabled = !pilha.length; $("#btn-refazer").disabled = !refazer.length;
   }
   function desfazer() { if (!pilha.length) return; refazer.push(JSON.stringify(L.elementos)); L.elementos = JSON.parse(pilha.pop()); limparSel(); mudou(); }
@@ -248,8 +248,8 @@
   async function gravar() {
     if (!L || !sujo) return;
     clearTimeout(tGravar);
-    try { const r = await pedir("/api/layout/gravar", { projeto: PID, layout: L }); L.id = r.id; sujo = false; estado(IDIOMA.t("Gravado às {hora}", { hora: r.atualizado_em.slice(11, 16) })); carregarLista(); }
-    catch (e) { estado(IDIOMA.t("Falha ao gravar")); aviso(e.message, "erro"); }
+    try { const r = await pedir("/api/layout/gravar", { projeto: PID, layout: L }); L.id = r.id; sujo = false; estado(IDIOMA.t("Guardado às {hora}", { hora: r.atualizado_em.slice(11, 16) })); carregarLista(); }
+    catch (e) { estado(IDIOMA.t("Falha ao guardar")); aviso(e.message, "erro"); }
   }
 
   // escolher: com o grupo todo (a não ser com Alt)
@@ -259,6 +259,25 @@
     if (juntar) { const todos = ids.every((i) => sel.has(i)); ids.forEach((i) => (todos ? sel.delete(i) : sel.add(i))); }
     else if (!ids.every((i) => sel.has(i))) sel = new Set(ids);
   }
+
+  /* ---------------------------------------------------------------- escolher por área (as regras da seta do Gabinete) */
+  // num sítio vazio: clique-clique = retângulo; carregar e arrastar = laço. Para a direita só o que está inteiro lá
+  // dentro; para a esquerda também o cruzado. Shift junta, Ctrl tira.
+  const cantos = (a, b) => [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]];
+  const dentroPol = (x, y, P) => { let d = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) d = !d; } return d; };
+  function escolherArea(P, cruzar, modo) {
+    const lado = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]) > 0;
+    const corta = (a, b, c, d) => lado(c, d, a) !== lado(c, d, b) && lado(a, b, c) !== lado(a, b, d);
+    if (modo === "novo") sel = new Set();
+    for (const e of L.elementos) {
+      const b = caixas.get(e.id); if (!b || e.bloqueado) continue;
+      const C = cantos([b.x0, b.y0], [b.x1, b.y1]), d = C.map((q) => dentroPol(q[0], q[1], P));
+      const ok = d.every(Boolean) || (cruzar && (d.some(Boolean) || C.some((q, i) => P.some((a, k) => corta(q, C[(i + 1) % 4], a, P[(k + 1) % P.length])))));
+      if (ok) (modo === "tirar" ? sel.delete(e.id) : sel.add(e.id));
+    }
+    desenharSelecao(); painel();
+  }
+  const modoSel = (ev) => (ev.ctrlKey || ev.metaKey ? "tirar" : ev.shiftKey ? "juntar" : "novo");
 
   /* ---------------------------------------------------------------- rato */
   const ponto = (ev) => { const r = svg.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
@@ -283,6 +302,12 @@
       if (ev.detail >= 2) acabarLinha(); else desenharSelecao();
       return;
     }
+    if (janela) {   // segundo canto do retângulo (o mesmo sítio limpa a seleção)
+      const a = janela.p; janela = null;
+      if (Math.hypot(x - a[0], y - a[1]) * vista.zoom < 4) { if (modoSel(ev) === "novo") sel = new Set(); desenharSelecao(); painel(); }
+      else escolherArea(cantos(a, [x, y]), x < a[0], modoSel(ev));
+      return;
+    }
     const pega = ev.target.closest?.("[data-pega]");
     if (pega) {
       const c = caixaSel(); if (!c) return;
@@ -300,17 +325,17 @@
     }
     if (alvo) {
       const e = porId(alvo.dataset.id);
-      if (e?.bloqueado && !ev.altKey) { if (!ev.shiftKey) sel = new Set(); acao = { tipo: "caixa", x0: x, y0: y, x1: x, y1: y, juntar: ev.shiftKey }; desenharSelecao(); return; }
+      if (e?.bloqueado && !ev.altKey) { acao = { tipo: "laco", sx, sy, pts: [[x, y]], moveu: false, cruzar: false }; return; }
+      if (ev.ctrlKey || ev.metaKey) { if (sel.has(alvo.dataset.id)) escolher(alvo.dataset.id, true, ev.altKey); desenharSelecao(); painel(); return; }   // Ctrl tira
       escolher(alvo.dataset.id, ev.shiftKey, ev.altKey);
       acao = { tipo: "mover", x0: x, y0: y, dx: 0, dy: 0, antes: JSON.stringify(L.elementos) };
       desenharSelecao(); painel();
       return;
     }
-    if (!ev.shiftKey) sel = new Set();
-    acao = { tipo: "caixa", x0: x, y0: y, x1: x, y1: y, juntar: ev.shiftKey };
-    desenharSelecao(); painel();
+    acao = { tipo: "laco", sx, sy, pts: [[x, y]], moveu: false, cruzar: false };
   });
   window.addEventListener("mousemove", (ev) => {
+    if (!acao && janela) { janela.rato = papel(...ponto(ev)); desenharSelecao(); return; }
     if (!acao) { if (linhaNova && ferr === "linha") { const [sx, sy] = ponto(ev); linhaNova.rato = papel(sx, sy); desenharSelecao(); } return; }
     const [sx, sy] = ponto(ev), [x, y] = papel(sx, sy);
     if (acao.tipo === "pan") { vista.ox = acao.ox + sx - acao.sx; vista.oy = acao.oy + sy - acao.sy; svg.querySelector("#g-vista")?.setAttribute("transform", `translate(${vista.ox} ${vista.oy}) scale(${vista.zoom})`); desenharSelecao(); return; }
@@ -335,23 +360,25 @@
       $("#info").textContent = `Escala ${num(acao.f * 100, 0)}%`;
       return;
     }
-    if (acao.tipo === "caixa" || acao.tipo === "ret") { acao.x1 = acao.tipo === "ret" ? passo(x, ev) : x; acao.y1 = acao.tipo === "ret" ? passo(y, ev) : y;
-      if (acao.tipo === "ret") { const [a, b] = ecra(Math.min(acao.x0, acao.x1), Math.min(acao.y0, acao.y1)), [d, f] = ecra(Math.max(acao.x0, acao.x1), Math.max(acao.y0, acao.y1));
-        svg.querySelector("#g-sel").innerHTML = `<rect x="${a}" y="${b}" width="${d - a}" height="${f - b}" fill="none" stroke="#f2c200" stroke-dasharray="5 3"/>`; }
-      else desenharSelecao(); }
+    if (acao.tipo === "laco") {
+      if (!acao.moveu && Math.hypot(sx - acao.sx, sy - acao.sy) > 5) { acao.moveu = true; acao.cruzar = sx < acao.sx; }
+      if (acao.moveu) { acao.pts.push([x, y]); desenharSelecao(); }
+      return;
+    }
+    if (acao.tipo === "ret") { acao.x1 = passo(x, ev); acao.y1 = passo(y, ev);
+      { const [a, b] = ecra(Math.min(acao.x0, acao.x1), Math.min(acao.y0, acao.y1)), [d, f] = ecra(Math.max(acao.x0, acao.x1), Math.max(acao.y0, acao.y1));
+        svg.querySelector("#g-sel").innerHTML = `<rect x="${a}" y="${b}" width="${d - a}" height="${f - b}" fill="none" stroke="#f2c200" stroke-dasharray="5 3"/>`; } }
   });
-  window.addEventListener("mouseup", () => {
+  window.addEventListener("mouseup", (ev) => {
     const a = acao; acao = null; svg.classList.remove("arrastar");
     if (!a) return;
     if (a.tipo === "panvista") { pilha.push(a.antes); refazer.length = 0; mudou(); return; }
     if (a.tipo === "mover" && (a.dx || a.dy)) { pilha.push(a.antes); refazer.length = 0; for (const id of sel) mover(porId(id), a.dx, a.dy); mudou(); return; }
     if (a.tipo === "escala" && Math.abs(a.f - 1) > 1e-4) { pilha.push(a.antes); refazer.length = 0; for (const id of sel) escalar(porId(id), a.f, a.ax, a.ay); mudou(); return; }
-    if (a.tipo === "caixa") {
-      const x0 = Math.min(a.x0, a.x1), x1 = Math.max(a.x0, a.x1), y0 = Math.min(a.y0, a.y1), y1 = Math.max(a.y0, a.y1);
-      if (x1 - x0 > 0.5 || y1 - y0 > 0.5) {
-        for (const e of L.elementos) { const b = caixas.get(e.id); if (b && !e.bloqueado && b.x0 >= x0 && b.x1 <= x1 && b.y0 >= y0 && b.y1 <= y1) sel.add(e.id); }
-      }
-      desenharSelecao(); painel(); return;
+    if (a.tipo === "laco") {
+      if (a.moveu) escolherArea(a.pts, a.cruzar, modoSel(ev));
+      else { janela = { p: a.pts[0], rato: null }; aviso(IDIOMA.t("Retângulo: clique no canto oposto (o mesmo sítio limpa a seleção; Esc cancela).")); }
+      return;
     }
     if (a.tipo === "ret") {
       const x0 = Math.min(a.x0, a.x1), x1 = Math.max(a.x0, a.x1), y0 = Math.min(a.y0, a.y1), y1 = Math.max(a.y0, a.y1);
@@ -406,7 +433,7 @@
     if (ctrl && k === "d") { ev.preventDefault(); duplicar(); return; }
     if (ctrl && k === "g") { ev.preventDefault(); ev.shiftKey ? desagrupar() : agrupar(); return; }
     if (ev.key === "Delete" || ev.key === "Backspace") { if (sel.size) { ev.preventDefault(); apagarSel(); } return; }
-    if (ev.key === "Escape") { if (linhaNova) { linhaNova = null; desenharSelecao(); return; } ferramenta("selecionar"); sel = new Set(); desenharSelecao(); painel(); return; }
+    if (ev.key === "Escape") { if (janela) { janela = null; desenharSelecao(); return; } if (ferr !== "selecionar") { linhaNova = null; ferramenta("selecionar"); desenharSelecao(); return; } if (linhaNova) { linhaNova = null; desenharSelecao(); return; } ferramenta("selecionar"); sel = new Set(); desenharSelecao(); painel(); return; }
     if (ev.key === "Enter" && linhaNova) { acabarLinha(); return; }
     if (k === "f" && !ctrl) { ajustar(); return; }
     if (!ctrl && { t: "texto", r: "retangulo", l: "linha" }[k]) { ferramenta({ t: "texto", r: "retangulo", l: "linha" }[k]); return; }
@@ -668,7 +695,7 @@ Cancelar: os elementos ficam como estão.`)) {
   $("#f-folha").onchange = (e) => mudarFolha("folha", e.target.value);
   $("#f-orient").onchange = (e) => mudarFolha("orientacao", e.target.value);
   $("#b-novo").onclick = async () => {
-    const nome = prompt(IDIOMA.t("Nome do layout:"), `Layout ${lista.length + 1}`); if (!nome) return;
+    const nome = await window.PEDIR.um(IDIOMA.t("Nome do layout:"), `Layout ${lista.length + 1}`); if (!nome) return;
     if (sujo) await gravar();
     L = { id: "", nome: nome.trim(), folha: "A3", orientacao: "paisagem", elementos: [] };
     sujo = true; await gravar(); if (L.id) abrir(L.id);
@@ -688,12 +715,12 @@ Cancelar: os elementos ficam como estão.`)) {
   $("#b-pdf").onclick = async () => {
     if (!L) return; if (sujo) await gravar();
     const [w, h] = tamanho(); aviso(IDIOMA.t("A fazer o PDF…"));
-    try { const r = await pedir("/api/layout/pdf", { projeto: PID, nome: L.nome, svg: svgFolha(), w, h }); aviso(IDIOMA.t("PDF gravado: {arquivo}", { arquivo: r.arquivo }), "ok"); }
+    try { const r = await pedir("/api/layout/pdf", { projeto: PID, nome: L.nome, svg: svgFolha(), w, h }); aviso(IDIOMA.t("PDF guardado: {arquivo}", { arquivo: r.arquivo }), "ok"); }
     catch (e) { aviso(e.message, "erro"); }
   };
   $("#b-dxf").onclick = async () => {
     if (!L) return; if (sujo) await gravar();
-    try { const r = await pedir("/api/layout/dxf", { projeto: PID, layout: L }); aviso(IDIOMA.t("DXF gravado: {arquivo}", { arquivo: r.arquivo }), "ok"); }
+    try { const r = await pedir("/api/layout/dxf", { projeto: PID, layout: L }); aviso(IDIOMA.t("DXF guardado: {arquivo}", { arquivo: r.arquivo }), "ok"); }
     catch (e) { aviso(e.message, "erro"); }
   };
   $("#b-pasta").onclick = () => pedir("/api/layout/pasta", { projeto: PID }).catch((e) => aviso(e.message, "erro"));

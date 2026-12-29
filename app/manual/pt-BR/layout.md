@@ -7,7 +7,7 @@ imagens e vistas do desenho. Os layouts ficam na pasta `layouts` do projeto e s�
 
 | Ferramenta | Tecla | O que faz |
 |---|---|---|
-| Selecionar | Esc | escolher, mover e escalar |
+| Selecionar | Esc | selecionar, mover e escalar; em um lugar vazio, dois cliques = retângulo, arrastar = laço (Shift adiciona, Ctrl remove) |
 | Texto | T | clique onde fica o texto |
 | Retângulo | R | arraste o retângulo |
 | Linha | L | clique os pontos; Enter ou duplo clique termina |

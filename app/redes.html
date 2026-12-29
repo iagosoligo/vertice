@@ -28,11 +28,13 @@
   .grelha { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 10px; }
   .grelha label { font-size: var(--t-xs); color: var(--suave); }
   .grelha label input, .grelha label select { display: block; width: 100%; margin-top: 2px; }
+  main input:not([type]) { font: inherit; color: var(--texto); background: var(--campo); border: 1px solid var(--linha); border-radius: var(--raio); padding: 5px 7px; }
+  main input:not([type]):disabled { color: var(--suave); }
   table.t { width: 100%; border-collapse: collapse; font-size: var(--t-s); }
   table.t th { text-align: left; color: var(--suave); font-weight: 500; padding: 2px 4px; white-space: nowrap; }
   table.t td { padding: 1px 2px; border-bottom: 1px solid var(--linha-suave); }
   table.t td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  table.t input { width: 100%; min-width: 50px; padding: 2px 4px; }
+  main table.t input:not([type=checkbox]) { width: 100%; min-width: 50px; padding: 3px 5px; }
   table.t input[type=checkbox] { width: auto; min-width: 0; }
   table.t tr.desligada input { color: var(--tenue); }
   .estacao { border: 1px solid var(--linha-suave); border-radius: var(--raio); padding: 6px 8px; margin: 8px 0; }
@@ -59,9 +61,13 @@
   <a class="marca" href="/app/inicio.html"><img src="/app/vertice_simbolo.svg" alt="" width="22" height="22">Vértice</a>
   <nav class="abas" aria-label="Separadores"><!-- os separadores vêm do barra.js, iguais em todas as páginas --></nav>
   <span class="contexto" id="contexto"></span>
-  <div class="acoes"></div>
+  <div class="acoes">
+    <button id="btn-desfazer" class="fantasma" title="Desfazer (Ctrl+Z)" disabled>↶</button>
+    <button id="btn-refazer" class="fantasma" title="Refazer (Ctrl+Y)" disabled>↷</button>
+  </div>
 </header>
 <script src="/app/barra.js"></script>
+<script src="/app/escolha.js"></script>
 
 <main>
   <aside id="esq" class="lado">

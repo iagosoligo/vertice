@@ -85,6 +85,8 @@
   }
 
   function instantaneo() { pilha.push(JSON.stringify(sig)); if (pilha.length > 100) pilha.shift(); refazer.length = 0; }
+  // aviso com o botão Desfazer, logo a seguir a apagar (que já guardou o instantâneo e chamou mudou)
+  function apagado(texto, depois) { const n = pilha.length, r = refazer.length, q = pilha[n - 1]; window.APAGADO(texto, () => { desfazer(); depois?.(); }, () => pilha.length === n && refazer.length === r && pilha[n - 1] === q); }
   function mudou() { limparSituacaoAtual(); sujo = true; estadoGravar(); atualizarGeo(); tudo(); }
   // situação atual (parcela guardada ao desmembrar): só as partes que ainda existem
   function limparSituacaoAtual() {
@@ -133,7 +135,7 @@
   async function mudarSistemaProjeto(sel) {
     let v = sel.value;
     if (v === "outro") {
-      const t = prompt(IDIOMA.t("Código EPSG do sistema (ex.: 31983 para SIRGAS 2000 / UTM 23S):"), PROJ.epsg_indicado ? PROJ.epsg : "");
+      const t = await window.PEDIR.um(IDIOMA.t("Código EPSG do sistema (ex.: 31983 para SIRGAS 2000 / UTM 23S):"), PROJ.epsg_indicado ? PROJ.epsg : "", { tipo: "numero" });
       if (!t || !(parseInt(t, 10) > 0)) { sel.innerHTML = window.SISTEMAS_COORD.opcoes(PROJ.epsg_indicado ? PROJ.epsg : null, true); return; }
       v = parseInt(t, 10);
     }
@@ -889,6 +891,13 @@
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); refazerF(); return; }
     if (e.key === "Escape" && editar) { editarParcela(null); return; }
     if (editar && (e.key === "Delete" || e.key === "Backspace") && sel?.v) { e.preventDefault(); tirarVerticeEd(sel.v); return; }
+    if (e.key === "Delete" && !editar && ferr === "selecionar") {   // a parcela escolhida (com confirmação), ou o que falta
+      const b = document.getElementById("p-apagar");
+      if (sel?.v && parcelaSel()) aviso(IDIOMA.t("Para apagar um vértice, edite primeiro a parcela (tecla E)."));
+      else if (parcelaSel() && b) b.click();
+      else aviso(IDIOMA.t("Selecione uma parcela para apagar com Delete."));
+      return;
+    }
     if (e.key.toLowerCase() === "e" && !e.ctrlKey && !e.metaKey && parcelaSel() && ferr === "selecionar") { editarParcela(editar ? null : parcelaSel().id); return; }
     if (e.key === "Escape") { ferramenta("selecionar"); return; }
     if (e.key.toLowerCase() === "n" && !e.ctrlKey) { ferramenta("parcela"); return; }
@@ -1041,7 +1050,7 @@
       <section>
         <h2>${IDIOMA.t("Parcelas certificadas")}</h2>
         ${cert?.feicoes?.length ? `<p class="suave" style="margin:0">${IDIOMA.t("{n} parcelas", { n: cert.feicoes.length.toLocaleString(LOCALE) })}${cert.recortado ? " " + IDIOMA.t("num raio de 5 km do levantamento") : ""}${cert.cortadas ? " " + IDIOMA.t("(limitado a 20 000)") : ""}.<br><span class="tenue">${esc(cert.fonte || "")} · ${esc((cert.importado_em || "").replace("T", " ").slice(0, 16))}</span></p>` : `<p class="suave" style="margin:0">${IDIOMA.t("Nenhuma importada.")}</p>`}
-        <div class="botoes"><button class="mini" id="b-cert-incra" title="${IDIOMA.t("Parcelas do SIGEF num raio de 5 km do levantamento, direto do GeoPortal do INCRA")}">${IDIOMA.t("Baixar do INCRA")}</button><button class="mini fantasma" id="b-cert">${IDIOMA.t("Importar arquivo…")}</button>${cert?.feicoes?.length ? `<button class="mini fantasma" id="b-cert-limpar">${IDIOMA.t("Remover")}</button>` : ""}</div>
+        <div class="botoes"><button class="mini" id="b-cert-incra" title="${IDIOMA.t("Parcelas do SIGEF num raio de 5 km do levantamento, direto do GeoPortal do INCRA")}">${IDIOMA.t("Baixar do INCRA")}</button><button class="mini fantasma" id="b-cert">${IDIOMA.t("Importar arquivo…")}</button>${cert?.feicoes?.length ? `<button class="mini fantasma" id="b-cert-limpar">${IDIOMA.t("Tirar")}</button>` : ""}</div>
         <details class="dobra"><summary>${IDIOMA.t("Onde baixar")}</summary>
           <p class="tenue">${IDIOMA.t("• <b>Baixar do INCRA</b> usa o GeoPortal do INCRA (geoportal.incra.gov.br, camada SIGEF) e traz só o que fica a 5 km do levantamento. Precisa de internet; o SNCI (certificações antigas) não está lá.")}<br>
           ${IDIOMA.t("• <b>Importar arquivo</b>: shapefile do estado no GeoPortal (WFS ou QGIS) ou do <b>SIGEF</b> (sigef.incra.gov.br → Consultar parcelas → abrir a parcela → exportar o shapefile). O Acervo Fundiário antigo saiu do ar.")}<br>
@@ -1132,7 +1141,7 @@
       if (sujo) await gravar();
       try {
         const r = await pedir("/api/sigef/kml", { projeto: PID, parcelas: idsSaida() });
-        aviso(IDIOMA.t("KML gravado, com {n} parcela(s): {arquivo}", { n: r.contagem.parcelas, arquivo: r.arquivo }), "ok");
+        aviso(IDIOMA.t("KML guardado, com {n} parcela(s): {arquivo}", { n: r.contagem.parcelas, arquivo: r.arquivo }), "ok");
         pedir("/api/sigef/abrir", { projeto: PID }).catch(() => {});
       } catch (e) { aviso(e.message, "erro"); }
     };
@@ -1421,8 +1430,8 @@
     { const pend = pendenciasParcela(p); el.querySelectorAll("[data-pend]").forEach((b) => b.onclick = () => irParaPendencia(pend[+b.dataset.pend])); }
     $("#p-tirar-v")?.addEventListener("click", () => sel?.v && tirarVerticeEd(sel.v));
     $("#p-apagar").onclick = () => {
-      if (!confirm(IDIOMA.t("Apagar a parcela “{nome}”? Os códigos já dados aos vértices não voltam a ser usados.", { nome: p.nome }))) return;
       instantaneo(); sig.parcelas = sig.parcelas.filter((q) => q.id !== p.id); limparOrfaos(); limparConfrontantes(); sel = null; mudou();
+      apagado(IDIOMA.t("Parcela “{nome}” apagada. Os códigos já dados aos vértices não voltam a ser usados.", { nome: p.nome }));
     };
     $("#t-aplicar").onclick = () => {
       const tipo = $("#t-tipo").value, metodo = $("#t-metodo").value, lim = $("#t-lim").value;
@@ -1497,7 +1506,7 @@
   // para o sigef_incra.js (pesquisa no INCRA e fundo de satélite)
   window.SIGEF_PAGINA = {
     pid: PID, ecra, terreno, desenhar, enquadrar, carregarCert, recarregarPontos, aviso, pedir,
-    estado: () => sig, pontos: () => pontos, todosPontos: () => todosPontos, instantaneo, mudou,          // sigef_sigmas.js
+    estado: () => sig, pontos: () => pontos, todosPontos: () => todosPontos, instantaneo, mudou, apagado,          // sigef_sigmas.js
     receberParcelas,                                                       // sigef_receber.js (parcelas do Gabinete)
     calculo, verticeNoSitio, novoId, ferramenta, tudo, parcelaSel,         // sigef_divisao.js (desmembrar / unir)
     selecionar(id) { escolhidas.clear(); paraEscolhidas = false; sel = id ? { tipo: "parcela", id } : null; tudo(); },

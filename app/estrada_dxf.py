@@ -53,7 +53,7 @@ def ler_eixos(texto: str) -> tuple[int, dict]:
     try:
         doc = ezdxf.read(io.StringIO(texto))
     except Exception:
-        return 400, {"erro": idioma.t("Não consegui ler o DXF. Grave-o como DXF ASCII (não binário) e tente de novo.")}
+        return 400, {"erro": idioma.t("Não consegui ler o DXF. Guarde-o como DXF ASCII (não binário) e tente de novo.")}
     eixos = []
     for e in doc.modelspace().query("LWPOLYLINE POLYLINE"):
         try:
@@ -73,6 +73,6 @@ def ler_eixos(texto: str) -> tuple[int, dict]:
         eixos.append({"camada": e.dxf.layer, "vertices": len(pts), "arcos": sum(1 for p in pts[:-1] if abs(p[2]) > 1e-9),
                       "comprimento": L, "pis": pis, "fechada": bool(getattr(e, "closed", False) or getattr(e, "is_closed", False))})
     if not eixos:
-        return 400, {"erro": idioma.t("O DXF não tem polilinhas. Desenhe o eixo como polilinha (com arcos nas curvas, se quiser) e grave de novo.")}
+        return 400, {"erro": idioma.t("O DXF não tem polilinhas. Desenhe o eixo como polilinha (com arcos nas curvas, se quiser) e guarde de novo.")}
     eixos.sort(key=lambda x: -x["comprimento"])
     return 200, {"eixos": eixos[:50]}

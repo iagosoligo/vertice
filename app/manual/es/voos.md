@@ -30,6 +30,9 @@ entretanto, no se guarda nada y se pide volver a abrir el proyecto.
 Los vértices se arrastran; un punto blanco en medio de un tramo crea un vértice; el botón derecho lo quita. Con
 **Encaje** activado el cursor se engancha a los vértices y lados de los vuelos vecinos (Alt lo desactiva). Ctrl+Z deshace.
 
+**Supr** elimina el vuelo elegido (o el vértice, si hay uno elegido). Eliminar un vuelo o un bloque no pregunta: aparece un
+aviso con **Deshacer**, y las carpetas del disco solo cambian al guardar.
+
 Cada vuelo muestra los municipios por los que pasa, las zonas UAS que toca el corredor, las líneas eléctricas de OSM a
 menos de 100 m y la tabla de coordenadas de los vértices. **Vuelos de un archivo…** y **Vuelos del CAD del proyecto
 vinculado…** crean vuelos a partir de líneas y polígonos ya dibujados.

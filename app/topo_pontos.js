@@ -113,7 +113,7 @@
       <div style="display:flex;gap:14px;margin:0 0 10px 22px;font-size:12px">
         <label style="margin:0;display:flex;gap:4px;align-items:center"><input type="radio" name="pp-modo" value="planta" ${opc.modo === "planta" ? "checked" : ""}> ${IDIOMA.t("Como na planta (estilos)")}</label>
         <label style="margin:0;display:flex;gap:4px;align-items:center"><input type="radio" name="pp-modo" value="simples" ${opc.modo !== "planta" ? "checked" : ""}> ${IDIOMA.t("Simples")}</label></div>
-      <div style="display:flex;gap:14px;margin:-4px 0 10px 22px;font-size:12px;align-items:center" title="${IDIOMA.t("No modo Como na planta, as etiquetas são as da Biblioteca; a opção Etiquetas dos pontos (separador Ver) mostra tudo em qualquer modo")}">
+      <div style="display:flex;flex-wrap:wrap;gap:4px 12px;margin:-4px 0 10px 22px;font-size:12px;align-items:center" title="${IDIOMA.t("No modo Como na planta, as etiquetas são as da Biblioteca; a opção Etiquetas dos pontos (separador Ver) mostra tudo em qualquer modo")}">
         <span class="nota" style="margin:0">${IDIOMA.t("Etiquetas:")}</span>
         ${[["num", IDIOMA.t("Número")], ["cota", IDIOMA.t("Cota")], ["desc", IDIOMA.t("Descrição")]].map(([k, n]) => `<label style="margin:0;display:flex;gap:4px;align-items:center"><input type="checkbox" data-pp-etq="${k}" ${opc.etq[k] ? "checked" : ""} ${opc.modo === "planta" ? "disabled" : ""}> ${n}</label>`).join("")}</div>`;
     opcoesEl.querySelector("#pp-mostrar").onchange = (e) => { opc.mostrar = e.target.checked; guardarOpc(); desenhar(); };

@@ -52,7 +52,7 @@
       <label>${IDIOMA.t("Escala 1:")}<input type="text" id="tl-esc" placeholder="${IDIOMA.t("automática (a zona cabe na folha)")}"></label>
       <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="tl-pts"> ${IDIOMA.t("Pontos do levantamento")}</label>
       <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="tl-nums"> ${IDIOMA.t("Números dos pontos")}</label>
-      <p class="nota">${IDIOMA.t("Vão as camadas visíveis agora no CAD (mudam-se depois no layout). A vista mostra sempre o desenho gravado do Gabinete.")}</p>
+      <p class="nota">${IDIOMA.t("Vão as camadas visíveis agora no CAD (mudam-se depois no layout). A vista mostra sempre o desenho guardado do Gabinete.")}</p>
       <div class="grupo-botoes"><button class="principal" id="tl-ok">${IDIOMA.t("Criar a vista")}</button><button id="tl-x">${IDIOMA.t("Cancelar")}</button></div>`;
     document.body.appendChild(d);
     const q = (s) => d.querySelector(s);

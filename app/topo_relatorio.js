@@ -114,7 +114,7 @@ ${secPerfis}
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
     a.download = `relatorio_${(projeto.replace(/^Projeto\s*/, "") || "obra").replace(/[^\w\-]+/g, "_")}.html`; a.click(); URL.revokeObjectURL(a.href);
-    mensagem(perfis.length === 1 ? IDIOMA.t("Relatório gravado com 1 perfil. Abra-o no browser e use Ctrl+P → Guardar como PDF.") : IDIOMA.t("Relatório gravado com {n} perfis. Abra-o no browser e use Ctrl+P → Guardar como PDF.", { n: perfis.length }));
+    mensagem(perfis.length === 1 ? IDIOMA.t("Relatório guardado com 1 perfil. Abra-o no browser e use Ctrl+P → Guardar como PDF.") : IDIOMA.t("Relatório guardado com {n} perfis. Abra-o no browser e use Ctrl+P → Guardar como PDF.", { n: perfis.length }));
   }
   document.getElementById("btn-relatorio")?.addEventListener("click", () => gerar().catch((e) => mensagem(IDIOMA.t("Não foi possível fazer o relatório: ") + e.message, "erro")));
 })();

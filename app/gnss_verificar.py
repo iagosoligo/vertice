@@ -151,7 +151,7 @@ def verificar(sessao, pasta_gnss, abrir_url=None):
         raise ValueError(idioma.t("A sessão não tem início e fim."))
     inicio, fim = datetime.fromisoformat(c["inicio"]), datetime.fromisoformat(c["fim"])
     if not gnss_rtklib.RNX2RTKP.is_file() and gnss_rtklib.correr is gnss_rtklib._correr_original:
-        raise ValueError(idioma.t("Falta o rnx2rtkp (python gnss_preparar.py --rtklib)."))
+        raise ValueError(idioma.t("Falta o programa de cálculo RTKLIB. Abra a página GNSS com internet: descarrega-se sozinho."))
     navs = _efemerides(sessao, inicio, fim, abrir_url)
     rover = Path(pasta_gnss) / sessao["ficheiro"]
     if not rover.is_file():

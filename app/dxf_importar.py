@@ -70,7 +70,7 @@ def ler(pedido: dict) -> tuple[int, dict]:
         try:
             doc, _auditor = recover.readfile(caminho)
         except (IOError, ezdxf.DXFStructureError) as e:
-            return 400, {"erro": idioma.t("Não consegui ler o DXF ({erro}). Grave-o de novo no ZWCAD/AutoCAD como DXF e tente outra vez.", erro=e)}
+            return 400, {"erro": idioma.t("Não consegui ler o DXF ({erro}). Guarde-o de novo no ZWCAD/AutoCAD como DXF e tente outra vez.", erro=e)}
     finally:
         try:
             os.remove(caminho)

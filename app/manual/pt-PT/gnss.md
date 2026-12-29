@@ -45,7 +45,7 @@ Por defeito tudo está em **Automático**, que é o recomendado:
 Em **Opções de processamento** pode mudar as constelações, a janela de cálculo (tempo GPS), a máscara, o intervalo, a
 ionosfera, a troposfera, as ambiguidades e o ratio, e a forma como a altura foi medida (vertical ao ARP, vertical ao
 centro de fase, ou inclinada até à borda com o raio da antena). Se a antena não estiver no ANTEX, indique o centro de
-fase acima do ARP. As opções ficam gravadas na sessão e aparecem no resultado e no relatório; **Repor o automático**
+fase acima do ARP. As opções ficam guardadas na sessão e aparecem no resultado e no relatório; **Repor o automático**
 volta ao padrão.
 
 ## Satélites × tempo
@@ -95,7 +95,7 @@ Se ocupou o **mesmo marco em dias diferentes**, marque-o: a rede junta as ocupa�
 Quando uma estação puxa mal, **Tirar … e processar de novo** diz quanto a base mudou sem ela.
 
 **Satélites suspeitos** aparece quando os vetores discordam ou não fixam e há satélites com maus dados. **Experimentar
-sem eles** calcula de novo sem gravar e compara; só se recomenda aplicar se os vetores passarem a concordar bem melhor,
+sem eles** calcula de novo sem guardar e compara; só se recomenda aplicar se os vetores passarem a concordar bem melhor,
 porque cortar satélites também pode piorar. Precisa de duas estações ou mais.
 
 O **Controlo por partes**, por baixo de cada resultado, calcula a mesma sessão em 2 ou 3 pedaços e mostra quanto cada um

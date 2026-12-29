@@ -29,6 +29,7 @@
 | `idioma.js` | 7 | O mesmo no browser (`window.IDIOMA`, `window.t`): tradução do HTML estático enquanto a página é lida, `IDIOMA.mudar`, `IDIOMA.seletor`. Carregado no `<head>` de cada página, depois do `/api/idioma.js`. |
 | `idioma_extrair.py` | 6 | Junta as frases de `t()` e do HTML por separador (`FICHEIROS`) e acrescenta as que faltam aos dicionários (`--escrever`). |
 | `idiomas/` | — | Dicionários `pt-BR.json`, `en.json`, `es.json` (frase de origem → tradução). Termos: `docs/glossario.md`. |
+| `escolha.js` | 2 | `ESCOLHA(texto, botoes)`: pergunta com botões que dizem o que fazem; Cancelar e Esc devolvem `null`. `PEDIR(titulo, campos)` e `PEDIR.um(titulo, valor)`: escrever valores (em vez de `prompt()`). `APAGADO(texto, desfazer, vale)`: aviso com Desfazer; no Gabinete usar `HISTORICO.apagar(texto, fn)`, no SIGEF `SIGEF_PAGINA.apagado(texto)`. Carregado em quase todas as páginas. |
 | `manual.html` / `manual.js` | 3 / 3 | Manual do utilizador (botão ? do `barra.js`): capítulos de `manual/capitulos.json`, texto de `manual/<idioma>/<id>.md`. |
 | `manual_md.js` | 4 | Markdown simples → HTML, com todo o texto escapado (testado em `testes/manual.test.js`). |
 | `manual/` | — | Capítulos do manual por idioma (`pt-PT/`, `pt-BR/`, `en/`, `es/`) e `capitulos.json` (id, título e páginas de cada um). |
@@ -78,8 +79,17 @@
 | `trajetoria_relatorio.py` | 7 | Relatório HTML/PDF da correção da trajetória (resumo, EMQ antes/depois, tabela por alvo, gráfico, avisos). |
 | `registo_icp.py` | 12 | ICP ponto-a-plano multiescala (numpy/scipy): leitura da zona de sobreposição, graus de liberdade (translação/rumo/6), pesos robustos, direções mal determinadas. `icp()` testa-se só com arrays. |
 | `corte.js` | 35 | Janela auxiliar de perfil (v0.4: pontas arrastáveis na janela e no 3D em vista Planta) |
+| `pilhas.js` | 36 | Pilhas de madeira: janela com pilhas e colunas, contorno por cima do perfil (`corte.extra`), 3D, guardar e exportar. `window.PILHAS` |
+| `eixo_geo.js` / `eixo_nuvem.py` | 6 / 6 | Eixo de um perfil em polilinha: distância e afastamento, paralelas, dobrar o contorno pela curva; no servidor, também a leitura da faixa (`Curva`). |
+| `pilhas_geo.js` | 9 | Contas das pilhas (sem DOM): área, altura, resumo com subtotais, mudança de eixo, contorno sugerido. |
+| `pilhas.py` | 27 | `/api/pilhas/` ler, gravar, exportar (Excel escrito à mão, DXF, relatório com imagens da nuvem), abrir; `projetos/<id>/pilhas.json`. |
 | `horizontal.js` | 41 | Corte horizontal para pickar (v0.2) |
 | `horizontal.py` | 24 | Corte horizontal: os pontos de uma zona entre duas alturas, vistos de cima. |
+| `planta_nuvem.py` | 19 | Planta para o CAD a partir do corte horizontal: GeoTIFF em blocos + .tfw/.vrt, DXF com imagens e paredes, ficha `planta.json`; fachadas e cortes verticais (`gerar_vertical`); rotas `/api/planta/gerar`, `vertical`, `lista`, `linhas`, `pasta`. |
+| `orto_cad.py` | 14 | Ortofoto do Gabinete para o CAD: blocos JPEG + `.jgw` + DXF ou um só GeoTIFF < 4 GB; classe `Fonte` (máscaras, resolução, zona); rotas `/api/ortocad/info`, `gerar`, `estado`, `cancelar`, `pasta`. |
+| `orto_nuvem.py` | 24 | Ortofoto tirada da nuvem no Gabinete: leitura por quadrados (`Nuvens`, `grelhas`, `_foto`), realce, linhas, GeoTIFF em blocos + DXF, ficha em `plantas/`; rotas `/api/ortonuvem/gerar`, `estado`, `cancelar`. |
+| `linhas_terreno.py` | 20 | Contas das linhas salientes numa grelha: `curvatura`, `arestas` (cristas seguidas e afinadas no perfil), `edificios`, `realce` (sombra e traço). |
+| `paredes_nuvem.py` | 19 | Paredes de uma fatia da nuvem em polilinhas (numpy/scipy, testável sem servidor): `detetar(x, y, z)` (retas, círculos e arcos); `arestas(u, v, prof)` de uma fachada. |
 | `afinamento.js` | 37 | Afinar e corrigir o solo numa zona, com pré-visualização (v0.1) |
 | `afinar.py` | 12 | Afina a classificação de solo de uma nuvem COPC já processada. |
 | `afinar_zona.py` | 5 | Pré-visualização do afinamento (e das correções manuais) numa zona. |
@@ -230,9 +240,11 @@
 | `topo_layout.js` | 5 | Gabinete → Layout: "Enviar para layout…" no painel do CAD (zona, layout novo ou existente, escala, pontos) → `/api/layout/vista-nova`. |
 | `topo_sigef.js` | 6 | Gabinete ↔ SIGEF: com `?sigef=1` vai ao CAD e abre o painel de importação com o desenho do SIGEF; "Enviar para o SIGEF" (polilinhas fechadas escolhidas no CAD, ou parcelas do separador Parcelas) passa-as ao SIGEF por localStorage. |
 | `topo_vista.js` | 8 | Gabinete: zoom janela (ZJ), zoom anterior (ZA) e vistas guardadas (`desenho.vistas`); botão Zoom na secção Vista da fita. `window.VISTA` |
-| `topo_referencias.js` | 17 | Gabinete: referências (imagens, PDF, DXF) por baixo do desenho, ligadas ao ficheiro; colocar por 2 pontos; snap nos DXF (`linhasSnap`, usado no `topo_cad.js`); `desenho.referencias`. `window.REFERENCIAS` |
+| `topo_referencias.js` | 17 | Gabinete: separador Referências: a lista das imagens, PDF e DXF por baixo do desenho (e o estilo dos cartões da ortofoto e do satélite), ligadas ao ficheiro; colocar por 2 pontos; snap nos DXF (`linhasSnap`, usado no `topo_cad.js`); `desenho.referencias`. `window.REFERENCIAS` |
 | `referencias.py` | 10 | Servidor das referências: escolher o ficheiro, PNG das imagens (GDAL, reprojeta) e PDF (pypdfium2, opcional), DXF pelo `dxf_importar`; memória em `projetos/<id>/referencias/` |
 | `topo_quad.js` | 5 | Gabinete: menu rápido junto ao cursor sobre um objeto selecionado (como o Quad do BricsCAD); botão QUAD na barra de estado. `window.CAD_QUAD` |
+| `topo_orto_cad.js` | 8 | Gabinete: botão e painel "Para o CAD…" da ortofoto (separador Referências); a interface do `orto_cad.py`. |
+| `topo_orto_nuvem.js` | 13 | Gabinete: botão e painel "Da nuvem…" da ortofoto (separador Referências): zona, realce e linhas; a interface do `orto_nuvem.py`. |
 | `topo_satelite.js` | 6 | Gabinete: imagem de satélite (Esri) por baixo do desenho, posta com `/api/plano/geo`; secção Satélite no separador Ver. |
 | `topo_sem_terreno.js` | 3 | Obra sem terreno: aviso no painel Obra e botões que precisam do terreno desligados; `window.temTerrenoObra()`. |
 | `topo_pontos.js` | 12 | Separador "Pontos" da Superfície: os pontos do projeto, independentes de qualquer superfície. |
@@ -269,6 +281,8 @@
 | `topo_fita.js` | 13 | Ferramentas do mapa numa fita em cima do desenho (tipo CAD), com ícones e secções; grupo Parcelas; botão para voltar à coluna (`localStorage`). Usa os mesmos botões de `#ferramentas`. |
 | `topo_separadores.js` | 9 | Separadores em cima da fita (Pontos, Terreno, Desenho, Cotas, Parcelas, Análise, Obra) ligados a `window.NAVEGACAO`; sub-barras de Pontos e Obra; painéis e ações em Terreno e Análise. |
 | `topo_objetos.js` | 12 | Coluna Objetos à esquerda (árvore tipo Prospector): pontos, superfícies, camadas do CAD, parcelas, cotas, perfis e obra; olho, abrir o painel, aproximar. `window.OBJETOS`. |
+| `topo_seta.js` | 14 | Seta (Selecionar) comum a todos os separadores do Gabinete: filtro, clique, retângulo, laço, Delete e Esc. Carrega-se no fim; os módulos dão-lhe o que está numa área (`naArea`, `objetosNaArea`). |
+| `topo_comecar.js` | 5 | Gabinete vazio: no meio do mapa, os quatro botões para começar. `window.COMECAR`. |
 | `topo_propriedades.js` | 14 | Coluna da direita: Propriedades da seleção (CAD, vários, parcela) em cima e lista de Camadas em baixo, com o painel do separador no meio. Usa `CAD.mudarPropriedades`. |
 | `topo_comandos.js` | 15 | Linha de comando por baixo do desenho: comandos escritos (L, M, CO, DI, PARCELA…) e pontos escritos (E,N · @dE,dN · @dist<azimute) para o CAD e as Cotas (`CAD.comPonto`). |
 | `topo_navegacao.js` | 13 | Superfície em 5 grupos (Dados, Terreno, Desenho, Análise, Obra) com separadores e ferramentas pelo contexto; camada por cima dos 11 painéis de sempre (escondidos, mesmos `data-aba`); acompanha quando outro código abre um painel. |

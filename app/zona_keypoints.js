@@ -265,7 +265,7 @@
           "\n" + IDIOMA.t("Já estão na lista Keypoints (acima) e no Gabinete → Superfícies → Nova superfície."));
         window.CAMADAS_KP?.recarregar?.();
       } else if (e.estado === "cancelado") {
-        estado(IDIOMA.t("Interrompido. Nada foi gravado."), true);
+        estado(IDIOMA.t("Interrompido. Nada foi guardado."), true);
       } else {
         estado(IDIOMA.t("Falhou:\n") + linhas.slice(-4).join("\n"), true);
       }

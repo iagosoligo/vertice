@@ -91,7 +91,7 @@
     e.stopImmediatePropagation(); e.preventDefault();
     const r = cv.getBoundingClientRect(), ms = linhasEm(e.clientX - r.left, e.clientY - r.top);
     if (!ms.length) { mensagem(IDIOMA.t("Clique em cima de uma linha de uma estrada (lancil, bordo, valeta…)."), true); return; }
-    if (ms.length > 1) { escolha = ms; ferramenta("mover"); painel(); mensagem(IDIOMA.t("Há várias linhas nesse sítio: escolha no painel qual quer editar.")); return; }
+    if (ms.length > 1) { escolha = ms; ferramenta("cad:selecionar"); painel(); mensagem(IDIOMA.t("Há várias linhas nesse sítio: escolha no painel qual quer editar.")); return; }
     criarAjuste(ms[0]);
   }, true);
   function criarAjuste(m) {
@@ -105,7 +105,7 @@
             pts: [{ d: Math.max(0, m.d - 15), dz: 0 }, { d: m.d, dz: 0 }, { d: Math.min(Lt, m.d + 15), dz: 0 }] };
       ajustes.push(a);
     }
-    aberto = a.id; ferramenta("mover"); mudou();
+    aberto = a.id; ferramenta("cad:selecionar"); mudou();
     mensagem(IDIOMA.t("{nome} · {codigo} ({lado}): ajuste o perfil no painel (arraste os pontos no gráfico ou escreva cotas e pendentes). As pontas com Δz = 0 fazem a transição.", { nome: m.e.nome, codigo: m.codigo, lado: ladoTxt(m.lado) }));
   }
   window.MENSAGENS_ANALISE = { ...(window.MENSAGENS_ANALISE || {}), "aj:linha": IDIOMA.t("Clique numa linha de uma estrada (lancil, bordo, valeta…) para editar o perfil dela.") };
@@ -332,7 +332,7 @@
   // ponto de controlo (rotunda/ligação): arrastar o ponto muda o sítio (com snap); arrastar o círculo muda o raio.
   // perfil de uma linha (aberto no painel): arrastar um ponto de controlo desliza-o ao longo da linha (muda o PK; o Δz vai com ele).
   let arrPlanta = null, engolirClique = false;
-  const podeArrastar = () => S.ferr === "mover" || S.ferr === "aj:editar";
+  const podeArrastar = () => S.ferr === "mover" || (S.ferr === "cad:selecionar" && window.NAVEGACAO?.atual?.().g === "obra") || S.ferr === "aj:editar";
   const ecraDe = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   function alvoPlanta(sx, sy) {
     // perfil de linha aberto: os pontos de controlo dele
@@ -506,13 +506,13 @@
   function ligar(a) {
     const $c = (q) => caixa.querySelector(q);
     $c("#aj-linha").onclick = () => ferramenta("aj:linha");
-    $c("#aj-ver").onchange = (e) => { ver = e.target.checked; sel = null; ferramenta(ver ? "aj:editar" : "mover"); painel(); desenhar(); };
+    $c("#aj-ver").onchange = (e) => { ver = e.target.checked; sel = null; ferramenta(ver ? "aj:editar" : "cad:selecionar"); painel(); desenhar(); };
     ligarSel();
     caixa.querySelectorAll("[data-ajesc]").forEach((b) => b.onclick = () => criarAjuste(escolha[+b.dataset.ajesc]));
     const ex = $c("#aj-esc-x"); if (ex) ex.onclick = () => { escolha = null; painel(); };
     caixa.querySelectorAll("[data-ajativo]").forEach((x) => x.onchange = () => { ajustes.find((q) => q.id === x.dataset.ajativo).ativo = x.checked; mudou(); });
     caixa.querySelectorAll("[data-ajabrir]").forEach((b) => b.onclick = () => { aberto = aberto === b.dataset.ajabrir ? null : b.dataset.ajabrir; painel(); desenhar(); });
-    caixa.querySelectorAll("[data-ajtirar]").forEach((b) => b.onclick = () => { if (!confirm(IDIOMA.t("Apagar este ajuste? A linha volta à original."))) return; ajustes = ajustes.filter((q) => q.id !== b.dataset.ajtirar); if (aberto === b.dataset.ajtirar) aberto = null; mudou(); });
+    caixa.querySelectorAll("[data-ajtirar]").forEach((b) => b.onclick = () => window.HISTORICO.apagar(IDIOMA.t("Ajuste apagado: a linha volta à original."), () => { ajustes = ajustes.filter((q) => q.id !== b.dataset.ajtirar); if (aberto === b.dataset.ajtirar) aberto = null; mudou(); }));
     if (!a) return;
     if (a.tipo === "ponto") {
       $c("#aj-fechar").onclick = () => { aberto = null; painel(); desenhar(); };

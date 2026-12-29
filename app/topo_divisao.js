@@ -92,7 +92,7 @@
     q("#dv-val").oninput = () => { d.area = q("#dv-val").value; calcular(); };
     q("#dv-un").onchange = () => { d.un = q("#dv-un").value; calcular(); };
     q("#dv-ref").onchange = () => { d.ref = q("#dv-ref").value; d.alvoIdx = null; calcular(); };
-    q("#dv-x").onclick = () => ferramenta("mover");
+    q("#dv-x").onclick = () => ferramenta("cad:selecionar");
     q("#dv-ok").onclick = confirmar;
     calcular();
   }
@@ -110,7 +110,7 @@
   }
   function clique(sx, sy, x, y) {
     if (!d) { const p = parcelaEm(x, y); if (!p) { mensagem(IDIOMA.t("Desmembrar: clique dentro de uma parcela."), true); return; } PC().selecionar(p.id); escolherParcela(p); return; }
-    const p = porId(d.p); if (!p) { ferramenta("mover"); return; }
+    const p = porId(d.p); if (!p) { ferramenta("cad:selecionar"); return; }
     if (d.como === "lotes") { cliqueLotes(p, x, y); return; }
     if (d.como === "area") {
       const pts = anel(p);
@@ -302,7 +302,7 @@
     if (!nova) { mensagem(IDIOMA.t("Não consegui dividir esta parcela pelas linhas do CAD (há linhas lá dentro que a partem de outra maneira). Nada mudou."), true); return; }
     PC().atualizar();
     const nomeFica = p.nome, aN = PC().area(nova), aF = PC().area(p);
-    ferramenta("mover"); PC().selecionar(nova.id);
+    ferramenta("cad:selecionar"); PC().selecionar(nova.id);
     mensagem(IDIOMA.t("{fica} desmembrada: {nova} com {an}; fica {af}.", { fica: nomeFica, nova: nova.nome, an: PC().txtArea(aN), af: PC().txtArea(aF) }) + (p.linha ? "" : " " + IDIOMA.t("A divisória está no CAD (camada PARCELAS).")) + " " + IDIOMA.t("Ctrl+Z desfaz."));
   }
   function confirmarLotes(p) {
@@ -335,12 +335,12 @@
       mensagem(IDIOMA.t("{nome} criada com {criadas}. Clique o ponto de trás da parcela seguinte (Esc termina). Ctrl+Z desfaz.", { nome: criadas[0].nome, criadas: PC().txtArea(PC().area(criadas[0])) }));
       return;
     }
-    ferramenta("mover"); PC().selecionar(criadas[0].id);
+    ferramenta("cad:selecionar"); PC().selecionar(criadas[0].id);
     mensagem(IDIOMA.t("{nome} dividida em {n} parcelas ({lista} e {ultima}).", { nome: nomeOrig, n: lotes.length + 1, lista: criadas.map((c) => c.nome).join(", "), ultima: p.nome }) + (p.linha ? "" : " " + IDIOMA.t("As divisórias estão no CAD (camada PARCELAS).")) + " " + IDIOMA.t("Ctrl+Z desfaz."));
   }
 
   /* ---------------------------------------------------------------- unir */
-  function cliqueUnir(x, y) {
+  async function cliqueUnir(x, y) {
     const q = parcelaEm(x, y);
     if (!q) { mensagem(IDIOMA.t("Unir: clique dentro de uma parcela."), true); return; }
     if (!unirA) { unirA = q.id; PC().selecionar(q.id); mensagem(IDIOMA.t("Unir: clique na parcela vizinha a juntar a {nome} (Esc cancela).", { nome: q.nome })); return; }
@@ -361,8 +361,12 @@
         && l.pts.every((t, i) => i === 0 || perto([(t[0] + l.pts[i - 1][0]) / 2, (t[1] + l.pts[i - 1][1]) / 2])));
     })();
     const aTot = Math.abs(CG.areaAssinada(aneu));
-    if (!confirm(IDIOMA.t("Unir {q} a {p}?", { q: q.nome, p: p.nome }) + "\n" + IDIOMA.t("Fica {p}, com {area} (área bruta).", { p: p.nome, area: PC().txtArea(aTot) }) + (ligQ && ligP ? "\n" + IDIOMA.t("A polilinha de {q} sai do CAD.", { q: q.nome }) : ""))) return;
-    const apagarDiv = naDivisa.length && confirm((naDivisa.length === 1 ? IDIOMA.t("Apagar também a linha do CAD que fazia a divisória entre as duas?") : IDIOMA.t("Apagar também as {n} linhas do CAD que faziam a divisória entre as duas?", { n: naDivisa.length })) + "\n" + IDIOMA.t("(Cancelar: ficam no desenho; a parcela unida fica na mesma com o contorno das duas.)"));
+    const perg = IDIOMA.t("Unir {q} a {p}?", { q: q.nome, p: p.nome }) + "\n" + IDIOMA.t("Fica {p}, com {area} (área bruta).", { p: p.nome, area: PC().txtArea(aTot) }) + (ligQ && ligP ? "\n" + IDIOMA.t("A polilinha de {q} sai do CAD.", { q: q.nome }) : "");
+    const uma = naDivisa.length === 1, r = await window.ESCOLHA(perg + (naDivisa.length ? "\n" + (uma ? IDIOMA.t("No CAD há uma linha que só fazia a divisória entre as duas.") : IDIOMA.t("No CAD há {n} linhas que só faziam a divisória entre as duas.", { n: naDivisa.length })) : ""),
+      naDivisa.length ? [{ valor: "apagar", rot: uma ? IDIOMA.t("Unir e apagar a linha") : IDIOMA.t("Unir e apagar as linhas"), principal: true }, { valor: "deixar", rot: uma ? IDIOMA.t("Unir e deixar a linha") : IDIOMA.t("Unir e deixar as linhas") }]
+        : [{ valor: "deixar", rot: IDIOMA.t("Unir"), principal: true }]);
+    if (!r) return;
+    const apagarDiv = r === "apagar";
     if (ligP) {
       // as pontas da divisória (vértices das duas) ficam alinhadas no lado: saem
       const k = (t) => `${Math.round(t[0] * 1e3)},${Math.round(t[1] * 1e3)}`, emP = new Set(p.pts.map(k)), emQ = new Set(q.pts.map(k));
@@ -383,7 +387,7 @@
     window.CAD.repor(e); PC().atualizar();
     if (!ligP && !p.erro) p.sementes = (p.sementes || []).filter((s) => !CG.dentroPol(s[0], s[1], CG.regiaoComIlhasEm(window.CAD.linhas(), p.seed[0], p.seed[1])?.pts || []));
     PC().atualizar();
-    unirA = null; ferramenta("mover"); PC().selecionar(p.id);
+    unirA = null; ferramenta("cad:selecionar"); PC().selecionar(p.id);
     mensagem(IDIOMA.t("{q} unida a {p}: {area}.", { q: q.nome, p: p.nome, area: PC().txtArea(PC().area(p)) }) + (apagarDiv ? " " + IDIOMA.t("A divisória saiu do CAD.") : "") + " " + IDIOMA.t("Ctrl+Z desfaz."));
   }
 
@@ -410,7 +414,7 @@
   const antesTecla = window.teclaAnalise;
   window.teclaAnalise = (f, e) => {
     if (!FERR.includes(f)) return antesTecla ? antesTecla(f, e) : false;
-    if (e.key === "Escape") { ferramenta("mover"); return true; }
+    if (e.key === "Escape") { ferramenta("cad:selecionar"); return true; }
     if (e.key === "Backspace" && d?.como === "linha" && d.pts.length) { d.pts.pop(); calcular(); return true; }
     if (e.key === "Backspace" && d?.como === "lotes" && (d.tras || d.dirV || d.fr.length)) { if (d.tras) d.tras = null; else if (d.dirV) d.dirV = null; else d.fr.pop(); calcular(); return true; }
     if (e.key === "Enter" && d?.res?.ok) { confirmar(); return true; }

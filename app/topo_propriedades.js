@@ -21,14 +21,20 @@
   const col = document.createElement("div");
   col.id = "coluna-direita";
   lateral.insertBefore(col, pl);
+  // as Camadas só abrem sozinhas no Desenho; nos outros separadores ficam só com o título, até se abrirem (fica lembrado)
+  const chaveDe = (id) => (id === "cd-cam" && window.NAVEGACAO && window.NAVEGACAO.atual().g !== "desenho" ? "cd-cam:aberta-fora" : id);
+  const aberta = (id) => { const k = chaveDe(id); return k === id ? !fechados.has(k) : fechados.has(k); };
+  function porAberta(s, ab) {
+    const c = s.querySelector(".cd-corpo"); if (c.hidden === !ab) return false;
+    c.hidden = !ab; s.querySelector(".cd-seta").textContent = ab ? "▾" : "▸"; s.querySelector(".cd-cab").setAttribute("aria-expanded", String(ab)); return true;
+  }
   const secao = (id, nome) => {
     const s = document.createElement("section"); s.className = "cd-sec"; s.id = id;
     s.innerHTML = `<button type="button" class="cd-cab" aria-expanded="${!fechados.has(id)}"><span class="cd-seta">${fechados.has(id) ? "▸" : "▾"}</span>${nome}<span class="cd-info"></span></button><div class="cd-corpo"${fechados.has(id) ? " hidden" : ""}></div>`;
     s.querySelector(".cd-cab").onclick = () => {
-      fechados.has(id) ? fechados.delete(id) : fechados.add(id);
+      const k = chaveDe(id); fechados.has(k) ? fechados.delete(k) : fechados.add(k);
       try { localStorage.setItem(CHAVE, JSON.stringify([...fechados])); } catch (e) { /* nada */ }
-      const ab = !fechados.has(id); s.querySelector(".cd-corpo").hidden = !ab; s.querySelector(".cd-seta").textContent = ab ? "▾" : "▸";
-      s.querySelector(".cd-cab").setAttribute("aria-expanded", String(ab)); atualizar(true);
+      porAberta(s, aberta(id)); atualizar(true);
     };
     return s;
   };
@@ -54,9 +60,11 @@
       return null;
     }).filter(Boolean);
     const cts = window.COTAS?.selecionadas?.() || [];
-    if (cts.length && (!objs.length || String(S.ferr).startsWith("cota:"))) return { cotas: cts, e };
+    const mt = window.SETA?.conta?.();   // escolhidas coisas de mais de um tipo
+    if (mt && [mt.desenho, mt.cotas, mt.pontos].filter(Boolean).length > 1) return { misto: mt, e };
+    if (cts.length && !objs.length) return { cotas: cts, e };
     const np = window.SELPONTOS?.n?.() || 0;   // vários pontos selecionados (topo_pontos_selecao.js)
-    if (np > 1 && (!objs.length || String(S.ferr).startsWith("pt:"))) return { pontos: np, e };
+    if (np > 1 && !objs.length) return { pontos: np, e };
     if (objs.length) return { cad: objs, e };
     const p = window.PARCELAS?.selecionada?.();
     if (p) return { parcela: p, e };
@@ -155,6 +163,12 @@
           ${um?.tipo === "area" && um.seed ? lin(IDIOMA.t("Tipo"), IDIOMA.t("viva (segue as linhas do CAD)")) : ""}</div>
           <div class="cd-acoes"><button type="button" data-cta="ir">${IDIOMA.t("Aproximar")}</button><button type="button" class="perigo" data-cta="apagar">${IDIOMA.t("Apagar")}</button></div>`;
     }
+    if (s.misto) {
+      return `<div class="cd-tit">${IDIOMA.t("Escolhidas coisas diferentes")}</div><p class="cd-nota">${esc(window.SETA.descrever(s.misto))}</p>
+          <div class="cd-acoes">${s.misto.desenho ? `<button type="button" data-mis="desenho">${IDIOMA.t("Só o desenho")}</button>` : ""}${s.misto.cotas ? `<button type="button" data-mis="cotas">${IDIOMA.t("Só as cotas")}</button>` : ""}
+          ${s.misto.pontos ? `<button type="button" data-mis="pontos">${IDIOMA.t("Só os pontos")}</button>` : ""}<button type="button" data-mis="limpar">${IDIOMA.t("Limpar")}</button>
+          <button type="button" class="perigo" data-mis="apagar">${IDIOMA.t("Apagar tudo isto")}</button></div>`;
+    }
     if (s.pontos) {
       const L = window.SELPONTOS.selecionados(), zs = L.map((p) => +p.z).filter(Number.isFinite);
       const xs = L.map((p) => +p.e), ys = L.map((p) => +p.n);
@@ -212,11 +226,9 @@
           <div class="cd-acoes"><button type="button" data-oba="duplicar">${IDIOMA.t("Duplicar")}</button><button type="button" class="perigo" data-oba="apagar">${IDIOMA.t("Apagar")}</button></div>
           <p class="cd-nota">${IDIOMA.t("O resto edita-se no painel do separador, por baixo.")}</p>`;
     }
-    const nl = e.linhas.length, nt = (e.textos || []).length, nb = (e.insercoes || []).length;
-    return `<div class="cd-tit cd-nada">${IDIOMA.t("Nada escolhido")}</div><div class="cd-g">
-        ${lin(IDIOMA.t("Camada atual"), selCamada(e, e.atual, 'data-atual="1"'))}
-        ${lin(IDIOMA.t("No desenho"), `${nl} ${nl === 1 ? "linha" : "linhas"}, ${nt} ${nt === 1 ? "texto" : "textos"}, ${nb} ${nb === 1 ? "bloco" : "blocos"}`)}</div>
-        <p class="cd-nota">${IDIOMA.t("Escolha um objeto no desenho (CAD), uma cota, um ponto (com Selecionar ou ◎ na lista), uma parcela ou abra um objeto da obra para ver e mudar as propriedades.")}</p>`;
+    // nada escolhido: o mínimo, para o painel do separador ter lugar (no Desenho, a camada em que se desenha)
+    return `<div class="cd-tit cd-nada" title="${IDIOMA.t("Escolha um objeto no desenho (CAD), uma cota, um ponto (com Selecionar ou ◎ na lista), uma parcela ou abra um objeto da obra para ver e mudar as propriedades.")}">${IDIOMA.t("Nada escolhido")}</div>
+        ${window.NAVEGACAO?.atual?.().s === "cad" ? `<div class="cd-g">${lin(IDIOMA.t("Camada atual"), selCamada(e, e.atual, 'data-atual="1"'))}</div>` : ""}`;
   }
 
   function ligarProp(s) {
@@ -272,6 +284,10 @@
       } catch (err) { mensagem(err.message, true); }
     }));
     corpoP.querySelector("[data-ptsd]")?.addEventListener("click", () => window.SELPONTOS?.dentroDasLinhas?.());
+    corpoP.querySelectorAll("[data-mis]").forEach((b) => b.addEventListener("click", () => {
+      const k = b.dataset.mis; if (k === "limpar") window.SETA.limpar(); else if (k === "apagar") window.SETA.apagar(); else window.SETA.largar([k]);
+      atualizar(true);
+    }));
     corpoP.querySelectorAll("[data-psa]").forEach((b) => b.addEventListener("click", () => {
       const k = b.dataset.psa, SP = window.SELPONTOS; if (!SP) return;
       if (k === "ir") SP.aproximar(); else if (k === "inverter") SP.inverter(); else if (k === "limpar") SP.limpar(); else SP.apagar();
@@ -296,7 +312,7 @@
     corpoP.querySelectorAll("[data-dra]").forEach((b) => b.addEventListener("click", () => {
       const d = s.obra?.o; if (!d) return;
       if (b.dataset.dra === "ir") aproximarPts((d.caixas || []).map((c) => [c.x, c.y]));
-      else if (confirm(IDIOMA.t("Apagar {nome}? (Ctrl+Z desfaz)", { nome: d.nome }))) { window.DRENAGEM.apagarAberto(); atualizar(true); }
+      else { window.HISTORICO.apagar(IDIOMA.t("Apagado: {lista}.", { lista: d.nome }), () => window.DRENAGEM.apagarAberto()); atualizar(true); }
     }));
     corpoP.querySelectorAll("[data-aj]").forEach((el) => el.addEventListener("change", () => {
       const k = el.dataset.aj, v = lerNum(el.value);
@@ -305,12 +321,12 @@
       window.AJUSTES.mudarAberto((j) => { if (k === "ativo") j.ativo = el.checked; else j[k] = v; });
     }));
     corpoP.querySelector("[data-aja]")?.addEventListener("click", () => {
-      if (confirm(IDIOMA.t("Apagar este ajuste? A linha volta à original. (Ctrl+Z desfaz)"))) { window.AJUSTES.apagarAberto(); atualizar(true); }
+      window.HISTORICO.apagar(IDIOMA.t("Ajuste apagado: a linha volta à original."), () => window.AJUSTES.apagarAberto()); atualizar(true);
     });
     corpoP.querySelectorAll("[data-oba]").forEach((b) => b.addEventListener("click", () => {
       const ob = s.obra; if (!ob) return;
       if (b.dataset.oba === "duplicar") { const id = ob.M.duplicar(ob.o.id); if (id) mensagem(IDIOMA.t("{nome} duplicada: “{nome2}” (cópia).", { nome: ob.nome, nome2: ob.o.nome })); }
-      else if (confirm(IDIOMA.t("Apagar {nome} “{nome2}”? (Ctrl+Z desfaz)", { nome: ob.nome.toLowerCase(), nome2: ob.o.nome }))) ob.M.apagar(ob.o.id);
+      else window.HISTORICO.apagar(IDIOMA.t("Apagado: {lista}.", { lista: ob.o.nome }), () => ob.M.apagar(ob.o.id));
       atualizar(true);
     }));
   }
@@ -342,8 +358,9 @@
   function atualizar(forcar) {
     if (lateral.hidden) return;
     const s = escolhido(), e = s.e;
-    const chave = JSON.stringify([versao, window.CAD.selecionados(), s.parcela?.id || null, e.camadas.length, (s.cotas || []).map((c) => c.id),
+    const chave = JSON.stringify([versao, window.NAVEGACAO?.atual?.().s, s.misto || null, window.CAD.selecionados(), s.parcela?.id || null, e.camadas.length, (s.cotas || []).map((c) => c.id),
       s.ponto ? [s.ponto.num, s.ponto.desc, s.ponto.origem] : null, s.pontos ? window.SELPONTOS.versao() : null, s.obra ? [s.obra.mod, s.obra.o.id, s.obra.o.nome, s.obra.o.visivel, (s.obra.a.pis || []).length, s.obra.o.ativo, s.obra.o.dz, s.obra.o.raio, (s.obra.o.caixas || s.obra.o.pts || []).length] : null]);
+    if (porAberta(sCam, aberta("cd-cam"))) forcar = true;
     if (!forcar && chave === ultimo) return;
     // a escrever num campo das propriedades: não apagar o que está a ser escrito
     if (!forcar && col.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
@@ -359,18 +376,6 @@
   if (typeof agAntes === "function") window.agendarGravacao = function () { versao++; return agAntes.apply(this, arguments); };
   const carAntes = window.carregarSuperficie;
   if (typeof carAntes === "function") window.carregarSuperficie = function () { const r = carAntes.apply(this, arguments); versao++; return r; };
-  // Selecionar (CAD) num sítio sem objeto: escolhe o ponto do projeto mais perto, se os pontos estiverem à vista
-  const cliqueAntes = window.cliqueAnalise;
-  window.cliqueAnalise = (f, x, y, ev) => {
-    const r = cliqueAntes ? cliqueAntes(f, x, y, ev) : false;
-    if (f === "cad:selecionar" && window.PONTOS?.pontoEm && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey) {
-      const rr = cv.getBoundingClientRect(), p = window.CAD.selecionados().length ? null : window.PONTOS.pontoEm(ev.clientX - rr.left, ev.clientY - rr.top);
-      window.PONTOS.escolher(p ? p.num : null);
-      if (p) mensagem(p.desc ? IDIOMA.t("Ponto {num} ({desc}): veja e mude a descrição nas Propriedades.", { num: p.num, desc: p.desc }) : IDIOMA.t("Ponto {num}: veja e mude a descrição nas Propriedades.", { num: p.num }));
-    }
-    return r;
-  };
-  window.addEventListener("keydown", (ev) => { if (ev.key === "Escape") window.PONTOS?.escolher?.(null); });
   // a escolha muda dentro dos módulos (clique no desenho): vê-se a cada instante, barato
   setInterval(() => atualizar(false), 250);
   new MutationObserver(() => atualizar(true)).observe(lateral, { attributes: true, attributeFilter: ["hidden", "data-recolhido"] });
@@ -408,6 +413,7 @@
   #coluna-direita .cd-vts table { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 4px; table-layout: fixed; }
   #coluna-direita .cd-vts th { color: var(--suave); font-weight: 400; text-align: left; } #coluna-direita .cd-vts th:first-child { width: 22px; } #coluna-direita .cd-vts th:last-child { width: 18px; }
   #coluna-direita .cd-vts th:nth-child(4) { width: 52px; }
+  #coluna-direita .cd-corpo input:not([type]), #coluna-direita .cd-corpo input[type=text], #coluna-direita .cd-corpo input[type=number] { font: inherit; color: var(--texto); background: var(--campo); border: 1px solid var(--linha); border-radius: var(--raio); }
   #coluna-direita .cd-vts input { width: 100%; height: 20px; padding: 0 3px; font-size: 11px; margin: 0; }
   #coluna-direita .cd-vts .x { padding: 0; width: 16px; height: 18px; font-size: 10px; }
   #coluna-direita .cd-nota { color: var(--suave); margin: 8px 0 0; font-size: 11.5px; }

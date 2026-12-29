@@ -673,7 +673,7 @@
     mensagem(IDIOMA.t("A desenhar o perfil em DXF…"));
     try {
       const r = await pedir("/api/topo/perfil-dxf", corpo);
-      mensagem((r.transversais ? IDIOMA.t("Gravados {a} e {b} (com {n} transversais).", { a: r.arquivos[0], b: r.arquivos.slice(1).join(IDIOMA.t(" e ")), n: r.transversais }) : IDIOMA.t("Gravados {a} e {b}.", { a: r.arquivos[0], b: r.arquivos.slice(1).join(" e ") })) + " " + IDIOMA.t("O segundo é o eixo em coordenadas reais, para juntar à planta. Use \"Abrir pasta\"."));
+      mensagem((r.transversais ? IDIOMA.t("Guardados {a} e {b} (com {n} transversais).", { a: r.arquivos[0], b: r.arquivos.slice(1).join(IDIOMA.t(" e ")), n: r.transversais }) : IDIOMA.t("Guardados {a} e {b}.", { a: r.arquivos[0], b: r.arquivos.slice(1).join(" e ") })) + " " + IDIOMA.t("O segundo é o eixo em coordenadas reais, para juntar à planta. Use \"Abrir pasta\"."));
     } catch (e) { mensagem(IDIOMA.t("Não foi possível exportar o perfil: ") + e.message, "erro"); }
   }
 
@@ -704,10 +704,12 @@
     caixa.querySelectorAll("[data-perfil-abrir]").forEach(b => b.onclick = () => abrirPerfil(b.dataset.perfilAbrir));
     caixa.querySelectorAll("[data-perfil-apagar]").forEach(b => b.onclick = () => {
       const q = A.perfis.find(x => x.id === b.dataset.perfilApagar);
-      if (!q || !confirm(IDIOMA.t("Apagar o perfil “{nome}”?", { nome: q.nome }))) return;
-      A.perfis = A.perfis.filter(x => x !== q);
-      if (A.perfil?.id === q.id) A.perfil.id = null;
-      mostrarPerfisGuardados(); agendarGravacao();
+      if (!q) return;
+      window.HISTORICO.apagar(IDIOMA.t("Perfil “{nome}” apagado.", { nome: q.nome }), () => {
+        A.perfis = A.perfis.filter(x => x !== q);
+        if (A.perfil?.id === q.id) A.perfil.id = null;
+        mostrarPerfisGuardados(); agendarGravacao();
+      });
     });
   }
   function descarregar(texto, tipo, nome) {
@@ -831,7 +833,7 @@
       if (d.pts.length < 3) { mensagem(IDIOMA.t("O polígono precisa de pelo menos 3 vértices."), true); return; }
       A.poligono = d.pts; A.desenho = null; A.vol = null; mostrarVolumes(); mostrarPoligono(); agendarGravacao();
       mensagem(IDIOMA.t("Polígono com {poligono} m². Carregue em Calcular volumes.", { poligono: fmt(areaPoligono(A.poligono)) }));
-      ferramenta("virar");
+      ferramenta("cad:selecionar");
     } else if (d.tipo === "estrada") {
       if (d.pts.length < 2) { mensagem(IDIOMA.t("O eixo precisa de pelo menos 2 vértices."), true); return; }
       A.desenho = null; window.ESTRADAS.criarDe(d.pts);

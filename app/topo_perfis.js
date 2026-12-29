@@ -152,26 +152,27 @@
     caixa.querySelectorAll("[data-pk]").forEach((b) => b.onclick = () => { const q = A.perfis.find((x) => x.id === b.dataset.pk); alterar(q.id, { mostrarPK: !q.mostrarPK }); atualizar(); });
     caixa.querySelectorAll("[data-pts]").forEach((b) => b.onclick = () => { const q = A.perfis.find((x) => x.id === b.dataset.pts); alterar(q.id, { mostrarPontos: !q.mostrarPontos }); atualizar(); });
     caixa.querySelectorAll("[data-mover]").forEach((b) => b.onclick = () => {
-      mover = !mover; if (mover) ferramenta("mover");   // Navegar: um clique fora dos pontos não começa um perfil novo
+      mover = !mover; if (mover) ferramenta("cad:selecionar");   // Navegar: um clique fora dos pontos não começa um perfil novo
       atualizar(); desenhar();
       mensagem(mover ? IDIOMA.t("Arraste um ponto amarelo do perfil no mapa; ao largar, o perfil e as transversais recalculam. Carregue em ✥ para terminar.") : IDIOMA.t("Mover pontos desligado."));
     });
     caixa.querySelectorAll("[data-abrir]").forEach((b) => b.onclick = () => { AN.abrirPerfil(b.dataset.abrir); atualizar(); });
     caixa.querySelectorAll("[data-fechar]").forEach((b) => b.onclick = () => { document.getElementById("perfil-fechar").click(); atualizar(); });
-    caixa.querySelectorAll("[data-mais]").forEach((s) => s.onchange = () => {
+    caixa.querySelectorAll("[data-mais]").forEach((s) => s.onchange = async () => {
       const q = A.perfis.find((x) => x.id === s.dataset.mais), acao = s.value; s.value = ""; if (!q) return;
       if (acao === "geo") abrirForm(q);
       else if (acao === "estrada") {
         if (A.perfil?.id === q.id) document.getElementById("perfil-fechar").click();   // o painel do perfil passa a ser o da estrada
         window.ESTRADAS?.criarDePerfil(q);
       }
-      else if (acao === "nome") { const n = prompt(IDIOMA.t("Novo nome:"), q.nome); if (n?.trim()) { alterar(q.id, { nome: n.trim() }); if (A.perfil?.id === q.id) document.getElementById("perfil-nome").value = n.trim(); } }
+      else if (acao === "nome") { const n = await window.PEDIR.um(IDIOMA.t("Novo nome:"), q.nome); if (n?.trim()) { alterar(q.id, { nome: n.trim() }); if (A.perfil?.id === q.id) document.getElementById("perfil-nome").value = n.trim(); } }
       else if (acao === "dup") { let n = q.nome + IDIOMA.t(" (cópia)"), k = 2; while (A.perfis.some((x) => x.nome === n)) n = IDIOMA.t("{nome} (cópia {k})", { nome: q.nome, k: k++ });
         A.perfis.push({ ...structuredClone(q), id: "p" + Date.now().toString(36), nome: n }); agendarGravacao(); desenhar(); }
       else if (acao === "apagar") {
-        if (!confirm(IDIOMA.t("Apagar o perfil “{nome}”?", { nome: q.nome }))) return;
-        if (A.perfil?.id === q.id) document.getElementById("perfil-fechar").click();
-        A.perfis = A.perfis.filter((x) => x !== q); agendarGravacao(); desenhar();
+        window.HISTORICO.apagar(IDIOMA.t("Perfil “{nome}” apagado.", { nome: q.nome }), () => {
+          if (A.perfil?.id === q.id) document.getElementById("perfil-fechar").click();
+          A.perfis = A.perfis.filter((x) => x !== q); agendarGravacao(); desenhar();
+        });
       }
       atualizar();
     });

@@ -15,7 +15,7 @@
   /* ---------------------------------------------------------------- estilo e painel */
   const css = document.createElement("style");
   css.textContent = `
-  #painel-estrada { position: absolute; top: 56px; right: 12px; width: 470px; max-height: calc(58% - 70px); overflow-y: auto; z-index: 5;
+  #painel-estrada { position: absolute; top: calc(var(--fita-h, 44px) + 10px); right: 12px; width: 470px; max-height: calc(100% - max(42%, 260px) - var(--fita-h, 44px) - var(--cmd-h, 0px) - 20px); box-sizing: border-box; overflow-y: auto; z-index: 5;
     background: rgba(28,33,38,.97); border: 1px solid var(--linha); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
   #painel-estrada h4 { margin: 12px 0 6px; font-size: 13px; color: var(--destaque); display: flex; gap: 8px; align-items: baseline; }
   #painel-estrada h4 small { color: var(--suave); font-weight: 400; }
@@ -179,7 +179,6 @@
       <div id="pe-norma-caixa"></div>
       <div class="pe-avisos">${avisos.map((a) => `<div>${escapar(a)}</div>`).join("")}</div>
       <div class="pe-acoes" style="margin-top:10px">
-        <button class="principal" id="pe-guardar">${IDIOMA.t("Guardar estrada")}</button>
         <button id="pe-exportar">${IDIOMA.t("Exportar DXF")}</button>
         <button id="pe-implantacao" title="${IDIOMA.t("Eixo, pontos notáveis, rasante e linhas da secção, em CSV e DXF, para o campo")}">${IDIOMA.t("Pontos de implantação…")}</button>
         ${estradas.some((e) => e.id === atual.id) ? `<button class="perigo" id="pe-apagar">${IDIOMA.t("Apagar")}</button>` : ""}</div>`;
@@ -212,7 +211,7 @@
     $("#pe-pk0").onchange = (e) => { const v = num(e.target.value); atual.pk0 = isFinite(v) ? v : 0; recalcular(); };
     $("#pe-fechar").onclick = fechar;
     $("#pe-troco-livre").onclick = () => ferramenta("est:livre");
-    $("#pe-editar-mapa").onclick = () => ferramenta(S.ferr === "est:editar" ? "mover" : "est:editar");
+    $("#pe-editar-mapa").onclick = () => ferramenta(S.ferr === "est:editar" ? "cad:selecionar" : "est:editar");
     $("#pe-redesenhar").onclick = () => desenharNovo(true);
     $("#pe-dxf").onclick = () => ficheiro.click();
     $("#pe-piv-mais").onclick = () => {
@@ -223,13 +222,11 @@
       adicionarPIV(d, ras && !ras.erro ? ras.cota(d) : atual.pivs[k].z);
     };
     $("#pe-ras-terreno").onclick = () => { if (!atual.pivs.length || confirm(IDIOMA.t("Substituir a rasante por uma que segue o terreno?"))) { rasantePeloTerreno(); recalcular(); } };
-    $("#pe-guardar").onclick = guardar;
     $("#pe-exportar").onclick = () => $("#perfil-dxf").click();
     $("#pe-implantacao").onclick = () => window.IMPLANTACAO?.abrir();
     const ap = $("#pe-apagar");
     if (ap) ap.onclick = () => {
-      if (!confirm(IDIOMA.t("Apagar a estrada “{nome}”?", { nome: atual.nome }))) return;
-      estradas = estradas.filter((e) => e.id !== atual.id); agendarGravacao(); fechar(); desenharLista();
+      window.HISTORICO.apagar(IDIOMA.t("“{nome}” apagada.", { nome: atual.nome }), () => { estradas = estradas.filter((e) => e.id !== atual.id); agendarGravacao(); fechar(); desenharLista(); });
     };
   }
 
@@ -297,22 +294,20 @@
     recalcular();
     mensagem(IDIOMA.t("PIV acrescentado no PK {n}, cota {z}. Ajuste-o no painel.", { n: AN.pk(d + atual.pk0), z: fmt(z, 3) }));
   }
-  function guardar() {
-    if (!atual) return;
-    AN.lerOpcoesTransversais(atual);
-    atual.nome = $("#pe-nome")?.value.trim() || atual.nome;
-    autoguardar(); desenharPainel([...geo.avisos, ...(ras.erro ? [ras.erro] : ras.avisos)]);
-    AN.preencherReferencias?.();   // a superfície de projeto pode servir de referência
-    mensagem(IDIOMA.t("Estrada “{nome}” guardada (as alterações também se guardam sozinhas).", { nome: atual.nome }));
-  }
   function abrir(id) {
     const e = estradas.find((x) => x.id === id); if (!e) return;
     if (e.visivel === false) e.visivel = true;
     atual = structuredClone(e); refPlanta = null; garantirIdsPI(atual); idsPI.set(atual.id, atual.pis.map((p) => p.id)); recalcular(false);
     window.OBRA?.atualizar();
   }
+  // só o Guardar do cabeçalho do perfil: cada alteração já se guarda sozinha
+  function guardar() {
+    if (!atual) return;
+    autoguardar(); AN.preencherReferencias?.();
+    mensagem(IDIOMA.t("Estrada “{nome}” guardada (as alterações também se guardam sozinhas).", { nome: atual.nome }));
+  }
   function fechar() {
-    atual = null; painel.hidden = true;
+    atual = null; painel.hidden = true; AN.preencherReferencias?.();   // a superfície de projeto pode servir de referência
     if (A.perfil?.estrada) { A.perfil = null; $("#painel-perfil").hidden = true; }
     desenhar(); window.OBRA?.atualizar();
   }
@@ -332,14 +327,18 @@
     catch (e) { mensagem(IDIOMA.t("Não foi possível ler o DXF: ") + e.message, "erro"); return; }
     let ex = r.eixos[0];
     if (r.eixos.length > 1) {
-      const lista = r.eixos.slice(0, 15).map((x, i) => IDIOMA.t("{n}. camada {camada} · {comprimento} m · {vertices} vértices · {arcos} arcos", { n: i + 1, camada: x.camada, comprimento: fmt(x.comprimento), vertices: x.vertices, arcos: x.arcos })).join("\n");
-      const escolha = parseInt(prompt(IDIOMA.t("Há várias polilinhas. Qual é o eixo? (a mais comprida é a 1)\n\n") + lista, "1"), 10);
+      const lista = r.eixos.map((x, i) => IDIOMA.t("{n}. camada {camada} · {comprimento} m · {vertices} vértices · {arcos} arcos", { n: i + 1, camada: x.camada, comprimento: fmt(x.comprimento), vertices: x.vertices, arcos: x.arcos }));
+      const escolha = parseInt(await window.PEDIR.um(IDIOMA.t("Há várias polilinhas. Qual é o eixo? (a mais comprida é a 1)"), "1", { tipo: "lista", opcoes: lista.map((x, i) => [String(i + 1), x]) }), 10);
       if (!(escolha >= 1 && escolha <= r.eixos.length)) return;
       ex = r.eixos[escolha - 1];
     }
     const pis = ex.pis.map((p) => ({ x: p[0] - S.ox, y: p[1] - S.oy, R: p[2] || 0, A: 0 }));
-    if (atual && confirm(IDIOMA.t("Substituir a diretriz de “{nome}” pela do DXF ({pis} PI)?\n\nCancelar cria uma estrada nova.", { nome: atual.nome, pis: pis.length }))) { atual.pis = pis; recalcular(); }
-    else novaEstrada(pis);
+    if (atual) {
+      const alvo = atual, r = await window.ESCOLHA(IDIOMA.t("O eixo do DXF ({pis} PI) substitui a diretriz de “{nome}” ou fica numa estrada nova?", { nome: alvo.nome, pis: pis.length }),
+        [{ valor: "nova", rot: IDIOMA.t("Criar estrada nova"), principal: true }, { valor: "substituir", rot: IDIOMA.t("Substituir a diretriz"), perigo: true }]);
+      if (!r) { mensagem(IDIOMA.t("Cancelado: o eixo não foi importado.")); return; }
+      if (r === "substituir") { alvo.pis = pis; recalcular(); } else novaEstrada(pis);
+    } else novaEstrada(pis);
     mensagem(IDIOMA.t("Eixo lido do DXF: {pis} PI, {arcos} curvas com raio. As clotoides acrescentam-se no parâmetro A de cada PI.", { pis: pis.length, arcos: ex.arcos }));
   }
   ficheiro.onchange = async () => { const f = ficheiro.files[0]; ficheiro.value = ""; if (f) importarDXF(await f.text()); };

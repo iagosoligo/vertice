@@ -2,7 +2,7 @@
  *
  * Separador "Pontos": bloco de visualização (tamanho, rótulos, cor por grupo/origem/código).
  * Separador "Grupos": o gestor dos grupos do projeto (os mesmos da página do projeto, grupos.py):
- *   - lista por prioridade, com mostrar (filtro na nuvem), cor, contagem e as condições em resumo;
+ *   - lista por prioridade, com à vista ou escondido na nuvem, "ver só este", cor, contagem e as condições em resumo;
  *   - selecionar os pontos de um grupo, enquadrá-los, CSV, mudar a origem, apagar;
  *   - criar e editar com o editor completo (códigos, descrição, números, origem, fonte, cota, zona desenhada,
  *     outros grupos, exclusões, "mostrar na planta como");
@@ -94,6 +94,8 @@
     for (let i = 0; i < ints.length; ) { let j = i; while (j + 1 < ints.length && ints[j + 1] === ints[j] + 1) j++; partes.push(i === j ? `${ints[i]}` : `${ints[i]}-${ints[j]}`); i = j + 1; }
     return [...partes, ...outros].join(", ");
   }
+  const dizerVista = () => aviso(P().visivel() < P().total()
+    ? IDIOMA.t("A mostrar {vis} de {n} pontos.", { vis: milhar(P().visivel()), n: milhar(P().total()) }) : IDIOMA.t("A mostrar todos os pontos."));
   function montarGrupos(painel) {
     const d = document.createElement("div");
     d.id = "gr-bloco";
@@ -101,20 +103,27 @@
     gestor = window.GestorGrupos(d, {
       projeto: PROJETO,
       pontos: () => P().pontos(),
+      nota: IDIOMA.t("Desmarque um grupo para esconder os pontos dele; ◉ mostra só esse grupo. Cada ponto toma a cor do primeiro grupo a que pertence (de cima para baixo). Os grupos são dinâmicos: um ponto novo que cumpra as condições entra sozinho."),
       ativos: () => P().gruposAtivos(),
-      definirAtivos: (ids) => { P().definirAtivos(ids); aviso(ids.length ? IDIOMA.t("A mostrar {vis} de {n} pontos.", { vis: milhar(P().visivel()), n: milhar(P().total()) }) : IDIOMA.t("A mostrar todos os pontos.")); },
+      definirAtivos: (ids) => P().definirAtivos(ids),
+      mostra: (id) => P().mostraGrupo(id),
+      mudarMostra: (id, on) => { P().mudarGrupo(id, on); dizerVista(); },
       aviso,
       depoisDeGravar: () => P().recarregarGrupos(),
       contagem: () => `à vista: ${milhar(P().visivel())}`,
       aoMudar: (lista) => { grupos = lista; legenda(); },
-      acoes: [{ id: "sel", simbolo: "◎", titulo: IDIOMA.t("Selecionar os pontos do grupo e enquadrá-los"),
-                fazer: (g, nums) => { const n = P().selecionarNums(nums); P().enquadrarNums(nums);
+      acoes: [{ id: "so", simbolo: "◉", titulo: IDIOMA.t("Ver só este grupo (outra vez: voltar ao que estava)"),
+                ligado: (g) => { const a = P().gruposAtivos(); return a.length === 1 && a[0] === g.id; },
+                fazer: (g) => { P().soGrupo(g.id); dizerVista(); } },
+              { id: "sel", simbolo: "◎", titulo: IDIOMA.t("Selecionar os pontos do grupo e enquadrá-los"),
+                fazer: (g, nums) => { if (!P().mostraGrupo(g.id)) P().mudarGrupo(g.id, true);
+                  const n = P().selecionarNums(nums); P().enquadrarNums(nums);
                   aviso(IDIOMA.t("{n} pontos de “{nome}” selecionados. No separador Pontos pode editá-los, exportá-los ou arquivá-los.", { n: milhar(n), nome: g.nome })); } }],
       topo: [{ id: "sel", rotulo: IDIOMA.t("Novo grupo com a seleção"),
                estado: () => { const n = P().selecionadosNums().length; return { ativo: n > 0, rotulo: n ? IDIOMA.t("Novo grupo com a seleção ({n})", { n: milhar(n) }) : IDIOMA.t("Novo grupo com a seleção") }; },
                fazer: async () => {
                  const nums = P().selecionadosNums(); if (!nums.length) return;
-                 const nome = prompt(IDIOMA.t("Nome do grupo com os {n} pontos selecionados:", { n: nums.length }), "Seleção");
+                 const nome = await window.PEDIR.um(IDIOMA.t("Nome do grupo com os {n} pontos selecionados:", { n: nums.length }), "Seleção");
                  if (!nome?.trim()) return;
                  await gestor.gravarNovo({ nome: nome.trim(), incluir: { numeros: comprimir(nums) } });
                } }],

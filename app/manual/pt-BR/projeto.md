@@ -5,6 +5,8 @@ dos pontos e a exportação para o Google Earth. Abre-se pelo Início (abrir um 
 
 ## Geral
 
+O botão amarelo é o próximo passo: importar pontos, abrir no visualizador (há nuvem) ou abrir no Escritório (há pontos).
+
 - **Nuvens de pontos:** a lista das nuvens do projeto, com a origem dos pontos de cada uma. **Acrescentar** adiciona
   uma nuvem já processada; "Tirar do projeto" não exclui a nuvem. **Levar nuvens para a pasta do projeto** move os
   arquivos de `dados\` para a pasta `nuvens` do projeto (com as correções e o refinamento de cada uma).

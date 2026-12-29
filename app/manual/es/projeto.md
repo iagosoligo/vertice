@@ -6,6 +6,9 @@ pestaña Proyecto.
 
 ## General
 
+El botón amarillo es el siguiente paso: importar puntos, abrir en el visualizador (hay nube) o abrir en el Gabinete (hay
+puntos).
+
 - **Nubes de puntos:** la lista de las nubes del proyecto, con el origen de los puntos de cada una. Añadir une una nube
   ya procesada; "Quitar del proyecto" no elimina la nube. **Llevar nubes a la carpeta del proyecto** mueve los archivos
   de `dados\` a la carpeta `nuvens` del proyecto (con las correcciones y el afinado de cada una).

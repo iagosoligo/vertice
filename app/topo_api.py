@@ -182,7 +182,7 @@ def landxml_exportar(pedido):
     try:
         return 200, {"ok": True, **landxml_cmp.exportar(c["pasta"] / f"{c['base']}_landxml.xml", c["nome"], sups, alins)}
     except PermissionError as e:
-        return 409, {"erro": idioma.t("Não foi possível gravar {v}. Está aberto noutro programa?", v=Path(e.filename or '').name)}
+        return 409, {"erro": idioma.t("Não foi possível guardar {v}. Está aberto noutro programa?", v=Path(e.filename or '').name)}
 
 
 def landxml_importar(pedido):
@@ -268,7 +268,7 @@ def comparar_pontos(pedido):
         f = landxml_cmp.gravar_relatorio(r, c["pasta"], c["base"], {"projeto": c["nome"], "grupo": nome_grupo, "superficie": _nome_sup(pid, sid)},
                                          regras.get("config", {}))
     except PermissionError as e:
-        return 409, {"erro": idioma.t("Não foi possível gravar {v}. Está aberto noutro programa?", v=Path(e.filename or '').name)}
+        return 409, {"erro": idioma.t("Não foi possível guardar {v}. Está aberto noutro programa?", v=Path(e.filename or '').name)}
     return 200, {"ok": True, "estatisticas": r["estatisticas"], "linhas": r["linhas"][:300], "ficheiros": f, "grupo": nome_grupo}
 
 
@@ -354,13 +354,13 @@ def exportar(pedido):
             try:
                 r = geometria_dxf.exportar_desenho(desenho, c["pasta"], c["base"], regras.get("config", {}), regras.get("camadas"))
             except PermissionError:
-                return 409, {"erro": idioma.t("Não foi possível gravar o DXF do desenho. Está aberto no CAD?")}
+                return 409, {"erro": idioma.t("Não foi possível guardar o DXF do desenho. Está aberto no CAD?")}
             return 200, {"ok": True, "arquivo": r["arquivo"], "pasta": r["pasta"], "contagem": {"linhas": r["linhas"]}}
         return 400, {"erro": idioma.t("Ainda não há superfície nem desenho para exportar.")}
     try:
         import topo
     except ImportError as e:
-        return 500, {"erro": idioma.t("Falta a biblioteca ezdxf. No Miniforge Prompt, com o ambiente nuvem ativo, corra: pip install ezdxf  ({erro})", erro=e)}
+        return 500, {"erro": idioma.t("Falta uma peça do Vértice ({peca}). Volte a instalar o programa com o instalador.", peca=f"ezdxf: {e}")}
     _, regras = ler_regras()
     regras.pop("_origem", None)
     saida = c["pasta"] / f"{c['base']}_planta.dxf"
@@ -412,7 +412,7 @@ def exportar(pedido):
                 contagem["linhas_cad"] = n
         doc.saveas(saida)
     except PermissionError:
-        return 409, {"erro": idioma.t("Não foi possível gravar {name}. Está aberto no CAD? Feche-o e tente de novo.", name=saida.name)}
+        return 409, {"erro": idioma.t("Não foi possível guardar {name}. Está aberto no CAD? Feche-o e tente de novo.", name=saida.name)}
     except Exception as e:  # mostrar o erro na janela em vez de cair
         return 500, {"erro": idioma.t("Falha ao exportar: {erro}", erro=e)}
     return 200, {"ok": True, "arquivo": saida.name, "pasta": str(saida.parent), "contagem": contagem}
@@ -467,12 +467,12 @@ def exportar_perfil(pedido):
     try:
         import perfis_dxf
     except ImportError as e:
-        return 500, {"erro": idioma.t("Falta a biblioteca ezdxf ({erro}).", erro=e)}
+        return 500, {"erro": idioma.t("Falta uma peça do Vértice ({peca}). Volte a instalar o programa com o instalador.", peca=f"ezdxf: {e}")}
     _, regras = ler_regras()
     try:
         r = perfis_dxf.exportar(P, c["pasta"], c["base"], regras.get("config", {}))
     except PermissionError as e:
-        return 409, {"erro": idioma.t("Não foi possível gravar {v}. Está aberto no CAD? Feche-o e tente de novo.", v=Path(e.filename or '').name)}
+        return 409, {"erro": idioma.t("Não foi possível guardar {v}. Está aberto no CAD? Feche-o e tente de novo.", v=Path(e.filename or '').name)}
     except ValueError as e:
         return 400, {"erro": str(e)}
     return 200, {"ok": True, **r}
@@ -490,7 +490,7 @@ def exportar_rotunda(pedido):
     try:
         return 200, {"ok": True, **rotunda_dxf.exportar(R, c["pasta"], c["base"], regras.get("config", {}))}
     except PermissionError as e:
-        return 409, {"erro": idioma.t("Não foi possível gravar {v}. Está aberto no CAD?", v=Path(e.filename or '').name)}
+        return 409, {"erro": idioma.t("Não foi possível guardar {v}. Está aberto no CAD?", v=Path(e.filename or '').name)}
 
 
 def exportar_geometria(pedido):
@@ -502,7 +502,7 @@ def exportar_geometria(pedido):
     try:
         return 200, {"ok": True, **geometria_dxf.exportar(pedido, c["pasta"], c["base"], regras.get("config", {}))}
     except PermissionError as e:
-        return 409, {"erro": idioma.t("Não foi possível gravar {v}. Está aberto no CAD?", v=Path(e.filename or '').name)}
+        return 409, {"erro": idioma.t("Não foi possível guardar {v}. Está aberto no CAD?", v=Path(e.filename or '').name)}
 
 
 # ---------- Ortofoto por baixo da triangulação ----------
@@ -524,7 +524,7 @@ def _gdal():
 
 
 def _sem_gdal_topo():
-    return 500, {"erro": idioma.t("Falta o GDAL para Python. No Miniforge Prompt corra: conda install -n nuvem -c conda-forge gdal")}
+    return 500, {"erro": idioma.t("Falta uma peça do Vértice ({peca}). Volte a instalar o programa com o instalador.", peca="GDAL")}
 
 
 def _abrir(gdal, caminho):
@@ -713,7 +713,7 @@ def ler_blocos_dxf(caminho):
         from ezdxf import path as ezpath
         from ezdxf import recover
     except ImportError:
-        return 500, {"erro": idioma.t("Falta a biblioteca ezdxf. No Miniforge Prompt: pip install ezdxf")}
+        return 500, {"erro": idioma.t("Falta uma peça do Vértice ({peca}). Volte a instalar o programa com o instalador.", peca="ezdxf")}
     try:
         doc, _ = recover.readfile(caminho)
     except Exception as e:
@@ -803,7 +803,7 @@ def ler_blocos_dxf(caminho):
             caixa = _caixa(elementos)
             blocos.append({"nome": nome, "elementos": elementos, "caixa": caixa, "avisos": sorted(avisos)})
     if not blocos:
-        return 400, {"erro": idioma.t("Não encontrei blocos com desenho neste DXF. Confirme que os símbolos estão definidos como blocos (comando BLOCK) antes de gravar.")}
+        return 400, {"erro": idioma.t("Não encontrei blocos com desenho neste DXF. Confirme que os símbolos estão definidos como blocos (comando BLOCK) antes de guardar.")}
     return 200, {"arquivo": Path(caminho).name, "blocos": sorted(blocos, key=lambda b: b["nome"].lower())}
 
 

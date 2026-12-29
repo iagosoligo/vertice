@@ -413,7 +413,7 @@ def html_para_pdf(arq_html, arq_pdf):
         try:
             shutil.copyfile(saida, arq_pdf)
         except OSError as e:
-            return t("não consegui gravar o PDF (está aberto?): {erro}", erro=e)
+            return t("não consegui guardar o PDF (está aberto?): {erro}", erro=e)
     return ""
 
 
@@ -426,16 +426,16 @@ def gerar_relatorio(pedido):
     projeto = r["projeto"]
     bloco = next((b for b in projeto["blocos"] if b["id"] == pedido.get("bloco")), None)
     if not bloco:
-        return 404, {"erro": idioma.t("Bloco não encontrado no projeto gravado: grave primeiro.")}
+        return 404, {"erro": idioma.t("Bloco não encontrado no projeto guardado: guarde primeiro.")}
     if not bloco.get("pasta") or not (pasta / bloco["pasta"]).is_dir():
-        return 409, {"erro": idioma.t("A pasta do bloco ainda não existe: grave o projeto primeiro.")}
+        return 409, {"erro": idioma.t("A pasta do bloco ainda não existe: guarde o projeto primeiro.")}
     destino = pasta / bloco["pasta"]
     nome_html, nome_pdf = nomes_relatorio(voos.nome_bloco(bloco))
     try:
         texto = html_relatorio(projeto, bloco, pedido.get("imagens"))
         voos.caminho_longo_voos(destino / nome_html).write_text(texto, encoding="utf-8")
     except OSError as e:
-        return 500, {"erro": idioma.t("Não consegui gravar o relatório: {erro}", erro=e)}
+        return 500, {"erro": idioma.t("Não consegui guardar o relatório: {erro}", erro=e)}
     resposta = {"ok": True, "html": f"{bloco['pasta']}/{nome_html}", "pdf": "", "aviso": ""}
     if pedido.get("pdf", True):
         motivo = html_para_pdf(destino / nome_html, destino / nome_pdf)

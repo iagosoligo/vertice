@@ -309,7 +309,7 @@
         }),
       });
       d = await r.json();
-    } catch (e) { estado(IDIOMA.t("Não foi possível falar com o servidor.")); return; }
+    } catch (e) { estado(IDIOMA.t("O Vértice não respondeu. Feche o programa e volte a abri-lo.")); return; }
     if (meu !== st.pedido) return;
     if (!r.ok) { estado(d.erro || IDIOMA.t("Erro ao calcular.")); return; }
     if (!d.total) { st.dados = null; estado(IDIOMA.t("Não há pontos nesta zona.")); desenhar(); return; }
@@ -638,7 +638,7 @@
       st.alterado = false; listaCorrecoes();
       rodape(IDIOMA.t("Correções guardadas ({n}). No 3D, o painel \"Corrigir classificação\" mostra-as depois de recarregar a página.", { n: d.total }));
       return true;
-    } catch (e) { rodape(IDIOMA.t("Não foi possível guardar: o servidor está ligado?")); return false; }
+    } catch (e) { rodape(IDIOMA.t("Não foi possível guardar: o Vértice não respondeu. Feche o programa e volte a abri-lo.")); return false; }
   }
   async function aplicarNuvemToda() {
     if (st.alterado && !(await guardarCorrecoes())) return;
@@ -653,7 +653,7 @@
       if (!r.ok) { el("af-aplicar-nota").textContent = d.erro || IDIOMA.t("Não foi possível iniciar."); return; }
       el("af-aplicar-nota").innerHTML = IDIOMA.t("A afinar a nuvem toda. Acompanhe na {pagina}; quando terminar, recarregue esta página para ver a nuvem nova.",
         { pagina: `<a href="/app/inicio.html" style="color:#f2c200">${IDIOMA.t("página inicial")}</a>` });
-    } catch (e) { el("af-aplicar-nota").textContent = IDIOMA.t("Não foi possível falar com o servidor."); }
+    } catch (e) { el("af-aplicar-nota").textContent = IDIOMA.t("O Vértice não respondeu. Feche o programa e volte a abri-lo."); }
   }
 
   // ================================================================ utilidades

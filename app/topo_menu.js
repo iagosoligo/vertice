@@ -201,7 +201,7 @@
   async function criarGrupo() {
     const nums = window.SELPONTOS.selecionados().map((p) => p.num); if (!nums.length) return;
     const gs = await lerGrupos();
-    const nome = prompt(IDIOMA.t("Nome do grupo novo ({nums} pontos):", { nums: nfmt(nums.length) }), IDIOMA.t("Grupo {n}", { n: gs.length + 1 }))?.trim(); if (!nome) return;
+    const nome = (await window.PEDIR.um(IDIOMA.t("Nome do grupo novo ({nums} pontos):", { nums: nfmt(nums.length) }), IDIOMA.t("Grupo {n}", { n: gs.length + 1 })))?.trim(); if (!nome) return;
     if (gs.some((x) => x.nome.toLowerCase() === nome.toLowerCase())) { mensagem(IDIOMA.t("Já há um grupo “{nome}”.", { nome }), "erro"); return; }
     gs.push({ id: novoId(gs), nome, incluir: { numeros: comprimir(nums) }, excluir: {} });
     await gravarGrupos(gs, IDIOMA.t("Grupo “{nome}” criado com {n} pontos.", { nome, n: nfmt(nums.length) }));
@@ -214,7 +214,7 @@
     const lista = (fn) => gs.length ? gs.map((g) => ({ rot: g.nome, acao: () => fn(g.id) })) : [{ cab: IDIOMA.t("(não há grupos)") }];
     return [
       { cab: n === 1 ? IDIOMA.t("1 ponto selecionado") : IDIOMA.t("{n} pontos selecionados", { n: nfmt(n) }) },
-      { rot: IDIOMA.t("Adicionar ao grupo"), sub: [...lista(adicionarAoGrupo), { sep: true }, { rot: IDIOMA.t("Novo grupo com a seleção…"), acao: criarGrupo }] },
+      { rot: IDIOMA.t("Acrescentar ao grupo"), sub: [...lista(adicionarAoGrupo), { sep: true }, { rot: IDIOMA.t("Novo grupo com a seleção…"), acao: criarGrupo }] },
       { rot: IDIOMA.t("Tirar do grupo"), sub: lista(tirarDoGrupo), desligado: !gs.length },
       { rot: IDIOMA.t("Criar grupo com a seleção…"), acao: criarGrupo },
       { sep: true },
@@ -222,7 +222,7 @@
       { rot: IDIOMA.t("Inverter a seleção"), titulo: IDIOMA.t("Ficam selecionados os outros pontos à vista"), acao: () => SP.inverter() },
       { rot: IDIOMA.t("Limpar a seleção"), acao: () => SP.limpar() },
       { sep: true },
-      { rot: IDIOMA.t("Apagar…"), perigo: true, acao: () => SP.apagar() },
+      { rot: IDIOMA.t("Apagar"), perigo: true, acao: () => SP.apagar() },
     ];
   }, { ordem: 20 });
   /* ---------------------------------------------------------------- opções: polilinhas fechadas selecionadas */
@@ -234,10 +234,10 @@
     return [
       { cab: k === 1 ? IDIOMA.t("1 polilinha fechada") : IDIOMA.t("{n} polilinhas fechadas", { n: k }) },
       { rot: IDIOMA.t("Pontos dentro"), sub: [{ rot: IDIOMA.t("Selecionar"), acao: () => SP.dentroDasLinhas("novo") }, { rot: IDIOMA.t("Juntar à seleção"), acao: () => SP.dentroDasLinhas("juntar") }] },
-      { rot: IDIOMA.t("Apagar os pontos fora…"), perigo: true, titulo: IDIOMA.t("Fica só com os pontos à vista dentro destas áreas (pede confirmação; Repor volta a pô-los)"),
-        acao: async () => { SP.dentroDasLinhas("novo"); SP.inverter(); if (!SP.n()) { mensagem(k === 1 ? IDIOMA.t("Não há pontos à vista fora da área.") : IDIOMA.t("Não há pontos à vista fora das {k} áreas.", { k })); return; } await SP.apagar((t) => k === 1 ? IDIOMA.t("Apagar os {t} pontos fora da área?", { t }) : IDIOMA.t("Apagar os {t} pontos fora das {k} áreas?", { t, k })); } },
-      { rot: IDIOMA.t("Apagar os pontos dentro…"), perigo: true, titulo: IDIOMA.t("Apaga os pontos à vista dentro destas áreas (pede confirmação; Repor volta a pô-los)"),
-        acao: async () => { SP.dentroDasLinhas("novo"); if (!SP.n()) { mensagem(k === 1 ? IDIOMA.t("Não há pontos à vista dentro da área.") : IDIOMA.t("Não há pontos à vista dentro das {k} áreas.", { k })); return; } await SP.apagar((t) => k === 1 ? IDIOMA.t("Apagar os {t} pontos dentro da área?", { t }) : IDIOMA.t("Apagar os {t} pontos dentro das {k} áreas?", { t, k })); } },
+      { rot: IDIOMA.t("Apagar os pontos fora"), perigo: true, titulo: IDIOMA.t("Fica só com os pontos à vista dentro destas áreas (Ctrl+Z repõe-os)"),
+        acao: async () => { SP.dentroDasLinhas("novo"); SP.inverter(); if (!SP.n()) { mensagem(k === 1 ? IDIOMA.t("Não há pontos à vista fora da área.") : IDIOMA.t("Não há pontos à vista fora das {k} áreas.", { k })); return; } await SP.apagar(); } },
+      { rot: IDIOMA.t("Apagar os pontos dentro"), perigo: true, titulo: IDIOMA.t("Apaga os pontos à vista dentro destas áreas (Ctrl+Z repõe-os)"),
+        acao: async () => { SP.dentroDasLinhas("novo"); if (!SP.n()) { mensagem(k === 1 ? IDIOMA.t("Não há pontos à vista dentro da área.") : IDIOMA.t("Não há pontos à vista dentro das {k} áreas.", { k })); return; } await SP.apagar(); } },
     ];
   }, { ordem: 30 });
 

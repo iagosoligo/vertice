@@ -172,6 +172,7 @@
   </div>
 </header>
 <script src="/app/barra.js"></script>
+<script src="/app/escolha.js"></script>
 
 <main>
   <div id="vista">
@@ -441,7 +442,7 @@
             <div class="campo"><label for="csv-repetidos">Números que já existem no projeto</label>
               <select id="csv-repetidos"><option value="ignorar">Ignorar o do CSV</option><option value="substituir">Substituir o que existe</option>
                 <option value="renumerar">Renumerar o do CSV</option></select></div>
-            <label class="caixa-sel"><input type="checkbox" id="csv-juntar" checked> Juntar logo ao voo os que caem nas fotos, como</label>
+            <label class="caixa-sel"><input type="checkbox" id="csv-juntar" checked> Acrescentar logo ao voo os que caem nas fotos, como</label>
             <select id="csv-papel" style="margin:0 0 6px 24px"><option value="apoio">apoio</option><option value="verificacao">verificação</option></select>
             <p class="nota" id="csv-previa"></p>
             <div class="linha-bts" style="margin-top:4px">
@@ -461,8 +462,8 @@
           <div id="ap-escolha" class="lista-ap"></div>
           <p class="nota" style="margin:6px 0 0">Também pode clicar nos pontos cinzentos do mapa para os escolher.</p>
           <div class="linha-bts">
-            <button id="ap-juntar-apoio" disabled>Juntar como apoio</button>
-            <button id="ap-juntar-verif" disabled>Juntar como verificação</button>
+            <button id="ap-juntar-apoio" disabled>Acrescentar como apoio</button>
+            <button id="ap-juntar-verif" disabled>Acrescentar como verificação</button>
           </div>
         </section>
         <section>
@@ -558,11 +559,11 @@
       </div>
     </div>
     <div class="rail" role="tablist" aria-orientation="vertical" data-subabas="foto" data-recolher="#lateral">
-      <button role="tab" data-aba="planear"><svg viewBox="0 0 24 24"><path d="M3 17l5-3 4 3 5-4 4 2"/><path d="M12 3v6"/><path d="M9 6h6"/><circle cx="12" cy="11" r="1.6"/></svg>Planear</button>
       <button role="tab" data-aba="voos"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><circle cx="12" cy="12.5" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/></svg>Voos</button>
       <button role="tab" data-aba="apoio"><svg viewBox="0 0 24 24"><path d="M12 3l9 17H3z"/><circle cx="12" cy="14" r="1.5"/></svg>Apoio</button>
       <button role="tab" data-aba="processar"><svg viewBox="0 0 24 24"><path d="M7 4l12 8-12 8z"/></svg>Processar</button>
       <button role="tab" data-aba="resultados"><svg viewBox="0 0 24 24"><path d="M4 18l5-6 4 3 7-9"/><path d="M4 4v16h16"/></svg>Resultados</button>
+      <button role="tab" data-aba="planear"><svg viewBox="0 0 24 24"><path d="M3 17l5-3 4 3 5-4 4 2"/><path d="M12 3v6"/><path d="M9 6h6"/><circle cx="12" cy="11" r="1.6"/></svg>Planear</button>
     </div>
   </aside>
 </main>

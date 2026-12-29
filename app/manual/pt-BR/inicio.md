@@ -4,6 +4,8 @@ O Início é a primeira página do Vértice. Aqui ficam os **projetos** (uma obr
 e as **nuvens de pontos** já processadas. As abas de cima levam ao resto do programa; as que precisam de um projeto
 ficam cinza até você abrir um.
 
+À vista ficam as páginas do dia a dia; as outras estão no menu **Mais**. O alfinete ao lado de cada uma a fixa na barra.
+
 ## Criar um projeto
 
 1. Clique em **Novo projeto**.

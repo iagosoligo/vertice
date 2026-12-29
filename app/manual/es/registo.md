@@ -11,6 +11,9 @@ las nubes visibles en un grupo nuevo; también se pueden arrastrar nubes y grupo
 abajo arriba: primero los bloques de lecturas, después el grupo que los une y, por último, la georreferenciación. El
 **ancla** (⚓) queda fija en los métodos internos.
 
+**Deshacer** y **Rehacer** están arriba (Ctrl+Z y Ctrl+Y); en Trayectoria valen para sus puntos. El marcado empieza apagado: la
+tecla P lo enciende.
+
 ## Registrar un grupo
 
 Elija el método y pulse **Registrar**. Solo se mueve lo que está dentro del grupo.

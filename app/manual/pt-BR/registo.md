@@ -11,6 +11,9 @@ as nuvens visíveis num grupo novo; também se arrastam nuvens e grupos para den
 para cima: primeiro os blocos de leituras, depois o grupo que os junta e, por fim, o georreferenciamento. A **âncora**
 (⚓) fica fixa nos métodos internos.
 
+**Desfazer** e **Refazer** ficam em cima (Ctrl+Z e Ctrl+Y); na Trajetória valem para os pontos dela. A marcação começa desligada: a
+tecla P liga.
+
 ## Registrar um grupo
 
 Escolha o método e clique em **Registrar**. Só mexe o que está dentro do grupo.

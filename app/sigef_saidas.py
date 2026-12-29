@@ -489,7 +489,7 @@ def exportar(pedido):
         try:
             feitos.append(str(gerar_ods(imovel, parcelas, pasta / nome_ods)))
         except PermissionError:
-            return 409, {"erro": idioma.t("Não consegui gravar a planilha: está aberta noutro programa?")}
+            return 409, {"erro": idioma.t("Não consegui salvar a planilha: está aberta noutro programa?")}
     if pedido.get("memorial", True):
         import perfil
         import voos_relatorio
@@ -558,7 +558,7 @@ def exportar(pedido):
                 info = sigef_planta.gerar(pid, imovel, p, pasta / nome, varias, pdf=pedido.get("pdf", True),
                                           servidoes=[sv for sv in servs_planta if sv.get("parcela") in ids_g])
             except PermissionError:
-                return 409, {"erro": idioma.t("Não consegui gravar {nome}: está aberta no CAD?", nome=nome)}
+                return 409, {"erro": idioma.t("Não consegui salvar {nome}: está aberta no CAD?", nome=nome)}
             feitos.append(str(pasta / nome))
             if info.get("pdf"):
                 feitos.append(info["pdf"])

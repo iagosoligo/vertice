@@ -14,6 +14,7 @@
   const st = {
     tipo: null,             // "perfil" | "caixa"
     a: null, b: null,       // extremos do eixo (coordenadas reais)
+    meio: [],               // vértices entre A e B, num perfil por polilinha
     largura: 0.5,
     comprimento: 6,
     vista: "corte",         // "corte" | "planta"
@@ -22,6 +23,7 @@
     dados: null,            // fatia recebida
     medida: null,           // eixo desenhado no 3D
     escala: 50, cx: 0, cy: 0,
+    planta: null,           // última fachada ou corte gerado para o CAD: { nome, linhas }
     candidato: -1,
     rato: null,
     pega: null,             // "a" | "b": ponta do eixo debaixo do rato
@@ -30,6 +32,8 @@
   let definir = null;       // { tipo, cliques: [] } enquanto se define no 3D
   let temporizador = null;
   let pedidoAtual = 0;
+  let extra = null;         // outra ferramenta a desenhar por cima do perfil (pilhas.js); ver corte.extra
+  const avisar = () => window.dispatchEvent(new Event("corte:mudou"));
 
   function esperar() {
     if (window.viewer && window.Potree && window.picker && document.getElementById("pj-bloco")) {
@@ -42,16 +46,24 @@
 
   window.corte = {
     // Abre o perfil ao longo de a→b com a largura dada (usado pela caixa 3D)
-    abrirPerfil(a, b, largura) {
+    abrirPerfil(a, b, largura, meio) {
       cancelarDefinicao();
       st.tipo = "perfil";
       st.largura = limitar(largura, 0.05, 20, st.largura);
       el("ct-largura").value = st.largura;
-      definirEixo(a, b);
+      definirEixo(a, b, meio);
     },
+    planta: () => st.planta,   // para os testes
+    // Para as ferramentas que desenham por cima do perfil (pilhas.js). O que a janela tem agora, e um objeto com
+    // desenhar(ctx, dpr), ocupa(), premir(p, e), mover(p, e), largar(e), clicar(p, e), sair() e texto(i), ou null. O evento
+    // "corte:mudou" avisa que o perfil foi lido de novo, invertido ou fechado.
+    estado: () => ({ a: st.a, b: st.b, meio: st.meio, largura: st.largura, vista: st.vista, dados: st.dados, candidato: st.candidato, aberto: !el("ct-janela").hidden }),
+    extra(o) { extra = o; desenhar(); },
+    paraTela, paraMundo, desenhar, rodape, deslocarMetros,
+    porVista(v) { if (st.vista !== v) { st.vista = el("ct-vista").value = v; calcularVista(true); desenhar(); } },
     // O eixo do perfil aberto (para o corte horizontal o desenhar), ou null
     eixo() {
-      return st.a && st.b && !el("ct-janela").hidden ? { a: { ...st.a }, b: { ...st.b }, largura: st.largura } : null;
+      return st.a && st.b && !el("ct-janela").hidden ? { a: { ...st.a }, b: { ...st.b }, meio: st.meio.map((p) => ({ ...p })), largura: st.largura } : null;
     },
   };
 
@@ -86,12 +98,14 @@
         <button id="ct-perfil" title="${IDIOMA.t("Clique em dois pontos para definir a linha do perfil")}">${IDIOMA.t("Desenhar perfil")}</button>
         <label>${IDIOMA.t("Largura (m)")}<input id="ct-largura" type="number" min="0.05" max="20" step="0.05" value="${st.largura}"></label>
       </div>
+      <button id="ct-polilinha" style="width:100%;margin-top:6px" title="${IDIOMA.t("Para uma pilha, um muro ou uma margem em curva: o perfil segue a polilinha, desenrolado")}">${IDIOMA.t("Perfil por polilinha")}</button>
       <p id="ct-ajuda">${IDIOMA.t("Abre uma janela com a fatia da nuvem em resolução total, para pickar com precisão.")}</p>`;
     const depois = document.getElementById("cr-bloco") || document.getElementById("cm-bloco") ||
       document.getElementById("pj-bloco");
     depois.after(bloco);
 
     el("ct-perfil").addEventListener("click", () => comecarDefinicao("perfil"));
+    el("ct-polilinha").addEventListener("click", () => comecarDefinicao("polilinha"));
     el("ct-largura").addEventListener("change", (e) => {
       st.largura = limitar(Number(e.target.value), 0.05, 20, 0.5);
       e.target.value = st.largura;
@@ -104,8 +118,10 @@
     cancelarDefinicao();
     definir = { tipo, cliques: [] };
     window.pickerPausado = true;
-    el("ct-perfil").classList.add("ct-ativo");
-    el("ct-ajuda").textContent = tipo === "perfil"
+    el(tipo === "polilinha" ? "ct-polilinha" : "ct-perfil").classList.add("ct-ativo");
+    el("ct-ajuda").textContent = tipo === "polilinha"
+      ? IDIOMA.t("Clique nos vértices ao longo do eixo. Enter ou botão direito acaba, Backspace tira o último, Esc cancela.")
+      : tipo === "perfil"
       ? IDIOMA.t("Clique no início e no fim da linha do perfil. Esc cancela.")
       : IDIOMA.t("Clique no centro da caixa. Esc cancela.");
     const tela = viewer.renderer.domElement;
@@ -123,7 +139,7 @@
     if (definir.marca) viewer.scene.removeMeasurement(definir.marca);
     definir = null;
     window.pickerPausado = false;
-    el("ct-perfil").classList.remove("ct-ativo");
+    el("ct-perfil").classList.remove("ct-ativo"); el("ct-polilinha").classList.remove("ct-ativo");
     el("ct-ajuda").textContent = IDIOMA.t("Abre uma janela com a fatia da nuvem em resolução total, para pickar com precisão.");
   }
 
@@ -131,19 +147,34 @@
     if (e.key === "Escape") {
       e.preventDefault();
       cancelarDefinicao();
+    } else if (definir && definir.tipo === "polilinha" && !e.target.closest?.("input, textarea, select")) {
+      if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); acabarPolilinha(); }
+      else if (e.key === "Backspace" && definir.cliques.length) { e.preventDefault(); definir.cliques.pop(); marcarPolilinha(); }
     }
+  }
+  function marcarPolilinha() {
+    if (definir.marca) viewer.scene.removeMeasurement(definir.marca);
+    definir.marca = definir.cliques.length ? novaMedida(definir.cliques) : null;
+  }
+  function acabarPolilinha() {
+    const P = definir.cliques.filter((p, i, l) => !i || Math.hypot(p.x - l[i - 1].x, p.y - l[i - 1].y) >= 0.05);
+    if (P.length < 2) { el("ct-ajuda").textContent = IDIOMA.t("A polilinha precisa de pelo menos dois vértices."); return; }
+    st.tipo = "perfil";
+    cancelarDefinicao();
+    definirEixo(P[0], P[P.length - 1], P.slice(1, -1));
   }
 
   let inicio3D = null;
   function aoPremir3D(e) {
-    if (e.button === 0) inicio3D = { x: e.clientX, y: e.clientY };
+    if (e.button === 0 || (e.button === 2 && definir && definir.tipo === "polilinha")) inicio3D = { x: e.clientX, y: e.clientY };
   }
 
   function aoClicar3D(e) {
-    if (e.button !== 0 || !inicio3D || !definir) return;
+    if (!inicio3D || !definir || (e.button !== 0 && !(e.button === 2 && definir.tipo === "polilinha"))) return;
     const moveu = Math.hypot(e.clientX - inicio3D.x, e.clientY - inicio3D.y);
     inicio3D = null;
     if (moveu > 4) return; // foi navegação
+    if (e.button === 2) { acabarPolilinha(); return; }
     const rect = viewer.renderer.domElement.getBoundingClientRect();
     const hit = Potree.Utils.getMousePointCloudIntersection(
       { x: e.clientX - rect.left, y: e.clientY - rect.top },
@@ -170,6 +201,7 @@
       return;
     }
     definir.cliques.push(p);
+    if (definir.tipo === "polilinha") { marcarPolilinha(); return; }
     if (definir.cliques.length === 1) {
       definir.marca = novaMedida([p]);
       el("ct-ajuda").textContent = IDIOMA.t("Agora clique no fim da linha. Esc cancela.");
@@ -182,9 +214,10 @@
     }
   }
 
-  function definirEixo(a, b) {
+  function definirEixo(a, b, meio) {
     st.a = a;
     st.b = b;
+    st.meio = meio || [];
     desenharEixo3D();
     abrirJanela();
     carregar(true);
@@ -192,12 +225,11 @@
 
   function desenharEixo3D() {
     if (st.medida) viewer.scene.removeMeasurement(st.medida);
-    st.medida = novaMedida([st.a, st.b]);
+    st.medida = novaMedida(EIXO_GEO.pontos(st));
     // Arrastar as pontas do eixo no 3D move a fatia
     st.medida.addEventListener("marker_moved", () => {
-      const [pa, pb] = st.medida.points.map((q) => q.position);
-      st.a = { x: pa.x, y: pa.y, z: pa.z };
-      st.b = { x: pb.x, y: pb.y, z: pb.z };
+      const P = st.medida.points.map(({ position: q }) => ({ x: q.x, y: q.y, z: q.z }));
+      st.a = P[0]; st.b = P[P.length - 1]; st.meio = P.slice(1, -1);
       carregarDepois();
     });
   }
@@ -210,7 +242,7 @@
     m.showArea = false;
     m.showCoordinates = false;
     m.showAngles = false;
-    m.maxMarkers = 2;
+    m.maxMarkers = Math.max(2, pontos.length);
     if (m.color && m.color.constructor) m.color = new m.color.constructor("#4fc3f7");
     const V = viewer.scene.getActiveCamera().position.constructor;
     pontos.forEach((p) => m.addMarker(new V(p.x, p.y, p.z)));
@@ -243,8 +275,9 @@
     function pontaPerto3D(e) {
       if (!st.medida || !st.a || !st.b) return -1;
       const c = camara(), r = tela.getBoundingClientRect(), Vec = V();
-      for (const k of [0, 1]) {
-        const P = k ? st.b : st.a, v = new Vec(P.x, P.y, P.z).project(c);
+      const todos = EIXO_GEO.pontos(st);
+      for (let k = 0; k < todos.length; k++) {
+        const P = todos[k], v = new Vec(P.x, P.y, P.z).project(c);
         const sx = r.left + (v.x + 1) / 2 * r.width, sy = r.top + (1 - v.y) / 2 * r.height;
         if (Math.hypot(sx - e.clientX, sy - e.clientY) <= 14) return k;
       }
@@ -262,7 +295,7 @@
       if (k < 0) return;
       ativo = { k };
       e.stopPropagation(); e.preventDefault();
-      rodape(`A mover o ${k ? "fim (B)" : "início (A)"} do perfil…`);
+      rodape(k > 0 && k <= st.meio.length ? IDIOMA.t("A mover um vértice do perfil…") : `A mover o ${k ? "fim (B)" : "início (A)"} do perfil…`);
     }, true);
     window.addEventListener("mousemove", (e) => {
       if (!ativo) {
@@ -272,11 +305,11 @@
         }
         return;
       }
-      const P = ativo.k ? st.b : st.a, q = noPlano(e, P.z);
+      const k = ativo.k, P = EIXO_GEO.pontos(st)[k], q = noPlano(e, P.z);
       if (!q) return;
       const novo = { x: q.x, y: q.y, z: P.z };
-      if (ativo.k) st.b = novo; else st.a = novo;
-      mover(ativo.k, novo);
+      if (!k) st.a = novo; else if (k > st.meio.length) st.b = novo; else st.meio[k - 1] = novo;
+      mover(k, novo);
       e.stopPropagation();
     }, true);
     window.addEventListener("mouseup", (e) => {
@@ -290,7 +323,9 @@
   }
 
   // ---------- Geometria da fatia ----------
+  // Num perfil por polilinha, L é o comprimento todo; as contas dos pontos fazem-se com o EIXO_GEO.projetor
   function eixo() {
+    if (st.meio.length) return { u: null, n: null, L: EIXO_GEO.comprimento(st) };
     const dx = st.b.x - st.a.x, dy = st.b.y - st.a.y;
     const L = Math.hypot(dx, dy) || 1;
     const u = { x: dx / L, y: dy / L };   // ao longo do eixo
@@ -309,9 +344,15 @@
     ];
   }
 
-  function deslocar(sentido) {
+  function deslocar(sentido) { deslocarMetros(st.largura * sentido); }
+  function deslocarMetros(d) {
+    if (st.meio.length) {
+      const e = EIXO_GEO.paralelo(st, d);
+      st.a = e.a; st.b = e.b; st.meio = e.meio;
+      desenharEixo3D(); carregar(false);
+      return;
+    }
     const { n } = eixo();
-    const d = st.largura * sentido;
     st.a = { ...st.a, x: st.a.x + n.x * d, y: st.a.y + n.y * d };
     st.b = { ...st.b, x: st.b.x + n.x * d, y: st.b.y + n.y * d };
     desenharEixo3D();
@@ -320,8 +361,10 @@
 
   function inverter() {
     [st.a, st.b] = [st.b, st.a];
+    st.meio.reverse();
     desenharEixo3D();
     calcularVista(true);
+    avisar();
     desenhar();
   }
 
@@ -344,11 +387,12 @@
       r = await fetch("/api/fatia", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nuvens, poligono: poligono(), max_pontos: MAX_PONTOS }),
+        body: JSON.stringify(st.meio.length ? { nuvens, eixo: EIXO_GEO.pontos(st).map((p) => [p.x, p.y]), largura: st.largura, max_pontos: MAX_PONTOS }
+          : { nuvens, poligono: poligono(), max_pontos: MAX_PONTOS }),
       });
       dados = await r.json();
     } catch (e) {
-      rodape(IDIOMA.t("Não foi possível ler a fatia. O servidor está ligado?"));
+      rodape(IDIOMA.t("Não foi possível ler a fatia. Tente de novo; se continuar, feche o Vértice e volte a abri-lo."));
       return;
     }
     if (meu !== pedidoAtual) return; // chegou um pedido mais recente
@@ -358,6 +402,7 @@
     }
     if (!dados.total) {
       st.dados = null;
+      avisar();
       desenhar();
       rodape(IDIOMA.t("Nenhum ponto nesta fatia."));
       return;
@@ -365,6 +410,7 @@
     st.dados = descodificar(dados);
     calcularVista(enquadrar || !st.jaEnquadrado);
     st.jaEnquadrado = true;
+    avisar();
     desenhar();
     rodape(resumo());
   }
@@ -394,14 +440,14 @@
     if (!D) return;
     const { u, n } = eixo();
     const [ox, oy, oz] = D.origem;
-    const ax = st.a.x - ox, ay = st.a.y - oy;
+    const ax = st.a.x - ox, ay = st.a.y - oy, curva = st.meio.length ? EIXO_GEO.projetor(st) : null;
     D.u = new Float32Array(D.n);
     D.v = new Float32Array(D.n);
     const prof = new Float32Array(D.n);
     for (let i = 0; i < D.n; i++) {
       const px = D.xyz[3 * i] - ax, py = D.xyz[3 * i + 1] - ay, pz = D.xyz[3 * i + 2];
-      const s = px * u.x + py * u.y;      // estação ao longo do eixo
-      const o = px * n.x + py * n.y;      // afastamento lateral
+      const [s, o] = curva ? curva(px + st.a.x, py + st.a.y)
+        : [px * u.x + py * u.y, px * n.x + py * n.y];      // distância ao longo do eixo e afastamento lateral
       D.u[i] = s;
       if (st.vista === "corte") {
         D.v[i] = pz;
@@ -451,6 +497,11 @@
       #ct-janela select, #ct-janela button { font: inherit; font-size: 12px; color: #e6e8ea; background: #2a3138;
         border: 1px solid #3a434b; border-radius: 4px; padding: 3px 6px; cursor: pointer; }
       #ct-janela button:hover { border-color: #9aa3ab; }
+      #ct-exportar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 8px; background: #1c2126; border-bottom: 1px solid #3a434b; font-size: 12px; }
+      #ct-exportar[hidden] { display: none; }
+      #ct-exportar label { color: #aab2ba; margin: 0; }
+      #ct-exportar input[type=text] { width: 130px; font: inherit; color: #e6e8ea; background: #12161a; border: 1px solid #3a434b; border-radius: 4px; padding: 3px 6px; }
+      #ct-exportar p { flex-basis: 100%; margin: 0; color: #9aa3ab; }
       #ct-area { position: relative; flex: 1; min-height: 0; }
       #ct-tela { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; display: block; }
       #ct-rodape { padding: 4px 8px; color: #9aa3ab; font-size: 12px; border-top: 1px solid #3a434b;
@@ -462,7 +513,7 @@
     j.innerHTML = `
       <div id="ct-cabecalho">
         <strong id="ct-titulo">${IDIOMA.t("Perfil")}</strong>
-        <select id="ct-vista" title="${IDIOMA.t("Vista")}"><option value="corte">${IDIOMA.t("Corte")}</option><option value="planta">${IDIOMA.t("Planta")}</option></select>
+        <select id="ct-vista" title="${IDIOMA.t("Vista")}"><option value="corte">${IDIOMA.t("Corte|vista do perfil")}</option><option value="planta">${IDIOMA.t("Planta")}</option></select>
         <select id="ct-cor" title="${IDIOMA.t("Cor")}"><option value="rgba">${IDIOMA.t("RGB")}</option><option value="classe">${IDIOMA.t("Classe")}</option></select>
         <select id="ct-modo" title="${IDIOMA.t("Como escolher o ponto ao clicar")}">
           <option value="proximo">${IDIOMA.t("Pick: próximo")}</option>
@@ -473,8 +524,19 @@
         <button id="ct-recuar" title="${IDIOMA.t("Recuar a fatia uma largura")}">◀</button>
         <button id="ct-avancar" title="${IDIOMA.t("Avançar a fatia uma largura")}">▶</button>
         <button id="ct-inverter" title="${IDIOMA.t("Ver do outro lado")}">⇄</button>
+        <button id="ct-cad" title="${IDIOMA.t("Guardar a fachada ou o corte como imagem à escala e DXF")}" aria-expanded="false">${IDIOMA.t("Para o CAD…")}</button>
         <button id="ct-enquadrar" title="${IDIOMA.t("Enquadrar")}">⤢</button>
         <button id="ct-fechar" title="${IDIOMA.t("Fechar")}">✕</button>
+      </div>
+      <div id="ct-exportar" hidden>
+        <label>${IDIOMA.t("O quê")} <select id="ct-ex-tipo"><option value="fachada">${IDIOMA.t("Fachada (vista de frente)")}</option><option value="corte">${IDIOMA.t("Corte (o que a fatia atravessa)")}</option></select></label>
+        <label>${IDIOMA.t("Área")} <select id="ct-ex-area"><option value="tudo">${IDIOMA.t("O perfil todo")}</option><option value="vista">${IDIOMA.t("Só o que se vê na janela")}</option></select></label>
+        <label>${IDIOMA.t("Píxel")} <select id="ct-ex-pixel"><option value="0.005">5 mm</option><option value="0.01" selected>1 cm</option><option value="0.02">2 cm</option><option value="0.05">5 cm</option></select></label>
+        <label>${IDIOMA.t("Cor")} <select id="ct-ex-cor"><option value="rgb">${IDIOMA.t("Cor real")}</option><option value="intensidade">${IDIOMA.t("Intensidade")}</option><option value="altura">${IDIOMA.t("Profundidade")}</option><option value="pb">${IDIOMA.t("Preto sobre branco")}</option></select></label>
+        <label><input type="checkbox" id="ct-ex-linhas" checked> ${IDIOMA.t("Desenhar as linhas")}</label>
+        <input id="ct-ex-nome" type="text" maxlength="60" placeholder="${IDIOMA.t("Nome (opcional)")}" aria-label="${IDIOMA.t("Nome (opcional)")}">
+        <button id="ct-ex-gerar">${IDIOMA.t("Gerar")}</button><button id="ct-ex-pasta" disabled>${IDIOMA.t("Abrir a pasta")}</button>
+        <p id="ct-ex-nota" role="status">${IDIOMA.t("Vê-se do lado de quem tem o A à esquerda (⇄ muda de lado). A largura do perfil é a profundidade: 1 a 2 m numa fachada, 10 a 20 cm num corte.")}</p>
       </div>
       <div id="ct-area"><canvas id="ct-tela"></canvas></div>
       <div id="ct-rodape"></div>`;
@@ -486,11 +548,77 @@
     el("ct-recuar").addEventListener("click", () => deslocar(-1));
     el("ct-avancar").addEventListener("click", () => deslocar(1));
     el("ct-inverter").addEventListener("click", inverter);
+    el("ct-cad").addEventListener("click", mostrarExportar);
+    el("ct-ex-tipo").addEventListener("change", () => { el("ct-ex-cor").value = el("ct-ex-tipo").value === "corte" ? "pb" : "rgb"; });
+    el("ct-ex-gerar").addEventListener("click", exportarCAD);
+    el("ct-ex-pasta").addEventListener("click", () => st.planta && pedirPlanta("pasta", { nome: st.planta.nome }).catch((e) => notaExportar(e.message)));
     el("ct-enquadrar").addEventListener("click", () => { if (st.dados) { enquadrarVista(); desenhar(); } });
     el("ct-fechar").addEventListener("click", fecharJanela);
     arrastarJanela(j, el("ct-cabecalho"));
     interacao(el("ct-tela"));
     new ResizeObserver(() => st.dados && redimensionar()).observe(el("ct-area"));
+  }
+
+  // ---------- Fachada e corte para o CAD (planta_nuvem.py) ----------
+  const PROJETO = new URLSearchParams(location.search).get("projeto") || "";
+  function notaExportar(t) { el("ct-ex-nota").textContent = t; }
+  function mostrarExportar() {
+    const q = el("ct-exportar"), j = el("ct-janela");
+    if (q.hidden && st.meio.length) { rodape(IDIOMA.t("A imagem e o DXF para o CAD só saem de um perfil reto.")); return; }
+    q.hidden = !q.hidden;
+    el("ct-cad").setAttribute("aria-expanded", String(!q.hidden));
+    if (q.hidden) return;
+    const tipo = st.largura <= 0.3 ? "corte" : "fachada";     // fatia fina: corte
+    el("ct-ex-tipo").value = tipo; el("ct-ex-cor").value = tipo === "corte" ? "pb" : "rgb";
+    if (j.clientHeight < 480) j.style.height = "480px";
+  }
+  async function pedirPlanta(acao, corpo) {
+    let r;
+    try { r = await fetch("/api/planta/" + acao, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projeto: PROJETO, ...corpo }) }); }
+    catch (e) { throw new Error(IDIOMA.t("O Vértice não respondeu. Feche o programa e volte a abri-lo.")); }
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.erro);
+    return d;
+  }
+  async function exportarCAD() {
+    if (!st.a) return;
+    if (st.meio.length) { notaExportar(IDIOMA.t("A imagem e o DXF para o CAD só saem de um perfil reto.")); return; }
+    const corpo = { nuvens: camadasVisiveis().map((pc) => pc.name), a: [st.a.x, st.a.y], b: [st.b.x, st.b.y], largura: st.largura,
+      tipo: el("ct-ex-tipo").value, pixel: Number(el("ct-ex-pixel").value), cor: el("ct-ex-cor").value,
+      linhas: el("ct-ex-linhas").checked, nome: el("ct-ex-nome").value };
+    if (el("ct-ex-area").value === "vista") {
+      if (st.vista !== "corte" || !st.dados) { notaExportar(IDIOMA.t("Para usar só o que se vê, ponha a janela na vista Corte.")); return; }
+      const t = el("ct-tela"), [u0, v1] = paraMundo(0, 0), [u1, v0] = paraMundo(t.width, t.height);
+      corpo.caixa = [u0, v0 + st.dados.zBase, u1, v1 + st.dados.zBase];
+    }
+    const b = el("ct-ex-gerar"), meu = pedidoAtual, deA = st.a, deB = st.b;
+    b.disabled = true;
+    notaExportar(IDIOMA.t("A gerar a imagem… com um píxel pequeno pode demorar um minuto."));
+    try {
+      const d = await pedirPlanta("vertical", corpo);
+      const mesmo = meu === pedidoAtual && deA === st.a && deB === st.b;   // se o perfil mudou entretanto, não se desenham por cima
+      st.planta = { nome: d.nome, pedido: pedidoAtual, a: deA, linhas: mesmo ? d.linhas : [] };
+      el("ct-ex-pasta").disabled = false;
+      notaExportar([IDIOMA.t("“{nome}” guardada na pasta das saídas, em plantas.", { nome: d.nome }),
+        !corpo.linhas || d.aviso ? "" : d.paredes ? IDIOMA.t("{n} linhas, {m} m, desvio médio {mm} mm. Reveja-as: as zonas com poucos pontos dão linhas a mais ou falhas.",
+          { n: d.paredes, m: fmt(d.comprimento, 1), mm: fmt(d.rms * 1000, 0) }) : IDIOMA.t("Não encontrei linhas neste corte."),
+        d.arcos ? IDIOMA.t("{n} são pilares ou curvas (círculos e arcos no DXF).", { n: d.arcos }) : "",
+        d.aviso].filter(Boolean).join(" "));
+      desenhar();
+    } catch (e) { notaExportar(e.message); }
+    finally { b.disabled = false; }
+  }
+  function desenharLinhasCAD(ctx, dpr) {
+    const p = st.planta;
+    if (!p || p.pedido !== pedidoAtual || p.a !== st.a || st.vista !== "corte" || !st.dados) return;
+    ctx.save(); ctx.strokeStyle = "#ff5c5c"; ctx.lineWidth = 1.5 * dpr;
+    for (const l of p.linhas) {
+      ctx.beginPath();
+      l.pts.forEach((q, i) => { const [x, y] = paraTela(q[0], q[1] - st.dados.zBase); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+      if (l.fechada) ctx.closePath();
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function abrirJanela() {
@@ -505,8 +633,9 @@
     if (st.medida) viewer.scene.removeMeasurement(st.medida);
     st.medida = null;
     st.dados = null;
-    st.a = st.b = null;
+    st.a = st.b = null; st.meio = [];
     pedidoAtual++;
+    avisar();
   }
 
   function redimensionar() {
@@ -569,7 +698,9 @@
     }
     ctx.putImageData(base.img, 0, 0);
     desenharGrelha(ctx, W, H, dpr);
+    desenharLinhasCAD(ctx, dpr);
     desenharPontosPicker(ctx, dpr);
+    if (extra && st.dados && st.vista === "corte") extra.desenhar(ctx, dpr);
     desenharPontas(ctx, W, H, dpr);
     if (!st.pega && !st.arrastoPonta) desenharCursor(ctx, dpr);
   }
@@ -619,7 +750,7 @@
     ctx.restore();
   }
   function pontaPerto(mx, my) {
-    if (!st.a || !st.dados || st.tipo === "caixa") return null;
+    if (!st.a || !st.dados || st.tipo === "caixa" || st.meio.length) return null;      // na polilinha, os vértices arrastam-se no 3D
     const dpr = window.devicePixelRatio || 1, pp = posPontas(), t = el("ct-tela");
     for (const q of ["a", "b"]) {
       if (st.vista === "planta") {
@@ -721,15 +852,15 @@
   function desenharPontosPicker(ctx, dpr) {
     if (!st.a || !st.dados) return;
     const { u, n, L } = eixo();
-    const oz = st.dados.origem[2];
+    const oz = st.dados.origem[2], curva = st.meio.length ? EIXO_GEO.projetor(st) : null;
     ctx.save();
     ctx.strokeStyle = "#f2c200";
     ctx.fillStyle = "#f2c200";
     ctx.lineWidth = 1.5 * dpr;
     ctx.font = `${11 * dpr}px Segoe UI, Arial, sans-serif`;
-    for (const p of window.picker.pontos()) {
+    for (const p of window.picker.pontosVisiveis()) {
       const dx = p.x - st.a.x, dy = p.y - st.a.y;
-      const s = dx * u.x + dy * u.y, o = dx * n.x + dy * n.y;
+      const [s, o] = curva ? curva(p.x, p.y) : [dx * u.x + dy * u.y, dx * n.x + dy * n.y];
       if (s < -0.5 || s > L + 0.5 || Math.abs(o) > st.largura / 2 + 0.05) continue;
       const [x, y] = paraTela(s, st.vista === "corte" ? p.z - oz : o);
       const r = 5 * dpr;
@@ -802,7 +933,8 @@
     tela.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
       const p = pos(e);
-      const q = pontaPerto(p.x, p.y);
+      if (extra && st.dados && st.vista === "corte" && extra.premir(p, e)) { e.preventDefault(); return; }
+      const q = extra && extra.ocupa() ? null : pontaPerto(p.x, p.y);
       if (q) {
         const [u, v] = paraMundo(p.x, p.y);
         st.arrastoPonta = { qual: q, u: st.vista === "planta" ? u : u, v };
@@ -813,6 +945,7 @@
     window.addEventListener("mousemove", (e) => {
       if (el("ct-janela").hidden) return;
       const p = pos(e);
+      if (extra && extra.mover(p, e)) return;
       if (st.arrastoPonta) {
         const [u, v] = paraMundo(p.x, p.y);
         st.arrastoPonta.u = u; st.arrastoPonta.v = v;
@@ -831,7 +964,7 @@
       }
       if (e.target !== tela) return;
       st.rato = p;
-      st.pega = pontaPerto(p.x, p.y);
+      st.pega = extra && extra.ocupa() ? null : pontaPerto(p.x, p.y);
       tela.style.cursor = st.pega ? (st.vista === "planta" ? "move" : "ew-resize") : "crosshair";
       if (st.pega) {
         st.candidato = -1; desenhar();
@@ -845,11 +978,12 @@
       mostrarCandidato();
     });
     window.addEventListener("mouseup", (e) => {
+      if (extra && extra.largar(e)) return;
       if (st.arrastoPonta) { largarPonta(); return; }
       if (!arrasto) return;
       const foiClique = !arrasto.moveu && e.target === tela;
       arrasto = null;
-      if (foiClique) pickar();
+      if (foiClique && !(extra && extra.clicar(pos(e), e))) pickar();
     });
     tela.addEventListener("mouseleave", () => {
       st.rato = null;
@@ -875,6 +1009,8 @@
     const D = st.dados;
     const i = st.candidato;
     if (!D) return;
+    const outro = extra && extra.texto(i);
+    if (outro) { rodape(outro); return; }
     if (i < 0) {
       rodape(resumo());
       return;
@@ -907,6 +1043,7 @@
     const n = D.total.toLocaleString(IDIOMA.locale);
     const amostra = D.n < D.total ? " " + IDIOMA.t("(a mostrar uma amostra de {n})", { n: D.n.toLocaleString(IDIOMA.locale) }) : "";
     const { L } = eixo();
+    if (st.meio.length) return IDIOMA.t("{n} pontos", { n }) + amostra + ". " + IDIOMA.t("Perfil por polilinha, desenrolado: {l} × {w} m. Os vértices do eixo arrastam-se no 3D.", { l: fmt(L, 1), w: fmt(st.largura, 2) });
     return IDIOMA.t("{n} pontos", { n }) + amostra + ". " + IDIOMA.t("Fatia de {l} × {w} m. Roda: zoom; arrastar: mover; pontas A e B: arrastar para ajustar o perfil.", { l: fmt(L, 1), w: fmt(st.largura, 2) });
   }
 

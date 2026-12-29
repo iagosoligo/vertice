@@ -332,7 +332,8 @@
       <div class="dir"><canvas id="sec-cv"></canvas><div id="sec-legenda" class="nota"></div><div id="sec-avisos" class="avisos"></div></div></div>
     <footer id="sec-rodape"></footer></div>`;
   document.body.appendChild(modal);
-  modal.addEventListener("keydown", (e) => { if (e.key === "Escape") fecharModal(); });
+  // na janela e não no modal: refazer o conteúdo tira o foco de lá e o Esc deixava de chegar
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !modal.hidden && !document.querySelector("dialog[open]")) { e.preventDefault(); e.stopPropagation(); pedirFechar(); } }, true);
 
   let edSec = null;       // secção do troço em edição (é edTrocos[troco].seccao)
   let edTrocos = null, troco = 0;
@@ -349,11 +350,37 @@
     const t = A.perfil?.transv?.[A.perfil.vista];
     troco = t ? Math.max(0, edTrocos.findIndex((r) => r === SG.seccaoEm(edTrocos, t.pk + (est.pk0 || 0)))) : 0;
     edSec = edTrocos[troco].seccao;
+    trocosAntes = JSON.stringify(edTrocos);
     modo = "seccao"; modal.hidden = false; desenharModal();
     $("#sec-fechar").focus();
   }
   function fecharModal() { modal.hidden = true; }
-  $("#sec-fechar").onclick = fecharModal;
+  // Esc e ✕: com mudanças por aplicar, pergunta o que fazer com elas em vez de as perder
+  let trocosAntes = "";
+  const FICAR = { cancelar: IDIOMA.t("Continuar a editar") };
+  async function largarBlocos() {   // true: pode sair dos blocos
+    if (JSON.stringify(edBlocos) === JSON.stringify(lista)) return true;
+    const r = await window.ESCOLHA(IDIOMA.t("A biblioteca de blocos tem mudanças por guardar."), [{ valor: "guardar", rot: IDIOMA.t("Guardar a biblioteca"), principal: true }, { valor: "largar", rot: IDIOMA.t("Descartar") }], FICAR);
+    return r === "guardar" ? guardarBlocos() : r === "largar";
+  }
+  async function pedirFechar() {
+    if (document.querySelector("dialog[open]")) return;
+    if (modo === "blocos" && !(await largarBlocos())) return;
+    if (JSON.stringify(edTrocos) !== trocosAntes) {
+      const r = await window.ESCOLHA(IDIOMA.t("A secção tipo tem mudanças por aplicar à estrada."), [{ valor: "aplicar", rot: IDIOMA.t("Aplicar à estrada"), principal: true }, { valor: "largar", rot: IDIOMA.t("Descartar") }], FICAR);
+      if (!r) return;
+      if (r === "aplicar") { if (modo !== "seccao") { modo = "seccao"; desenharModal(); } $("#sec-aplicar").click(); return; }
+    }
+    fecharModal();
+  }
+  async function guardarBlocos() {
+    try {
+      await pedir("/api/topo/blocos", { blocos: edBlocos });
+      lista = structuredClone(edBlocos); BLOCOS = Object.fromEntries(lista.map((x) => [x.id, x]));
+      mensagem(IDIOMA.t("Biblioteca de blocos guardada.")); window.ESTRADAS?.recalcular?.(); return true;
+    } catch (e) { mensagem(IDIOMA.t("Não foi possível guardar: ") + e.message, true); return false; }
+  }
+  $("#sec-fechar").onclick = pedirFechar;
 
   function desenharModal() {
     if (modo === "seccao") desenharEditorSeccao(); else desenharEditorBlocos();
@@ -405,10 +432,10 @@
       <button id="sec-cancelar">${IDIOMA.t("Cancelar")}</button><button class="principal" id="sec-aplicar">${IDIOMA.t("Aplicar à estrada")}</button>`;
     const parte = (s) => { const [l, i, ...r] = s.split(":"); return [l, +i, r.join(":")]; };
     modal.querySelectorAll("[data-troco]").forEach((b) => b.onclick = () => { troco = +b.dataset.troco; edSec = edTrocos[troco].seccao; desenharModal(); });
-    $("#tr-novo").onclick = () => {
+    $("#tr-novo").onclick = async () => {
       const t = A.perfil?.transv?.[A.perfil.vista], pk0 = window.ESTRADAS.atual().pk0 || 0;
       const sugerido = t ? t.pk + pk0 : Math.round((edTrocos[edTrocos.length - 1].desde + 100) * 100) / 100;
-      const v = parseFloat(String(prompt(IDIOMA.t("O novo troço começa em que PK? (em metros, ex.: 1250)"), sugerido) || "").replace(",", "."));
+      const v = parseFloat(String(await window.PEDIR.um(IDIOMA.t("O novo troço começa em que PK? (em metros, ex.: 1250)"), sugerido, { tipo: "numero" }) || "").replace(",", "."));
       if (!isFinite(v)) return;
       if (edTrocos.some((x) => Math.abs(x.desde - v) < 0.01)) { mensagem(IDIOMA.t("Já existe um troço nesse PK."), true); return; }
       edTrocos.push({ desde: v, seccao: structuredClone(edSec) }); edTrocos.sort((a, b) => a.desde - b.desde);
@@ -459,7 +486,7 @@
       AN.lerOpcoesTransversais(est);
       fecharModal(); window.ESTRADAS.recalcular();
       AN.preencherReferencias();
-      mensagem(IDIOMA.t("Secção tipo aplicada. Veja as transversais no painel do perfil (◀ ▶) e os volumes no painel da estrada. Não se esqueça de Guardar a estrada."));
+      mensagem(IDIOMA.t("Secção tipo aplicada. Veja as transversais no painel do perfil (◀ ▶) e os volumes no painel da estrada."));
     };
   }
 
@@ -508,20 +535,14 @@
     modal.querySelectorAll("[data-bsel]").forEach((x) => x.onclick = () => { blocoSel = +x.dataset.bsel; desenharModal(); });
     $("#b-novo").onclick = () => { edBlocos.push({ id: "bloco_" + Date.now().toString(36), nome: IDIOMA.t("Novo bloco"), descricao: "", parametros: [{ nome: "largura", valor: 1, unidade: "m" }],
       passos: [{ tipo: "inclinacao", a: "largura", b: "-2", codigo: "" }], contornos: [] }); blocoSel = edBlocos.length - 1; desenharModal(); };
-    $("#b-voltar").onclick = () => { modo = "seccao"; desenharModal(); };
+    $("#b-voltar").onclick = async () => { if (!(await largarBlocos())) return; modo = "seccao"; desenharModal(); };
     $("#b-terreno").onchange = (e) => { terrenoTeste = e.target.value; previa(); };
     $("#b-repor").onclick = async () => {
       if (!confirm(IDIOMA.t("Repor os blocos padrão? A biblioteca atual fica numa cópia .bak."))) return;
       try { const d = await pedir("/api/topo/blocos/repor", {}); lista = d.blocos; BLOCOS = Object.fromEntries(lista.map((x) => [x.id, x])); edBlocos = structuredClone(lista); blocoSel = 0; desenharModal(); mensagem(IDIOMA.t("Blocos padrão repostos.")); }
       catch (e) { mensagem(e.message, true); }
     };
-    $("#b-guardar").onclick = async () => {
-      try {
-        await pedir("/api/topo/blocos", { blocos: edBlocos });
-        lista = structuredClone(edBlocos); BLOCOS = Object.fromEntries(lista.map((x) => [x.id, x]));
-        mensagem(IDIOMA.t("Biblioteca de blocos guardada.")); window.ESTRADAS?.recalcular?.();
-      } catch (e) { mensagem(IDIOMA.t("Não foi possível guardar: ") + e.message, true); }
-    };
+    $("#b-guardar").onclick = guardarBlocos;
     if (!b) return;
     $("#b-dup").onclick = () => { const c = structuredClone(b); c.id = "bloco_" + Date.now().toString(36); c.nome += IDIOMA.t(" (cópia)"); edBlocos.splice(blocoSel + 1, 0, c); blocoSel++; desenharModal(); };
     $("#b-apagar").onclick = () => { if (confirm(IDIOMA.t("Apagar o bloco “{nome}”? As secções que o usam deixam de o ter.", { nome: b.nome }))) { edBlocos.splice(blocoSel, 1); blocoSel = Math.max(0, blocoSel - 1); desenharModal(); } };

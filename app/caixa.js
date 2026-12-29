@@ -64,7 +64,7 @@
         </div>
         <div class="cx-grade">
           <button id="cx-perfil" title="${IDIOMA.t("Abre a janela de perfil ao longo do comprimento da caixa")}">${IDIOMA.t("Perfil pela caixa")}</button>
-          <button id="cx-remover">${IDIOMA.t("Remover caixa")}</button>
+          <button id="cx-remover">${IDIOMA.t("Tirar caixa")}</button>
         </div>
       </div>`;
     document.getElementById("ct-bloco").after(bloco);

@@ -34,10 +34,47 @@
   const valor = (v) => (v == null ? "" : String(v));
   const rede = () => E.redes.find((r) => r.id === E.atual) || null;
 
+  /* ---------------------------------------------------------------- desfazer e refazer (uma fila por rede)
+     Guarda-se o que se escreve (nome, instrumento, pontos, estações), não o ajuste. Escrever seguido na mesma caixa é uma só
+     ação. Congelar e descongelar passam pelo servidor e recomeçam a fila. */
+  const CONTEUDO = ["nome", "unidade", "fator", "k", "instrumento", "pontos", "estacoes"];
+  const filas = new Map();
+  const foto = (r) => JSON.stringify(Object.fromEntries(CONTEUDO.map((k) => [k, r[k]])));
+  function fila(r) { if (!filas.has(r.id)) filas.set(r.id, { antes: [], depois: [], base: foto(r), caixa: null }); return filas.get(r.id); }
+  function registar(caixa = null) {
+    const r = rede(); if (!r) return;
+    const f = fila(r), j = foto(r);
+    if (j === f.base) return;
+    if (!(caixa && caixa === f.caixa && f.antes.length)) { f.antes.push(f.base); if (f.antes.length > 100) f.antes.shift(); }
+    f.base = j; f.caixa = caixa; f.depois = []; botoesHist();
+  }
+  function rebasear(r, limpar) { if (!r) return; const f = fila(r); f.base = foto(r); f.caixa = null; if (limpar) { f.antes = []; f.depois = []; } botoesHist(); }
+  function andar(sentido) {
+    const r = rede(); if (!r || E.ocupado || E.mono) return;
+    const f = fila(r), de = sentido < 0 ? f.antes : f.depois, para = sentido < 0 ? f.depois : f.antes;
+    if (!de.length) return;
+    para.push(f.base); f.base = de.pop(); f.caixa = null;
+    const v = JSON.parse(f.base); for (const k of CONTEUDO) if (k in v) r[k] = v[k]; else delete r[k];
+    desenharLista(); desenharPainel(); clearTimeout(espera); window.ESTADO_GUARDAR?.("por"); espera = setTimeout(gravar, 600);
+  }
+  function botoesHist() {
+    const r = E.mono ? null : rede(), f = r && fila(r);
+    $("btn-desfazer").disabled = !f?.antes.length; $("btn-refazer").disabled = !f?.depois.length;
+  }
+  $("btn-desfazer").onclick = () => andar(-1); $("btn-refazer").onclick = () => andar(1);
+  window.addEventListener("keydown", (e) => {
+    const k = e.key.toLowerCase();
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || (k !== "z" && k !== "y") || E.mono || document.querySelector("dialog[open]")) return;
+    e.preventDefault(); andar(k === "y" || e.shiftKey ? 1 : -1);
+  });
+  // o aviso com o botão Desfazer, depois de tirar alguma coisa (que já ficou registada)
+  function apagado(texto) { const r = rede(), f = fila(r), n = f.antes.length, t = f.base; window.APAGADO(texto, () => andar(-1), () => rede() === r && f.antes.length === n && f.base === t); }
+
   /* ---------------------------------------------------------------- gravar (com espera) */
   let espera = null;
-  function agendarGravar() {
-    clearTimeout(espera);
+  function agendarGravar(caixa) {
+    registar(typeof caixa === "string" ? caixa : null);
+    clearTimeout(espera); window.ESTADO_GUARDAR?.("por");
     espera = setTimeout(gravar, 600);
   }
   async function gravar() {
@@ -47,10 +84,12 @@
     if (!r) return;
     try {
       const d = await pedir("/api/redes/rede", { projeto: PROJETO, rede: r });
-      r.nome = d.rede.nome;
+      r.nome = d.rede.nome; window.ESTADO_GUARDAR?.("feito");
       desenharLista();
-    } catch (e) { aviso(e.message, "erro"); }
+    } catch (e) { window.ESTADO_GUARDAR?.("erro"); aviso(e.message, "erro"); }
   }
+
+  window.guardarPagina = () => (espera ? gravar() : null);   // Ctrl+S (barra.js)
 
   /* ---------------------------------------------------------------- lista */
   function desenharLista() {
@@ -193,6 +232,7 @@
     if (E.mono) { desenharMono(); return; }
     const r = rede();
     const p = $("painel");
+    $("btn-nova").classList.toggle("principal", !E.redes.length); botoesHist();   // só um botão amarelo: o próximo passo
     if (!r) { p.innerHTML = `<section><p class="suave">${IDIOMA.t("Escolha uma rede à esquerda ou crie uma nova.")}</p></section>`; desenharEsquema(); return; }
     p.innerHTML = secaoRede(r) + secaoResultado(r) + secaoPontos(r) + secaoEstacoes(r);
     desenharEsquema();
@@ -221,7 +261,7 @@
       if (tr.dataset.nova) return;                   // a linha nova só conta ao sair dela (change)
       e.leituras[+tr.dataset.j][t.dataset.l] = emNumero(t.dataset.l, t.value);
     } else return;
-    agendarGravar();
+    agendarGravar(JSON.stringify({ ...t.dataset }) + (t.closest("tr")?.dataset.i ?? t.closest("tr")?.dataset.j ?? "") + "|" + (t.closest(".estacao")?.dataset.e ?? ""));
   });
 
   $("painel").addEventListener("change", (ev) => {
@@ -240,7 +280,7 @@
       if (!t.value.trim()) return;
       const e = r.estacoes[+t.closest(".estacao").dataset.e];
       e.leituras.push({ ponto: t.value.trim(), hz: null, z: null, d: null, tipo_d: "inclinada", hp: e.leituras.at(-1)?.hp ?? 1.6, ligada: true });
-      desenharPainel();
+      registar(); desenharPainel();
       const novas = document.querySelectorAll(`.estacao[data-e="${t.closest(".estacao")?.dataset.e}"] tr[data-j]`);
       novas[novas.length - 1]?.querySelector('input[data-l="hz"]')?.focus();
       return;                                         // sem Hz ainda não se grava (seria recusada)
@@ -277,7 +317,7 @@
     const b = ev.target.closest("button");
     const r = rede();
     if (!b || !r || E.ocupado) return;
-    const d = b.dataset;
+    const d = b.dataset; let tirado = null;
     if (b.id === "btn-ajustar") return ajustar();
     if (b.id === "btn-apagar") {
       if (!confirm(IDIOMA.t("Apagar a rede \"{nome}\"? As observações perdem-se.", { nome: r.nome }))) return;
@@ -285,28 +325,27 @@
     } else if (b.id === "btn-mais-ponto") {
       r.pontos.push({ nome: `P${r.pontos.length + 1}`, e: null, n: null, h: null, se: 0.02, sn: 0.02, sh: 0.03, estado: "livre", origem: "manual" });
     } else if (d.tirar !== undefined) {
-      r.pontos.splice(+d.tirar, 1);
+      tirado = IDIOMA.t("Ponto {nome} tirado.", { nome: r.pontos.splice(+d.tirar, 1)[0].nome });
     } else if (d.descongelar) {
-      return acao(async () => { Object.assign(r, (await pedir("/api/redes/congelar", { projeto: PROJETO, id: r.id, pontos: [d.descongelar], descongelar: true })).rede); });
+      return acao(async () => { Object.assign(r, (await pedir("/api/redes/congelar", { projeto: PROJETO, id: r.id, pontos: [d.descongelar], descongelar: true })).rede); rebasear(r, true); });
     } else if (b.id === "btn-mais-est") {
       const ids = new Set(r.estacoes.map((e) => e.id));
       let k = r.estacoes.length + 1;
       while (ids.has(`E${k}`)) k++;
       r.estacoes.push({ id: `E${k}`, ponto: `E${k}`, hi: 0, leituras: [] });
     } else if (d.tirarE !== undefined) {
-      if (!confirm(IDIOMA.t("Tirar esta estação e todas as suas leituras?"))) return;
-      r.estacoes.splice(+d.tirarE, 1);
+      tirado = IDIOMA.t("Estação {nome} tirada, com as suas leituras.", { nome: r.estacoes.splice(+d.tirarE, 1)[0].ponto });
     } else if (d.tirarL !== undefined) {
-      r.estacoes[+b.closest(".estacao").dataset.e].leituras.splice(+d.tirarL, 1);
+      r.estacoes[+b.closest(".estacao").dataset.e].leituras.splice(+d.tirarL, 1); tirado = IDIOMA.t("Leitura tirada.");
     } else if (d.desligar) {
       const [est, ponto] = d.desligar.split("|");
       for (const l of r.estacoes.find((e) => e.id === est)?.leituras || []) if (l.ponto === ponto) l.ligada = false;
       aviso(IDIOMA.t("Leituras de {est} → {ponto} desligadas. Volte a ajustar.", { est, ponto }));
     } else if (b.id === "btn-congelar") {
       if (!confirm(IDIOMA.t("Congelar os pontos ajustados? Passam a fixos e não se mexem nos ajustes seguintes."))) return;
-      return acao(async () => { await gravar(); Object.assign(r, (await pedir("/api/redes/congelar", { projeto: PROJETO, id: r.id })).rede); aviso(IDIOMA.t("Pontos congelados."), "ok"); });
+      return acao(async () => { await gravar(); Object.assign(r, (await pedir("/api/redes/congelar", { projeto: PROJETO, id: r.id })).rede); rebasear(r, true); aviso(IDIOMA.t("Pontos congelados."), "ok"); });
     } else if (d.exportar) {
-      return acao(async () => { await gravar(); const x = await pedir("/api/redes/exportar", { projeto: PROJETO, id: r.id, formato: d.exportar, sigmas: d.exportar === "csv", abrir: true }); aviso(IDIOMA.t("Gravado: {ficheiro}", { ficheiro: x.ficheiro }), "ok"); });
+      return acao(async () => { await gravar(); const x = await pedir("/api/redes/exportar", { projeto: PROJETO, id: r.id, formato: d.exportar, sigmas: d.exportar === "csv", abrir: true }); aviso(IDIOMA.t("Guardado: {ficheiro}", { ficheiro: x.ficheiro }), "ok"); });
     } else if (b.id === "btn-enviar") {
       return acao(async () => {
         const x = await pedir("/api/redes/enviar_pontos", { projeto: PROJETO, id: r.id });
@@ -333,8 +372,8 @@
     } else if (b.id === "btn-importar-csv") {
       return importarCsv();
     } else return;
-    desenharPainel();
-    agendarGravar();
+    agendarGravar(); desenharPainel();
+    if (tirado) apagado(tirado);
   });
 
   async function acao(f) {
@@ -354,7 +393,7 @@
       const d = await pedir("/api/redes/ajustar", { projeto: PROJETO, id: r.id });
       E.fixos = null;
       E.comparar = null;
-      Object.assign(r, d.rede);
+      Object.assign(r, d.rede); rebasear(r);
       const s = d.rede.ajuste.suspeitas.length;
       aviso(s ? IDIOMA.t("Ajustada, com {n} observação(ões) suspeita(s).", { n: s }) : IDIOMA.t("Ajustada."), s ? "" : "ok");
     });
@@ -384,7 +423,7 @@
     await acao(async () => {
       await gravar();
       const d = await pedir("/api/redes/importar_csv", { projeto: PROJETO, id: r.id, caminho: csv.caminho, colunas, tipo_d: $("csv-tipo").value });
-      Object.assign(r, d.rede);
+      Object.assign(r, d.rede); registar();
       (d.avisos || []).forEach((a) => aviso(a));
       aviso(IDIOMA.t("Estações importadas."), "ok");
     });

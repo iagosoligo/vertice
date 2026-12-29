@@ -28,6 +28,8 @@ de apoio, espalhados pela área e não em linha.
 
 O ideal são 3 a 5 fotos marcadas por ponto.
 
+Ao excluir um voo escolhe-se entre **Excluir tudo** e **Excluir e deixar a pasta** (a pasta de trabalho do ODM); Cancelar não faz nada.
+
 ## Processar
 
 Escolha o motor e o perfil de qualidade. Para o ODM, indique o `run.bat` da pasta onde foi instalado; para o

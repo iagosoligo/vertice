@@ -29,6 +29,8 @@ around it.
 
 Ideally, 3 to 5 photos are marked per point.
 
+When you delete a flight you choose between **Delete everything** and **Delete and keep the folder** (the ODM working folder); Cancel does nothing.
+
 ## Process
 
 Choose the engine and the quality profile. For ODM, locate `run.bat` in the folder where it was installed; for

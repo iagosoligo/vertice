@@ -30,6 +30,9 @@ nothing is saved and you are asked to reopen the project.
 Vertices can be dragged; a white point in the middle of a segment creates a vertex; right-click removes it. With
 **Fit** on, the cursor snaps to the vertices and sides of neighbouring flights (Alt turns it off). Ctrl+Z undoes.
 
+**Delete** deletes the chosen flight (or the vertex, if one is chosen). Deleting a flight or a block does not ask: a notice with
+**Undo** appears, and the folders on disk only change when you save.
+
 Each flight shows the municipalities it passes through, the UAS zones the corridor touches, the OSM power lines within
 100 m and the table of vertex coordinates. **Flights from a file…** and **Flights from the linked project's CAD…** create
 flights from lines and polygons already drawn.

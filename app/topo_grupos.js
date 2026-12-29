@@ -1,5 +1,6 @@
 // topo_grupos.js — Grupos de pontos no separador Superfície (o gestor é o comum: grupos_gestor.js)
-//   - grupos marcados: na planta só aparecem os pontos desses grupos, com a cor do grupo
+//   - a caixa de cada grupo é "à vista" (como no visualizador): desmarcar (fora) esconde os pontos dele
+//   - ◉ "ver só este" (ativos): só os pontos desses grupos, com a cor do grupo; enquanto durar, manda sobre os escondidos
 //   - "colorir por grupo": todos os pontos com a cor do primeiro grupo a que pertencem
 //   - ▦ cria uma superfície nova com os pontos do grupo; ＋ junta-os à superfície em edição
 //   - "Mostrar na planta": vê os pontos de um grupo ainda por guardar
@@ -10,9 +11,9 @@
     return;
   }
   const CHAVE = "sup_grupos_" + CTX.projeto;
-  let ativos = new Set(), colorir = false, membros = [], previa = null, pontosProjeto = [];
-  try { const g = JSON.parse(localStorage.getItem(CHAVE) || "{}"); ativos = new Set(g.ativos || []); colorir = !!g.colorir; } catch (e) {}
-  const guardarEstado = () => { try { localStorage.setItem(CHAVE, JSON.stringify({ ativos: [...ativos], colorir })); } catch (e) {} };
+  let ativos = new Set(), fora = new Set(), colorir = false, membros = [], previa = null, pontosProjeto = [];
+  try { const g = JSON.parse(localStorage.getItem(CHAVE) || "{}"); ativos = new Set(g.ativos || []); fora = new Set(g.fora || []); colorir = !!g.colorir; } catch (e) {}
+  const guardarEstado = () => { try { localStorage.setItem(CHAVE, JSON.stringify({ ativos: [...ativos], fora: [...fora], colorir })); } catch (e) {} };
 
   async function lerMembros() {
     try {
@@ -20,6 +21,7 @@
       membros = (d.grupos || []).map((g) => ({ ...g, set: new Set(g.numeros) }));
       cacheRegra = new Map();
       for (const id of [...ativos]) if (!membros.some((g) => g.id === id)) ativos.delete(id);
+      for (const id of [...fora]) if (!membros.some((g) => g.id === id)) fora.delete(id);
     } catch (e) {}
     try { pontosProjeto = (await pontosPickados()).map((p) => ({ num: p.num, x: p.e, y: p.n })); } catch (e) {}
     desenhar();
@@ -48,8 +50,9 @@
     if (previa) return previa.has(n) ? "#f2c200" : null;
     if (ativos.size) {
       for (const g of membros) if (ativos.has(g.id) && g.set.has(n)) return g.cor || "#f2c200";
-      return null;   // com grupos marcados, só os pontos desses grupos
+      return null;   // "ver só": só os pontos desses grupos
     }
+    if (fora.size && membros.some((g) => fora.has(g.id) && g.set.has(n))) return null;
     if (colorir) for (const g of membros) if (g.set.has(n)) return g.cor || "#f2c200";
     return undefined;
   };
@@ -109,29 +112,43 @@
           </table>
           ${piores.length ? `<p class="nota" style="margin:6px 0 2px">${IDIOMA.t("Maiores diferenças")}</p><table style="width:100%;font-size:12px">${piores.map((x) =>
             `<tr><td>${escapar(x.num)}</td><td>${x.pk != null ? `PK ${window.ANALISE.pk(x.pk)} ${x.afast < 0 ? IDIOMA.t("E|esquerda") : IDIOMA.t("D|direita")}${Math.abs(x.afast).toFixed(2)}` : escapar(x.desc)}</td><td style="text-align:right;color:${x.estado === "dentro" ? "#81c784" : x.dif > 0 ? "#ff8a8a" : "#7fb8ff"}">${fmt3(x.dif, true)}</td></tr>`).join("")}</table>` : ""}
-          <p class="nota" style="margin:6px 0 0">${IDIOMA.t("Gravados: <b>{html}</b> (relatório para ler e imprimir), {csv} e <b>{dxf}</b> (pontos com etiqueta e a diferença por baixo: verde dentro da tolerância, vermelho acima, azul abaixo). Use \"Abrir pasta\".", { html: escapar(r.ficheiros.html), csv: escapar(r.ficheiros.csv), dxf: escapar(r.ficheiros.dxf) })}</p>`;
+          <p class="nota" style="margin:6px 0 0">${IDIOMA.t("Guardados: <b>{html}</b> (relatório para ler e imprimir), {csv} e <b>{dxf}</b> (pontos com etiqueta e a diferença por baixo: verde dentro da tolerância, vermelho acima, azul abaixo). Use \"Abrir pasta\".", { html: escapar(r.ficheiros.html), csv: escapar(r.ficheiros.csv), dxf: escapar(r.ficheiros.dxf) })}</p>`;
       } catch (err) { res.innerHTML = `<p class="nota" style="color:#ff8a8a">${escapar(err.message)}</p>`; }
     };
   }
   document.getElementById("gs-colorir").onchange = (e) => { colorir = e.target.checked; previa = null; guardarEstado(); desenhar(); };
 
+  const mostra = (id) => (ativos.size ? ativos.has(id) : !fora.has(id));
+  function filtroMudou() {
+    previa = null; guardarEstado(); desenhar();
+    mensagem(ativos.size ? IDIOMA.t("Na planta só aparecem os pontos dos grupos marcados.")
+      : fora.size ? IDIOMA.t("Na planta não aparecem os pontos dos grupos desmarcados.") : IDIOMA.t("Na planta aparecem todos os pontos."));
+  }
   const gestor = window.GestorGrupos(document.getElementById("gs-gestor"), {
     projeto: CTX.projeto,
-    nota: IDIOMA.t("Marque grupos para ver na planta só os pontos desses grupos, com a cor de cada um. Os grupos são os do projeto (os mesmos do visualizador e da página do projeto)."),
+    nota: IDIOMA.t("Desmarque um grupo para esconder na planta os pontos dele; ◉ mostra só esse grupo, com a cor dele. Os grupos são os do projeto (os mesmos do visualizador e da página do projeto)."),
     pontos: () => pontosProjeto,
     ativos: () => [...ativos],
-    definirAtivos: (ids) => {
-      ativos = new Set(ids); previa = null; guardarEstado(); desenhar();
-      mensagem(ids.length ? IDIOMA.t("Na planta só aparecem os pontos dos grupos marcados.") : IDIOMA.t("Na planta aparecem todos os pontos."));
+    definirAtivos: (ids) => { ativos = new Set(ids); filtroMudou(); },
+    mostra,
+    mudarMostra: (id, on) => {
+      if (ativos.size) {
+        on ? ativos.add(id) : ativos.delete(id);
+        if (!ativos.size) fora.add(id);   // desmarcar o último do "ver só" não pode voltar a mostrá-lo
+      } else on ? fora.delete(id) : fora.add(id);
+      filtroMudou();
     },
     aviso: (t) => mensagem(t),
     depoisDeGravar: async () => { previa = null; await lerMembros(); if (typeof gruposDoProjeto === "function") await gruposDoProjeto(); },
     acoes: [
+      { id: "so", simbolo: "◉", titulo: IDIOMA.t("Ver só este grupo (outra vez: voltar ao que estava)"),
+        ligado: (g) => ativos.size === 1 && ativos.has(g.id),
+        fazer: (g) => { ativos = new Set(ativos.size === 1 && ativos.has(g.id) ? [] : [g.id]); filtroMudou(); } },
       { id: "cmp", simbolo: "Δ", titulo: IDIOMA.t("Comparar estes pontos com uma superfície (relatório e DXF)"), fazer: (g) => abrirComparacao(g) },
       { id: "sup", simbolo: "▦", titulo: IDIOMA.t("Criar uma superfície nova com os pontos deste grupo"),
         fazer: async (g) => { if (confirm(IDIOMA.t("Criar uma superfície nova com os {pontos} pontos de “{nome}”? A superfície em edição fica guardada.", { pontos: g.pontos, nome: g.nome })))
           try { await window.SUPS.novaDeGrupo(g.id, g.nome); } catch (e) { mensagem(e.message, "erro"); } } },
-      { id: "juntar", simbolo: "＋", titulo: IDIOMA.t("Juntar os pontos deste grupo à superfície em edição"),
+      { id: "juntar", simbolo: "＋", titulo: IDIOMA.t("Acrescentar os pontos deste grupo à superfície em edição"),
         fazer: async (g, nums) => {
           if (!S.tri.length) { mensagem(IDIOMA.t("A superfície em edição ainda está vazia: crie-a primeiro (ou use ▦)."), true); return; }
           const set = new Set(nums), pts = (await pontosPickados()).filter((p) => set.has(String(p.num)));

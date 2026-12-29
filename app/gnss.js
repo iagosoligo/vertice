@@ -112,6 +112,13 @@
     if (String(E.atual).startsWith("rtk:")) { painelRtk(el); return; }
     if (E.atual === "saidas") { painelSaidas(el); return; }
     if (E.atual === "rede") { painelRede(el); return; }
+    if (!s && !E.sessoes.length) {
+      el.innerHTML = `<section><h2>${IDIOMA.t("Por onde começar")}</h2><ol style="margin:0;padding-left:20px;line-height:1.6">
+        <li>${IDIOMA.t("Importe o RINEX da base (e dos pontos do rover, se os houver), à esquerda.")}</li>
+        <li>${IDIOMA.t("Escolha a sessão e as estações de referência, e processe a base.")}</li>
+        <li>${IDIOMA.t("Importe os pontos RTK da coletora, para os levar para a base corrigida.")}</li>
+        <li>${IDIOMA.t("Em Pontos finais, envie tudo para o projeto.")}</li></ol></section>`; return;
+    }
     if (!s) { el.innerHTML = `<section><p class="suave">${IDIOMA.t("Escolha ou importe uma sessão.")}</p></section>`; return; }
     const c = s.cabecalho || {}, marcadas = new Set((s.estacoes || []).map((e) => `${e.rede}:${e.codigo}`));
     const desc = s.descargas || [];

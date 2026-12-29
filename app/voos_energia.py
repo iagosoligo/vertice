@@ -132,7 +132,7 @@ def descarregar(pasta, perguntar=None):
         tmp.write_text(json.dumps(dados, ensure_ascii=False, separators=(",", ":")), "utf-8")
         os.replace(tmp, arq)
     except OSError as ex:
-        return 500, {"erro": idioma.t("Não consegui gravar o ficheiro das linhas elétricas: {ex}", ex=ex)}
+        return 500, {"erro": idioma.t("Não consegui guardar o ficheiro das linhas elétricas: {ex}", ex=ex)}
     return 200, {"ok": True, "n_linhas": len(dados["linhas"]), "n_apoios": len(dados["apoios"]), "data": dados["data"]}
 
 

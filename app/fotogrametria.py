@@ -582,7 +582,8 @@ def novo_voo(pedido):
     nome = nome or pasta.name
     base = slug(nome)
     voo, k = base, 2
-    while (pasta_voo(pid, voo) / "voo.json").exists():
+    # uma pasta de trabalho que ficou de um voo apagado com o mesmo nome não se mistura com a do voo novo
+    while (pasta_voo(pid, voo) / "voo.json").exists() or (pasta_voo(pid, voo) / "trabalho").is_dir():
         voo, k = f"{base}_{k}", k + 1
     v = {"nome": nome, "pasta_fotos": str(pasta.resolve()), "epsg": epsg, "criado_em": agora(),
          "fotos": fotos, "camara": resumo_camara(fotos), "sem_gps": sem_gps, "opcoes": {}}
@@ -636,9 +637,20 @@ def apagar_voo(pedido):
         return 404, {"erro": idioma.t("Voo não encontrado.")}
     if TRABALHO.get("estado") == "a_processar" and TRABALHO.get("voo") == voo and TRABALHO.get("projeto") == pid:
         return 409, {"erro": idioma.t("Este voo está a ser processado. Cancele primeiro.")}
-    shutil.rmtree(pasta_voo(pid, voo), ignore_errors=True)
+    trabalho = pasta_trabalho(pid, voo)
     if pedido.get("trabalho"):   # a pasta pesada do ODM (as fotos originais nunca são tocadas)
-        shutil.rmtree(pasta_trabalho(pid, voo), ignore_errors=True)
+        shutil.rmtree(trabalho, ignore_errors=True)
+        shutil.rmtree(pasta_voo(pid, voo), ignore_errors=True)
+    elif trabalho.is_dir() and trabalho.parent == pasta_voo(pid, voo):   # está dentro do voo: sai tudo menos ela
+        for f in pasta_voo(pid, voo).iterdir():
+            if f == trabalho:
+                continue
+            if f.is_dir():
+                shutil.rmtree(f, ignore_errors=True)
+            else:
+                f.unlink(missing_ok=True)
+    else:
+        shutil.rmtree(pasta_voo(pid, voo), ignore_errors=True)
     return 200, {"ok": True}
 
 
@@ -1716,7 +1728,7 @@ def iniciar_importar(pedido):
                     nome = imp.get("nuvem", {}).get("nome") if pedido.get("substituir") else None
                     nome = nome or _nome_nuvem_livre(f"{voo}_foto")
                     with TRAVA:
-                        TRABALHO["etapa"] = idioma.t("Nuvem: solo e COPC (processar.py)")
+                        TRABALHO["etapa"] = idioma.t("Nuvem: solo e COPC")
                     _registo(f"Nuvem {nome}: classificar o solo e gravar em COPC (como em Nuvens > Processar)...")
                     destino_nuvens = projeto_dados.pasta_nuvens(pid)
                     destino_nuvens.mkdir(parents=True, exist_ok=True)
@@ -1727,7 +1739,7 @@ def iniciar_importar(pedido):
                         if TRABALHO.get("cancelar"):
                             break
                     if cod != 0 or not projeto_dados.resolver_dado(f"{nome}.copc.laz").is_file():
-                        raise RuntimeError(idioma.t("o processar.py não terminou bem (ver o registo acima)"))
+                        raise RuntimeError(idioma.t("o processamento da nuvem não terminou bem (ver o registo acima)"))
                     projeto_dados.limpar_cache_dados()
                     acrescentar_nuvem(pid, f"{nome}.copc.laz")
                     imp["nuvem"] = {"nome": nome, "em": agora()}

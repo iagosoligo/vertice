@@ -28,6 +28,8 @@
 
   // ---------- para onde vai cada peça ----------
   // [separador, secção dentro do separador]; a ordem desta lista é a ordem no ecrã
+  // sem lugar aqui, um bloco fica solto por baixo de todos os separadores
+  const NO_REGISTO = NOME_PAGINA === "Registo";   // não tem os separadores Pontos e Grupos: vão para as Camadas
   const ROTAS = [
     ["pk-desc-rot", "pontos", "desc"], ["pk-desc", "pontos", "desc"], ["pk-codigos", "pontos", "desc"], ["pk-cota-caixa", "pontos", "desc"],
     ["pk-num-rot", "pontos", "mais"], ["pk-num", "pontos", "mais"], ["pk-origens-caixa", "pontos", "mais"],
@@ -35,12 +37,14 @@
     ["pk-aviso", "pontos", "ajuda"], ["pk-ajuda", "pontos", "ajuda"],
 
     ["vz-exportar", "lista", "exp"],
+    ["vz-vis", NO_REGISTO ? "camadas" : "lista", NO_REGISTO ? "grupos" : "lista"], ["pk-busca", "lista", "lista"],
     ["pk-contagem", "lista", "lista"], ["pk-selecao", "lista", "lista"], ["pk-acoes-sel", "lista", "lista"],
     ["pk-lista", "lista", "lista"], ["pk-arquivo", "lista", "lista"], ["pk-limpar", "lista", "lista"],
 
     ["pj-bloco", "camadas", null], ["cm-bloco", "camadas", null], ["zk-bloco", "camadas", null], ["pk-grupos-caixa", "camadas", "grupos"],
+    ["gr-bloco", NO_REGISTO ? "camadas" : "grupos", NO_REGISTO ? "grupos" : null],
 
-    ["ct-bloco", "cortes", null], ["hz-bloco", "cortes", null], ["cx-bloco", "cortes", null],
+    ["ct-bloco", "cortes", null], ["pl-bloco", "cortes", null], ["hz-bloco", "cortes", null], ["cx-bloco", "cortes", null],
 
     ["af-bloco", "solo", null], ["cr-bloco", "solo", null],
 

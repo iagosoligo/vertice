@@ -98,6 +98,9 @@
     const topo = document.createElement("div"); topo.id = "topo-mapa";
     const barra = $("#barra-mapa");
     barra.before(topo); topo.append(barra, caixa);
+    // o mapa começa por baixo da barra, com a altura que ela tiver (uma ou duas linhas)
+    const acertar = () => { topo.parentElement.style.setProperty("--topo-h", topo.offsetHeight + "px"); };   // (o mapa redesenha-se sozinho quando muda de tamanho)
+    new ResizeObserver(acertar).observe(topo); acertar();
     $("#pi-form").onsubmit = (e) => { e.preventDefault(); pesquisar(); };
     $("#pi-area").onclick = baixarVista;
     $("#pi-texto").addEventListener("keydown", (e) => { if (e.key === "Escape") { $("#pi-res").hidden = true; e.stopPropagation(); } });

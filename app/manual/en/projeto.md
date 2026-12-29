@@ -5,6 +5,9 @@ point check and the export to Google Earth. Open it from Home (open a project) o
 
 ## General
 
+The yellow button is the next step: import points, open in the viewer (there is a cloud) or open in the Office (there are
+points).
+
 - **Point clouds:** the list of the project's clouds, with the source of each cloud's points. Adding joins a cloud that
   has already been processed; "Remove from the project" does not delete the cloud. **Move clouds to the project
   folder** moves the files from `dados\` to the project's `nuvens` folder (with each one's corrections and refinement).

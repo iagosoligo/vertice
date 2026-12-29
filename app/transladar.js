@@ -20,7 +20,7 @@
       nenhum: IDIOMA.t("Nenhum ponto"), desenho: IDIOMA.t("Desenho CAD (linhas, textos, blocos, cotas, parcelas)"), sigef: IDIOMA.t("SIGEF (vértices e servidões)"),
       nota: IDIOMA.t("Antes de mudar faz-se uma cópia de segurança do projeto. O Z do desenho só muda onde já há cota. As parcelas certificadas do INCRA não se mexem. Desfaz-se com o deslocamento contrário."),
       ok: IDIOMA.t("Transladar"), cancelar: IDIOMA.t("Cancelar"), zero: IDIOMA.t("O deslocamento é zero."), feito: IDIOMA.t("Transladado"), desfazer: IDIOMA.t("Desfazer (deslocamento contrário)"),
-      aGravar: IDIOMA.t("A gravar e a transladar…"), confirmar: (d) => IDIOMA.t("Deslocar em ΔE {de} m, ΔN {dn} m, ΔH {dh} m?", { de: d.de, dn: d.dn, dh: d.dh }) },
+      aGravar: IDIOMA.t("A guardar e a transladar…"), confirmar: (d) => IDIOMA.t("Deslocar em ΔE {de} m, ΔN {dn} m, ΔH {dh} m?", { de: d.de, dn: d.dn, dh: d.dh }) },
     br: { titulo: IDIOMA.t("Transladar pontos e desenho"), valores: IDIOMA.t("Digitar o deslocamento"), base: IDIOMA.t("Pela base (coordenadas corrigidas de um ponto)"),
       ponto: IDIOMA.t("Ponto da base (número)"), novas: IDIOMA.t("Coordenadas corrigidas"), pontos: IDIOMA.t("Pontos"), todos: IDIOMA.t("Todos os pontos"), grupo: IDIOMA.t("Só os do grupo"),
       nenhum: IDIOMA.t("Nenhum ponto"), desenho: IDIOMA.t("Desenho CAD do Gabinete (linhas, textos, blocos, cotas, parcelas)"), sigef: IDIOMA.t("SIGEF (vértices e servidões)"),

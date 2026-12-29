@@ -32,6 +32,10 @@ ponto estacionado é novo. Ré e vante: estacione num ponto conhecido. As leitur
 pela média. A caixa **Lig.** desliga uma leitura sem excluí-la. Os desvios-padrão do instrumento (σ Hz, σ zenital,
 σ D, centragem e alturas) são ajustados por rede.
 
+**Desfazer** e **Refazer** ficam em cima (Ctrl+Z e Ctrl+Y) e valem para o que se digita na rede escolhida. O ✕ retira na hora o
+ponto, a leitura ou a estação e mostra um aviso com **Desfazer**. Congelar e descongelar não se desfazem por aqui; excluir a
+rede inteira sempre pergunta.
+
 ## Ajustar
 
 **Ajustar** calcula a rede. O resultado mostra, para a planimetria e para a altimetria, o σ₀ e o teste χ², os avisos,

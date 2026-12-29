@@ -205,8 +205,8 @@ def ler_cabecalho(caminho):
         if c["crinex"]:
             corpo = _descomprimir_hatanaka(caminho, tmp)
             if corpo is None:
-                avisos.append(idioma.t("Ficheiro Hatanaka (.crx): só se leu o cabeçalho (falta o crx2rnx — python gnss_preparar.py"
-                                       " --crx2rnx — ou não conseguiu descomprimir)."))
+                avisos.append(idioma.t("Ficheiro Hatanaka (.crx): só se leu o cabeçalho. Falta o crx2rnx, que se descarrega sozinho"
+                                       " na página GNSS com internet, ou o ficheiro está estragado."))
         if corpo is not None:
             linhas = _texto(pilha.enter_context(_abrir(corpo)))
             _, _ = _cabecalho(linhas)                  # avança até ao fim do cabeçalho

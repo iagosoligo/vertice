@@ -42,7 +42,7 @@ MAX_RECENTES = 12
 TIPOS = ("drone", "mls", "tls")
 ORIGENS_ACEITES = set()  # preenchido quando o servidor arranca, com a porta efetiva
 NOME_PROGRAMA = "Vértice"
-VERSAO = "0.8.4.6"
+VERSAO = "0.8.4.7"
 
 
 def python_consola():
@@ -893,6 +893,15 @@ def extrair_fatia(pedido):
     nuvens = [n for n in nuvens if n.endswith(".copc.laz") and (DADOS / n).is_file()]
     if not nuvens:
         return 400, {"erro": idioma.t("Nenhuma camada ligada.")}
+    eixo = None
+    if pedido.get("eixo"):                   # perfil por polilinha: a faixa à volta do eixo (eixo_nuvem.py)
+        import eixo_nuvem
+        try:
+            eixo = eixo_nuvem.limpar(pedido["eixo"])
+        except (TypeError, ValueError, IndexError):
+            return 400, {"erro": idioma.t("Polígono inválido.")}
+        largura = min(max(float(numero(pedido, "largura", 0.05, 20) or 0.5), 0.05), 20)
+        pedido = {**pedido, "poligono": eixo + eixo[:1]}
     try:
         poligono = [(float(p[0]), float(p[1])) for p in pedido["poligono"]]
     except (KeyError, TypeError, ValueError, IndexError):
@@ -901,6 +910,8 @@ def extrair_fatia(pedido):
         return 400, {"erro": idioma.t("Polígono inválido.")}
     maximo = int(min(max(numero(pedido, "max_pontos", 1000, 2_000_000) or 400_000, 1000), 2_000_000))
     wkt = "POLYGON((" + ", ".join(f"{x:.3f} {y:.3f}" for x, y in poligono + [poligono[0]]) + "))"
+    if eixo:
+        wkt = eixo_nuvem.wkt(eixo, largura)
 
     xs, ys, zs, cls, cores, camadas = [], [], [], [], [], []
     for i, nome in enumerate(nuvens):
@@ -928,6 +939,11 @@ def extrair_fatia(pedido):
         return 200, {"total": 0, "enviados": 0, "nuvens": nuvens}
     x, y, z = np.concatenate(xs), np.concatenate(ys), np.concatenate(zs)
     classe, rgb, camada = np.concatenate(cls), np.concatenate(cores), np.concatenate(camadas)
+    if eixo:                                 # fora o que passa das pontas do eixo
+        dentro = eixo_nuvem.projetar(eixo, x, y)[2]
+        x, y, z, classe, rgb, camada = (v[dentro] for v in (x, y, z, classe, rgb, camada))
+        if not len(x):
+            return 200, {"total": 0, "enviados": 0, "nuvens": nuvens}
     total = len(x)
     if total > maximo:  # amostra aleatória, para a janela continuar leve
         idx = np.sort(np.random.default_rng(0).choice(total, maximo, replace=False))
@@ -1204,6 +1220,18 @@ class Manipulador(RangeRequestHandler):
 
             codigo, resposta = horizontal.fatia(DADOS, pedido)
             return self.responder_json(resposta, codigo)
+        if caminho.startswith("/api/planta/"):              # planta para o CAD a partir do corte (planta_nuvem.py)
+            codigo, resposta = __import__("planta_nuvem").tratar(DADOS, caminho, pedido)
+            return self.responder_json(resposta, codigo)
+        if caminho.startswith("/api/pilhas/"):              # pilhas de madeira: secções, volumes e saídas (pilhas.py)
+            codigo, resposta = __import__("pilhas").tratar(DADOS, caminho, pedido)
+            return self.responder_json(resposta, codigo)
+        if caminho.startswith("/api/ortonuvem/"):           # ortofoto tirada da nuvem, com realce e linhas (orto_nuvem.py)
+            codigo, resposta = __import__("orto_nuvem").tratar(caminho, pedido)
+            return self.responder_json(resposta, codigo)
+        if caminho.startswith("/api/ortocad/"):             # ortofoto para o CAD (orto_cad.py)
+            codigo, resposta = __import__("orto_cad").tratar(caminho, pedido)
+            return self.responder_json(resposta, codigo)
         if caminho == "/api/fatia/cota-chao":
             import horizontal
 
@@ -1326,6 +1354,7 @@ class Manipulador(RangeRequestHandler):
                 "/api/topo/orto/remover": lambda: topo_api.remover_ortofoto(pedido),
                 "/api/topo/ref/escolher": lambda: __import__("referencias").escolher(pedido),
                 "/api/topo/ref/ler": lambda: __import__("referencias").ler(pedido),
+                "/api/topo/ref/recorte": lambda: __import__("referencias").recorte(pedido),
             }
             if caminho in rotas:
                 codigo, resposta = rotas[caminho]()

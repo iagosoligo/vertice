@@ -110,7 +110,7 @@
           </div>
         </div>
         <div id="cr-lista"></div>
-        <button id="cr-aplicar" title="${IDIOMA.t("Grava as correções dentro das nuvens, para a cor por classificação as mostrar")}">${IDIOMA.t("Aplicar às nuvens")}</button>
+        <button id="cr-aplicar" title="${IDIOMA.t("Guarda as correções dentro das nuvens, para a cor por classificação as mostrar")}">${IDIOMA.t("Aplicar às nuvens")}</button>
         <p id="cr-estado"></p>
       </div>`;
     const kp = document.getElementById("cm-bloco");
@@ -293,7 +293,7 @@
   async function aplicarNasNuvens() {
     const comCorrecoes = nuvens.filter((n) => (porNuvem[n] || []).length);
     if (!comCorrecoes.length) return;
-    if (!confirm(IDIOMA.t("Gravar as correções dentro das nuvens? Demora alguns minutos e, no fim, a página recarrega."))) return;
+    if (!confirm(IDIOMA.t("Guardar as correções dentro das nuvens? Demora alguns minutos e, no fim, a página recarrega."))) return;
     const r = await fetch("/api/correcoes/aplicar", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

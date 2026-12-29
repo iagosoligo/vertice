@@ -270,7 +270,7 @@
   }
   // arrastar a cota selecionada (antes do mapa, para a vista não se mover)
   cv.addEventListener("mousedown", (e) => {
-    if (!emCota() || tipo() !== "selecionar" || e.button !== 0 || e.shiftKey) return;
+    if (!window.SETA?.ativa() || !window.SETA.deixa("cotas") || !selCotas.size || e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey) return;
     const r = cv.getBoundingClientRect(), c = cotaEm(e.clientX - r.left, e.clientY - r.top);
     if (!c || !selCotas.has(c.id)) return;
     e.stopImmediatePropagation(); e.preventDefault();
@@ -288,8 +288,17 @@
     desenhar();
   }, true);
   window.addEventListener("mouseup", (e) => { if (!arrasto) return; e.stopImmediatePropagation(); const m = arrasto.moveu, c = arrasto.c; arrasto = null; if (m) { if (c.assoc && !["distancia", "coord", "raio", "diametro"].includes(c.tipo)) delete c.assoc; gravar(); mensagem(IDIOMA.t("Cota ajustada.")); } }, true);
-  // ao abrir o separador Cotas sem nenhuma ferramenta das cotas: Selecionar
-  document.querySelector('button[role=tab][data-aba="cotas"]')?.addEventListener("click", () => { if (!emCota()) setTimeout(() => ferramenta("cota:selecionar"), 0); });
+  // as cotas dentro de uma área (locais): inteiras lá dentro ou, com cruzar, também as que tocam nela (topo_seta.js)
+  function naArea(P, cruzar) {
+    const D = window.CAD.nucleo.dentroDe, lado = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]) > 0;
+    const corta = (a, b, c, d) => lado(c, d, a) !== lado(c, d, b) && lado(a, b, c) !== lado(a, b, d);
+    return !opc.mostrar ? [] : cotas.filter((c) => {
+      if (c.visivel === false) return false;
+      const pr = primitivas(c), vs = [...pr.L.flat(), ...pr.T.map((t) => t.pos)]; if (!vs.length) return false;
+      const dentro = vs.map((q) => D(q[0], q[1], P));
+      return dentro.every(Boolean) || (cruzar && (dentro.some(Boolean) || pr.L.some((l) => l.some((q, i) => i && P.some((a, k) => corta(l[i - 1], q, a, P[(k + 1) % P.length]))))));
+    }).map((c) => c.id);
+  }
 
   /* ---------------------------------------------------------------- medir */
   function medir(pts) {
@@ -372,9 +381,11 @@
       const pts = pontos; pontos = [];
       if (t === "raio" || t === "diametro") { const k = alvoCirc; alvoCirc = null; criar(t, pts, { raio: k.raio, circ: k.circ }); return true; }
       if (t === "chamada") {
-        const txt = (window.prompt(IDIOMA.t("Texto da chamada:"), "") || "").trim();
-        if (!txt) { mensagem(IDIOMA.t("Chamada cancelada (sem texto).")); desenhar(); return true; }
-        criar(t, pts, { texto: txt }); return true;
+        window.PEDIR.um(IDIOMA.t("Texto da chamada:"), "").then((r) => {
+          const txt = (r || "").trim();
+          if (!txt) { mensagem(IDIOMA.t("Chamada cancelada (sem texto).")); desenhar(); return; }
+          criar(t, pts, { texto: txt });
+        }); return true;
       }
       criar(t, pts); return true;
     }
@@ -450,7 +461,7 @@
     const t = emCota() ? tipo() : null, E = estiloDe({ estilo: estiloNovo() });
     caixa.innerHTML = `
       <div class="ferrs">${Object.entries(TIPOS).map(([n, d]) => `<button data-ct="${n}" aria-pressed="${t === n}" title="${escapar(d.ajuda)}">${d.nome}</button>`).join("")}</div>
-      <p class="nota" style="margin:0 0 4px">${t ? escapar(TIPOS[t].ajuda) : IDIOMA.t("Escolha Medir ou um tipo de cota. Os snaps são os do CAD. Esc sai; Espaço/Enter termina.")}</p>
+      <p class="nota so-coluna" style="margin:0 0 4px">${t ? escapar(TIPOS[t].ajuda) : IDIOMA.t("Escolha Medir ou um tipo de cota. Os snaps são os do CAD. Esc sai; Espaço/Enter termina.")}</p>
       <div id="ct-medida">${htmlMedida()}</div>
       <div class="op">
         <label title="${IDIOMA.t("As cotas novas usam este estilo; os campos com * mudam o estilo escolhido")}">${IDIOMA.t("Estilo de cota")}<select id="ct-est">${[ESTILO_PADRAO, ...Object.keys(opc.estilos || {})].map((n) => `<option ${n === (opc.estilo || ESTILO_PADRAO) ? "selected" : ""}>${escapar(n)}</option>`).join("")}</select></label>
@@ -476,14 +487,14 @@
   }
   function ligar() {
     const $c = (s) => caixa.querySelector(s), porId = (id) => cotas.find((c) => c.id === id);
-    caixa.querySelectorAll("[data-ct]").forEach((b) => b.onclick = () => { const n = b.dataset.ct; ferramenta(emCota() && tipo() === n ? "mover" : "cota:" + n); });
+    caixa.querySelectorAll("[data-ct]").forEach((b) => b.onclick = () => { const n = b.dataset.ct; ferramenta(emCota() && tipo() === n ? "cad:selecionar" : "cota:" + n); });
     const muda = (id, k, f = (v) => v) => { const el = $c(id); if (el) el.onchange = () => { opc[k] = f(el.type === "checkbox" ? el.checked : el.value); guardarOpc(); gravar(); }; };
     // os campos do estilo escolhido (no "Padrão" são as opções gerais)
     const mudaE = (id, k, f = (v) => v) => { const el = $c(id); if (el) el.onchange = () => { const alvo = estiloNovo() ? opc.estilos[opc.estilo] : opc; alvo[k] = f(el.value); guardarOpc(); gravar(); }; };
     mudaE("#ct-dec", "dec", (v) => Math.max(0, Math.min(4, +v || 0))); mudaE("#ct-h", "altura", (v) => +v || null); mudaE("#ct-cor", "cor"); mudaE("#ct-term", "term");
     const es = $c("#ct-est"); if (es) es.onchange = () => { opc.estilo = es.value; guardarOpc(); painel(); };
-    const en = $c("#ct-est-novo"); if (en) en.onclick = () => {
-      const nome = (window.prompt(IDIOMA.t("Nome do novo estilo de cota:"), IDIOMA.t("Estilo {n}", { n: Object.keys(opc.estilos || {}).length + 1 })) || "").trim();
+    const en = $c("#ct-est-novo"); if (en) en.onclick = async () => {
+      const nome = (await window.PEDIR.um(IDIOMA.t("Nome do novo estilo de cota:"), IDIOMA.t("Estilo {n}", { n: Object.keys(opc.estilos || {}).length + 1 })) || "").trim();
       if (!nome || nome === ESTILO_PADRAO) return;
       const E = estiloDe({ estilo: estiloNovo() }); opc.estilos = { ...(opc.estilos || {}), [nome]: { dec: E.dec, altura: E.altura ?? cfg().altura_texto_mm ?? 2, term: E.term, cor: E.cor } };
       opc.estilo = nome; guardarOpc(); gravar(); mensagem(IDIOMA.t("Estilo de cota “{nome}” criado: as cotas novas usam-no.", { nome }));
@@ -552,6 +563,8 @@
     },
     estado: () => ({ cotas, opc }), repor: (v) => { cotas = structuredClone(v.cotas || []); opc = { ...opc, ...(v.opc || {}) }; sel = null; selCotas = new Set(); editar = null; painel(); desenhar(); },
     // para a coluna Propriedades: as cotas escolhidas, o texto, mudar e apagar
+    em: cotaEm, naArea, escolher: (ids) => { selCotas = new Set(ids); sel = ids.length === 1 ? ids[0] : null; painel(); desenhar();
+      if (ids.length) mensagem(ids.length === 1 ? IDIOMA.t("1 cota selecionada: arraste para ajustar; Delete apaga; Shift + clique junta; Esc limpa.") : IDIOMA.t("{n} cotas selecionadas: arraste para ajustar; Delete apaga; Shift + clique junta; Esc limpa.", { n: ids.length })); },
     selecionadas: () => cotas.filter((c) => selCotas.has(c.id)), texto: (c) => textoDe(c), opcoes: () => opc,
     mudar: (fn) => { for (const c of cotas.filter((x) => selCotas.has(x.id))) fn(c); gravar(); },
     apagarSelecionadas: () => { const n = selCotas.size; cotas = cotas.filter((c) => !selCotas.has(c.id)); selCotas.clear(); sel = null; editar = null; gravar(); mensagem(n === 1 ? IDIOMA.t("1 cota apagada.") : IDIOMA.t("{n} cotas apagadas.", { n })); },

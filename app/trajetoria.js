@@ -45,7 +45,7 @@
     const nuvem = tj.nuvem, dados = { observacoes: tj.obs, modo: tj.modo, estacao: tj.estacao, opcoes: { tipo: tj.tipo, referencias: tj.refs } };
     tGravar = setTimeout(() => {
       if (!PROJETO || !nuvem) return;
-      pedir("/api/trajetoria/gravar", { projeto: PROJETO, nuvem, dados }).catch((e) => mensagem(IDIOMA.t("Não gravou: {erro}", { erro: e.message }), true));
+      pedir("/api/trajetoria/gravar", { projeto: PROJETO, nuvem, dados }).catch((e) => mensagem(IDIOMA.t("Não guardou: {erro}", { erro: e.message }), true));
     }, 800);
   }
 
@@ -63,6 +63,8 @@
     tj.obs = JSON.parse(de.pop());
     gravarDepois(); desenhar();
   }
+  // para os botões de cima (registo.js), quando este painel está à vista
+  const hist = { n: () => [tj.hist.length, tj.refazer.length], desfazer: () => desfazer(tj.hist, tj.refazer), refazer: () => desfazer(tj.refazer, tj.hist) };
   const visivel = () => { const b = el("tj-bloco"); return !!b && b.offsetParent !== null; };
   window.addEventListener("keydown", (e) => {
     if (!visivel() || (e.target && e.target.closest && e.target.closest("input, textarea, select, [contenteditable]"))) return;
@@ -236,16 +238,16 @@
   }
   async function aplicar() {
     if (!tj.modelo) return mensagem(IDIOMA.t("Calcule primeiro a correção."), true);
-    if (!confirm(IDIOMA.t("Gravar uma nuvem nova, corrigida, a partir de {nuvem}?\nA leitura original fica como está e continua no projeto.", { nuvem: limpo(tj.nuvem) }))) return;
+    if (!confirm(IDIOMA.t("Guardar uma nuvem nova, corrigida, a partir de {nuvem}?\nA leitura original fica como está e continua no projeto.", { nuvem: limpo(tj.nuvem) }))) return;
     const prog = el("tj-progresso");
     try {
       const r = await pedir("/api/trajetoria/aplicar", { projeto: PROJETO, nuvem: tj.nuvem });
-      prog.textContent = IDIOMA.t("A gravar {nome}…", { nome: r.nova });
+      prog.textContent = IDIOMA.t("A guardar {nome}…", { nome: r.nova });
       const fim = await esperarTarefa(r.tarefa, (t) => { prog.textContent = t.etapa; });
       prog.innerHTML = IDIOMA.t("Nuvem corrigida acrescentada ao projeto: {nuvem}. Volte a abrir o projeto para a ver.", { nuvem: esc(fim.nuvem) })
         + (fim.relatorio ? ' <button id="tj-relatorio" class="fantasma">' + IDIOMA.t("Abrir o relatório") + '</button>' : "");
       if (fim.aviso) mensagem(fim.aviso, true);
-    } catch (e) { prog.textContent = ""; mensagem(IDIOMA.t("Não gravou: {erro}", { erro: e.message }), true); }
+    } catch (e) { prog.textContent = ""; mensagem(IDIOMA.t("Não guardou: {erro}", { erro: e.message }), true); }
   }
 
   /* ================================================================ painel */
@@ -280,7 +282,7 @@
     <div class="tj-linha"><label>${IDIOMA.t("Correção")} <select id="tj-tipo"><option value="espaco">${IDIOMA.t("Pelo espaço (o SLAM fechou o percurso)")}</option><option value="tempo">${IDIOMA.t("Pelo tempo (SLAM sem fecho do percurso)")}</option></select></label></div>
     <div id="tj-refs"></div>
     <div class="tj-linha"><label>${IDIOMA.t("Encaixe")} <select id="tj-modo"><option value="rumo">${IDIOMA.t("Rumo + translação (SLAM nivelado)")}</option><option value="rigido">${IDIOMA.t("6 graus (rotação 3D)")}</option></select></label></div>
-    <div class="tj-linha"><button id="tj-calcular" class="principal">${IDIOMA.t("Calcular")}</button><button id="tj-aplicar" title="${IDIOMA.t("Grava uma nuvem nova, corrigida (a original fica)")}">${IDIOMA.t("Aplicar")}</button></div>
+    <div class="tj-linha"><button id="tj-calcular" class="principal">${IDIOMA.t("Calcular")}</button><button id="tj-aplicar" title="${IDIOMA.t("Guarda uma nuvem nova, corrigida (a original fica)")}">${IDIOMA.t("Aplicar")}</button></div>
     <div id="tj-progresso" class="tj-nota"></div>
     <div id="tj-msg" class="tj-nota"></div>
     <div id="tj-resultado"></div>`;
@@ -452,6 +454,7 @@
   setInterval(() => { if (visivel()) { const s = el("tj-nuvem"); if (s && s.dataset.lista !== (R() ? R().nuvens().map((pc) => pc.name).join("|") : "")) desenhar(); } }, 1000);
 
   window.TRAJETORIA = {
+    hist: () => (visivel() ? hist : null),
     estado: () => ({ nuvem: tj.nuvem, obs: tj.obs, modelo: tj.modelo, duracao: tj.duracao, modo: tj.modo }),
     leitura, preparar, marcarEm, calcular, aplicar, localDe, estacao: definirEstacao, lerCsv,
     pontosEstacao, caminhoLocal: () => tj.caminho, escolherPonto,

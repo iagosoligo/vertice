@@ -99,7 +99,7 @@ def exportar(pedido):
         try:
             feitos = gravar_shapefile(pasta / f"{base}.shp", p, imovel)
         except Exception as e:      # noqa: BLE001 — dizer na página
-            return 500, {"erro": idioma.t("Não consegui gravar o shapefile de {nome}: {e}", nome=p['nome'], e=e)}
+            return 500, {"erro": idioma.t("Não consegui salvar o shapefile de {nome}: {e}", nome=p['nome'], e=e)}
         with zipfile.ZipFile(pasta / f"{base}.zip", "w", zipfile.ZIP_DEFLATED) as zf:
             for a in feitos:
                 zf.write(a, a.name)

@@ -95,9 +95,29 @@ nav.abas a[aria-current=page] { color: var(--texto); }
 nav.abas a[aria-current=page]::after { background: var(--destaque); }
 nav.abas a.desligado { opacity: .38; cursor: default; }                 /* precisa de um projeto aberto (barra.js) */
 nav.abas a.desligado:hover { color: var(--suave); }
+/* menu "Mais" (barra.js): as páginas que não estão sempre à vista */
+.abas-mais { position: relative; display: flex; align-items: center; }
+#abas-mais { border-color: transparent; background: none; color: var(--suave); font-weight: 600; padding: 5px 10px; white-space: nowrap; }
+#abas-mais:hover, #abas-mais[aria-expanded=true] { color: var(--texto); background: var(--elevado); }
+.abas-menu { position: absolute; top: calc(100% + 2px); left: 0; z-index: 40; min-width: 210px; padding: 5px; background: var(--superficie);
+  border: 1px solid var(--linha); border-radius: var(--raio-painel); box-shadow: var(--sombra); }
+.abas-menu[hidden] { display: none; }
+.barra:has(.abas-menu:not([hidden])) { z-index: 60; }
+.barra .estado-auto { color: var(--suave); font-size: 13px; white-space: nowrap; } .barra .estado-auto.erro { color: var(--erro, #e5534b); }
+.abas-lin { display: flex; align-items: center; gap: 4px; }
+nav.abas .abas-lin a { flex: 1; padding: 7px 10px; border-radius: var(--raio); }
+nav.abas .abas-lin a:not(.desligado):hover { background: var(--elevado); }
+nav.abas .abas-lin a::after { display: none; }
+.abas-lin .abas-pin { padding: 3px 6px; font-size: 12px; border-color: transparent; background: none; filter: grayscale(1); opacity: .45; }
+.abas-lin .abas-pin:hover { opacity: 1; } .abas-lin .abas-pin[aria-pressed=true] { filter: none; opacity: 1; background: var(--destaque-suave); }
 
 /* projeto aberto, ao lado dos separadores */
 .contexto { color: var(--suave); font-size: var(--t-s); display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* o nome do projeto encolhe (reticências) antes de a barra passar a duas linhas */
+.barra .contexto { flex: 1 1 110px; overflow: hidden; white-space: nowrap; }
+.barra .contexto:empty { display: none; }
+@media (max-width: 1500px) { .barra { gap: 12px; } nav.abas a { padding: 0 10px; } .barra .acoes { gap: 6px; } }
+@media (max-height: 760px) { :root { --altura-barra: 42px; } }
 .contexto strong { color: var(--texto); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .barra .acoes { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 0; }
 

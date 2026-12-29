@@ -63,7 +63,7 @@
         ${LISTA.map((m) => `<label class="mod"><input type="checkbox" data-m="${m.id}" ${marcados.includes(m.id) ? "checked" : ""}>
           <span>${m.nome}</span><small>${m.dica}</small></label>${m.id === "ia" ? `<details class="ia-config"><summary>${t("Como ligar a sua IA")}</summary><div id="ia-config">…</div></details>` : ""}`).join("")}
         <div class="botoes">${primeira ? "" : '<button type="button" id="modulos-cancelar">' + t("Cancelar") + '</button>'}
-          <button type="button" class="principal" id="modulos-gravar">${primeira ? t("Começar") : t("Gravar")}</button></div>`;
+          <button type="button" class="principal" id="modulos-gravar">${primeira ? t("Começar") : t("Guardar")}</button></div>`;
       document.body.appendChild(d);
       const caixa = (m) => d.querySelector(`[data-m="${m}"]`);
       const fechar = (r) => { d.close(); d.remove(); resolver(r); };
@@ -77,14 +77,14 @@
         const escolha = IDS.filter((m) => caixa(m).checked);
         try {
           const resp = await fetch("/api/modulos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ligados: escolha }) });
-          const j = await resp.json(); if (!resp.ok || j.erro) throw new Error(j.erro || t("Falha ao gravar."));
+          const j = await resp.json(); if (!resp.ok || j.erro) throw new Error(j.erro || t("Falha ao guardar."));
           aplicar(j.ligados); fechar(j.ligados);
-        } catch (e) { alert(t("Não foi possível gravar a escolha: {erro}", { erro: e.message })); }
+        } catch (e) { alert(t("Não foi possível guardar a escolha: {erro}", { erro: e.message })); }
       };
       const cfg = d.querySelector("#ia-config");
       if (cfg) fetch("/api/ia/config").then((r) => r.json()).then((r) => {
         const pre = document.createElement("pre"); pre.textContent = JSON.stringify(r.config, null, 2);
-        cfg.textContent = (t("Na aplicação de IA, acrescente este servidor MCP (no Claude Desktop: Definições → Programador → Editar configuração, ficheiro claude_desktop_config.json) e reinicie-a. O Vértice tem de estar aberto; a IA só edita a página aberta do projeto e não grava."));
+        cfg.textContent = (t("Na aplicação de IA, acrescente este servidor MCP (no Claude Desktop: Definições → Programador → Editar configuração, ficheiro claude_desktop_config.json) e reinicie-a. O Vértice tem de estar aberto; a IA só edita a página aberta do projeto e não guarda."));
         cfg.appendChild(pre);
       }).catch(() => { cfg.textContent = t("Não foi possível ler a configuração."); });
       d.showModal();

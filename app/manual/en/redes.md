@@ -32,6 +32,10 @@ the occupied point is new. Backsight and foresight: set up on a known point. Fac
 are averaged. The **On** box turns a reading off without deleting it. The instrument standard deviations (σ Hz,
 σ zenith, σ D, centring and heights) are set per network.
 
+**Undo** and **Redo** are at the top (Ctrl+Z and Ctrl+Y) and cover what you type in the chosen network. The ✕ removes the
+point, reading or station at once and shows a notice with **Undo**. Freezing and unfreezing are not undone this way; deleting
+the whole network always asks.
+
 ## Adjusting
 
 **Adjust** computes the network. The result shows, for the horizontal and the vertical parts, σ₀ and the χ² test, the

@@ -4,6 +4,9 @@ O Início é a primeira página do Vértice. Aqui ficam os **projetos** (uma obr
 e as **nuvens de pontos** já processadas. Os separadores de cima levam ao resto do programa; os que precisam de um
 projeto ficam cinzentos até abrir um.
 
+À vista ficam as páginas de todos os dias; as outras estão no menu **Mais**. O alfinete ao lado de cada uma fixa-a na
+barra.
+
 ## Criar um projeto
 
 1. Carregue em **Novo projeto**.
@@ -28,7 +31,7 @@ passa a mostrá-los no Início.
    do solo. As **opções avançadas** só são precisas em casos difíceis.
    Se só quiser a nuvem para ver e medir, desligue **Classificar o solo e tirar o ruído**: é mais rápido e a
    classificação que o arquivo já tiver fica igual.
-3. Carregue em **Processar** para começar já, ou em **Juntar à fila** para a processar quando chegar a vez.
+3. Carregue em **Processar** para começar já, ou em **Acrescentar à fila** para a processar quando chegar a vez.
 
 Para várias nuvens de uma vez, use **Escolher vários (fila)**: ficam todas na fila com as mesmas opções.
 
@@ -53,5 +56,5 @@ original** desfaz o afinamento.
 ## O idioma
 
 O idioma escolhe-se no canto do Início (e também na janela **Sobre o Vértice**). A página volta a abrir logo no idioma
-escolhido. Os ficheiros que o programa grava para outros programas (CSV, LandXML, KML) usam sempre o ponto decimal,
+escolhido. Os ficheiros que o programa guarda para outros programas (CSV, LandXML, KML) usam sempre o ponto decimal,
 seja qual for o idioma.

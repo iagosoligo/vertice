@@ -5,6 +5,8 @@
  *     projeto            id do projeto
  *     pontos()           [{ num, x, y }] para o mini-mapa da zona (coordenadas reais)
  *     ativos() / definirAtivos(ids)   grupos marcados (filtro e cor no ecrã da página)
+ *     mostra(id) / mudarMostra(id, on)   em vez do filtro acima, a caixa é "à vista": desmarcar esconde o grupo
+ *     acoes[].ligado(g)   ação que fica ligada (botão premido)
  *     aviso(texto)       mensagem para o utilizador
  *     depoisDeGravar()   (async) a página volta a ler as pertenças (ex.: o picker recarrega os grupos)
  *     contagem()         texto extra no fim da lista (ex.: "à vista: 81")
@@ -37,8 +39,10 @@
   .gg .gr .nm .n { color: #f2c200; margin-left: 4px; }
   .gg .gr .nm small { display: block; color: #8b949c; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .gg .gr .bts { display: flex; gap: 2px; }
+  .gg .gr.duas .nm, .gg .gr.duas .bts { grid-column: 3 / -1; }   /* muitas ações: os botões por baixo do nome */
   .gg .gr .bts button, .gg .gr .bts select { padding: 2px 5px; font-size: 12px; width: auto; }
-  .gg .gr .bts select { width: 26px; }
+  .gg .gr .bts button[aria-pressed=true] { background: #f2c200; color: #1c2126; }
+  .gg .gr .bts select { width: 26px !important; }
   .gg .ed { border: 1px solid #f2c200; border-radius: 6px; padding: 8px; margin-top: 8px; display: grid; gap: 6px; }
   .gg .ed h4 { margin: 6px 0 0; font-size: 12px; color: #f2c200; text-transform: uppercase; letter-spacing: .03em; }
   .gg .ed label { display: flex; flex-direction: column; gap: 2px; color: #aab2ba; font-size: 12px; margin: 0; }
@@ -88,14 +92,14 @@
     function lista() {
       const ativos = new Set(O.ativos());
       q('[data-gg="lista"]').innerHTML = grupos.length ? grupos.map((g, i) => `
-        <div class="gr">
-          ${semFiltro ? "<span></span>" : `<input type="checkbox" data-mostrar="${i}" ${ativos.has(g.id) ? "checked" : ""} title="${IDIOMA.t("Mostrar só os grupos marcados")}" aria-label="${IDIOMA.t("Mostrar {nome}", { nome: esc(g.nome) })}">`}
+        <div class="gr${(O.acoes || []).length > 3 ? " duas" : ""}">
+          ${semFiltro ? "<span></span>" : `<input type="checkbox" data-mostrar="${i}" ${(O.mostra ? O.mostra(g.id) : ativos.has(g.id)) ? "checked" : ""} title="${O.mostra ? IDIOMA.t("À vista: desmarque para esconder os pontos do grupo") : IDIOMA.t("Mostrar só os grupos marcados")}" aria-label="${IDIOMA.t("Mostrar {nome}", { nome: esc(g.nome) })}">`}
           <input type="color" data-cor="${i}" value="${esc(g.cor || CORES[i % CORES.length])}" title="${IDIOMA.t("Cor do grupo")}" aria-label="${IDIOMA.t("Cor de {nome}", { nome: esc(g.nome) })}">
           <span class="nm"><b>${esc(g.nome)}</b><span class="n">${milhar(g.pontos)}</span>
             <small title="${esc(g.resumo)}">${esc(g.resumo)}${estiloTxt(g)}</small></span>
           <span class="bts">
             <button data-subir="${i}" ${i ? "" : "disabled"} title="${IDIOMA.t("Subir na prioridade")}">▲</button>
-            ${(O.acoes || []).map((a) => `<button data-acao="${esc(a.id)}:${i}" title="${esc(a.titulo)}">${esc(a.simbolo)}</button>`).join("")}
+            ${(O.acoes || []).map((a) => `<button data-acao="${esc(a.id)}:${i}" title="${esc(a.titulo)}"${a.ligado ? ` aria-pressed="${a.ligado(g)}"` : ""}>${esc(a.simbolo)}</button>`).join("")}
             <button data-editar="${i}" title="${IDIOMA.t("Editar as condições")}">✎</button>
             <select data-mais="${i}" title="${IDIOMA.t("Mais ações")}" aria-label="${IDIOMA.t("Mais ações de {nome}", { nome: esc(g.nome) })}"><option value="">⋯</option>
               <option value="csv:PENZD">${IDIOMA.t("Exportar CSV (PENZD)")}</option><option value="csv:PNEZD">${IDIOMA.t("Exportar CSV (PNEZD)")}</option>
@@ -106,6 +110,7 @@
       const L = q('[data-gg="lista"]');
       L.querySelectorAll("[data-mostrar]").forEach((x) => x.onchange = () => {
         const ids = new Set(O.ativos()), g = grupos[+x.dataset.mostrar];
+        if (O.mostra) { O.mudarMostra(g.id, x.checked); lista(); return; }
         x.checked ? ids.add(g.id) : ids.delete(g.id);
         O.definirAtivos([...ids]); lista();
       });
@@ -115,6 +120,7 @@
         const [id, i] = b.dataset.acao.split(":"), g = grupos[+i], a = O.acoes.find((x) => x.id === id);
         const m = (await pedir(api("grupos/membros"))).grupos.find((x) => x.id === g.id);
         a.fazer(g, m?.numeros || []);
+        if (O.mostra) lista();
       });
       L.querySelectorAll("[data-editar]").forEach((b) => b.onclick = () => abrirEditor(grupos[+b.dataset.editar]));
       L.querySelectorAll("[data-mais]").forEach((s) => s.onchange = () => { const v = s.value; s.value = ""; mais(grupos[+s.dataset.mais], v); });
@@ -137,7 +143,7 @@
         await O.depoisDeGravar?.();
         lista(); O.aoMudar?.(grupos); if (texto) aviso(texto);
         return true;
-      } catch (e) { aviso(IDIOMA.t("Não foi possível gravar os grupos: ") + e.message); await carregar(); return false; }
+      } catch (e) { aviso(IDIOMA.t("Não foi possível guardar os grupos: ") + e.message); await carregar(); return false; }
     }
     async function mais(g, acao) {
       if (!acao) return;
@@ -148,7 +154,7 @@
         a.download = `${g.nome}_${fmt}.csv`.replace(/[^\w\-. ]+/g, "_"); a.click(); URL.revokeObjectURL(a.href);
         aviso(IDIOMA.t("{pontos} pontos de “{nome}” exportados em {fmt}.", { pontos: r.pontos, nome: g.nome, fmt }));
       } else if (acao === "origem") {
-        const v = prompt(origens.length ? IDIOMA.t("Origem dos {n} pontos de “{nome}” (ex.: {ex}):", { n: g.pontos, nome: g.nome, ex: origens.slice(0, 4).join(", ") }) : IDIOMA.t("Origem dos {n} pontos de “{nome}”:", { n: g.pontos, nome: g.nome }), "");
+        const v = await window.PEDIR.um(IDIOMA.t("Origem dos {n} pontos de “{nome}”:", { n: g.pontos, nome: g.nome }), "", { obrigatorio: false, sugestoes: origens });
         if (v === null) return;
         const r = await pedir(api(`grupos/${encodeURIComponent(g.id)}/origem`), { origem: v.trim() });
         aviso(v.trim() ? IDIOMA.t("{n} pontos passaram a {origem}.", { n: r.alterados, origem: v.trim() }) : IDIOMA.t("{n} pontos passaram a sem origem.", { n: r.alterados }));

@@ -343,8 +343,8 @@ class IdiomaPaginas(unittest.TestCase):
 
     def test_layout_em_ingles(self):
         pid = AMB.projeto("ensaio_layout_en", epsg=3763)
-        self._pagina_em_ingles(f"/app/layout.html?projeto={pid}", {"btn-gravar": "Gravar", "b-duplicar-lay": "Duplicar"},
-                               ("Gravar", "Abrir pasta"), "layout", "Layout")
+        self._pagina_em_ingles(f"/app/layout.html?projeto={pid}", {"btn-gravar": "Guardar", "b-duplicar-lay": "Duplicar"},
+                               ("Guardar", "Abrir pasta"), "layout", "Layout")
 
     def test_pagina_em_pt_pt_igual(self):
         p = Pagina("/app/inicio.html")
@@ -710,14 +710,17 @@ class GnssPagina(unittest.TestCase):
 
     def test_preparar_sozinho(self):
         """Ao abrir, a página descarrega o que falta; se falhar mostra a razão e Tentar de novo; pronto, a faixa sai."""
-        import gnss
+        import gnss, threading
         P, tem, rede = gnss.gnss_preparar, {"rnx2rtkp", "crx2rnx", "rbmc", "vemos", "geoide", "convbin", "renep"}, [False]
         orig = (P.ferramentas, P.preparar_falta)
         self.addCleanup(lambda: (setattr(P, "ferramentas", orig[0]), setattr(P, "preparar_falta", orig[1])))
         P.ferramentas = lambda: {k: k in tem for k in ("rnx2rtkp", "convbin", "crx2rnx", "antex", "rbmc", "renep", "vemos", "geoide")}
 
+        visto = threading.Event()   # a descarga simulada só acaba depois de se ver a faixa
+        self.addCleanup(visto.set)
+
         def falso():
-            time.sleep(1)
+            visto.wait(30)
             if rede[0]:
                 tem.add("antex")
             return {"falta": [] if rede[0] else ["antex"], "erros": {} if rede[0] else {"antex": "sem rede <b>"}}
@@ -726,6 +729,7 @@ class GnssPagina(unittest.TestCase):
         p = Pagina(f"/app/gnss.html?projeto={pid}")
         faixa = "() => { const f = document.getElementById('faixa-preparar'); return f.hidden ? '' : f.textContent; }"
         esperar(lambda: "A descarregar" in p.js(faixa), msg="não começou sozinha")
+        visto.set()
         esperar(lambda: "sem rede <b>" in p.js(faixa), msg="não mostra a razão")
         self.assertIn("ANTEX", p.js(faixa))
         self.assertNotIn("RTKLIB", p.js(faixa))
@@ -1423,7 +1427,7 @@ class Modulos(unittest.TestCase):
 
     def test_escolher_e_esconder(self):
         pid = AMB.projeto("ensaio_modulos")
-        visivel = "(s) => { const e = document.querySelector(s); return !!e && getComputedStyle(e).display !== 'none'; }"
+        visivel = "(s) => { const e = document.querySelector(s); return !!e && getComputedStyle(e).display !== 'none' && getComputedStyle(e.closest('.abas-lin') || e).display !== 'none'; }"
         # 1.ª vez: o Início pergunta (sem Cancelar); Portugal = tudo menos o SIGEF
         p = Pagina("/app/inicio.html")
         p.pg.wait_for_selector("#modulos-dlg", state="visible", timeout=10000)
@@ -1985,7 +1989,7 @@ class CotasAnotacao(unittest.TestCase):
         pg = p.pg
         esperar(lambda: p.js("() => !!(window.CAD && window.COTAS)"), msg="cotas não carregaram")
         p.js(JS_PREP_COTAS)
-        p.js("() => { window.prompt = () => 'POSTE 12'; }")             # o texto da chamada
+        p.js("() => { window.PEDIR.um = async () => 'POSTE 12'; }")             # o texto da chamada
 
         def ec(x, y):
             return p.js("([x, y]) => { const R = document.getElementById('cv').getBoundingClientRect(), [sx, sy] = paraEcra(x, y); return [R.left + sx, R.top + sy]; }", [x, y])
@@ -2093,6 +2097,929 @@ class VistaReferencias(unittest.TestCase):
         cx, cy, e = cam(); self.assertAlmostEqual(cx, 70, delta=0.5)
         v = p.js("() => dadosSuperficie().desenho.vistas")
         self.assertEqual(len(v), 1); self.assertAlmostEqual(v[0]["e"], cx + p.js("() => S.ox"), delta=0.01)
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_planta_da_nuvem(self):
+        """Corte horizontal → Planta para o CAD; no Gabinete, juntar a imagem e importar as paredes."""
+        from test_planta_nuvem import edificio, gravar_nuvem, no_sitio
+        nuvem = gravar_nuvem("ensaio_planta_ui.copc.laz", edificio(chao=True)).name
+        pid = AMB.projeto("ensaio_planta_ui", epsg=3763, nuvens=[nuvem])
+        v = Pagina(f"/app/visualizador.html?projeto={pid}")
+        esperar(lambda: v.js("() => !!window.CORTE_HORIZONTAL && !!document.getElementById('hz-janela') && viewer.scene.pointclouds.length > 0"), 40, "o corte não carregou")
+        c = no_sitio((5, 3))[0]
+        v.js("(p) => { document.getElementById('hz-lado').value = 20; document.getElementById('hz-modo-bloco').value = 'cota'; CORTE_HORIZONTAL.abrir(p); }",
+             {"x": float(c[0]), "y": float(c[1]), "z": 100.0})
+        esperar(lambda: "pontos" in v.js("() => document.getElementById('hz-estado').textContent"), 40, "o corte não leu")
+        v.pg.fill("#hz-pl-nome", "Piso 0")
+        v.pg.click("#hz-pl-gerar")
+        esperar(lambda: v.js("() => CORTE_HORIZONTAL.planta()?.linhas.length") == 2, 25, "não desenhou as paredes")
+        nota = v.js("() => document.getElementById('hz-pl-nota').textContent")
+        self.assertIn("Paredes: 2 linhas, 64,", nota)
+        self.assertFalse(v.js("() => document.getElementById('hz-pl-pasta').disabled"))
+        self.assertEqual(v.erros, [])
+        v.fechar()
+        p = Pagina(f"/app/topo.html?projeto={pid}")
+        esperar(lambda: p.js("() => !!(window.CAD && window.REFERENCIAS && window.NAVEGACAO)"), msg="o Gabinete não carregou")
+        p.js("() => REFERENCIAS.abrirPainel()")
+        esperar(lambda: p.js("() => document.querySelectorAll('#ref-painel [data-planta]').length") == 1, msg="a planta não apareceu")
+        p.pg.click("#ref-painel [data-imagem]")
+        esperar(lambda: p.js("() => REFERENCIAS.lista().length === 1 && !!REFERENCIAS.dados(REFERENCIAS.lista()[0].id)?.img"), msg="a imagem não ficou")
+        self.assertTrue(p.js("() => REFERENCIAS.lista()[0].georef"))
+        p.pg.click("#ref-painel [data-paredes]")
+        esperar(lambda: p.js("() => !!document.getElementById('imp-ok')?.offsetParent"), msg="a importação não abriu")
+        p.pg.click("#imp-ok")
+        esperar(lambda: p.js("() => CAD.linhas().filter((l) => l.camada === 'PAREDES').length") == 2, msg="as paredes não entraram no desenho")
+        q = p.js("() => CAD.linhas().filter((l) => l.camada === 'PAREDES').flatMap((l) => l.pts.map((q) => [q[0] + S.ox, q[1] + S.oy]))")
+        self.assertLess(min(((x - no_sitio((0, 0))[0][0]) ** 2 + (y - no_sitio((0, 0))[0][1]) ** 2) ** .5 for x, y in q), 0.01)
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_ortofoto_para_o_cad(self):
+        """Referências → Para o CAD…: o botão só com ortofoto, a zona à vista e o aviso da nuvem."""
+        import orto_cad
+        import test_orto_cad as T
+        import topo_api
+        T.AMB = AMB
+        pid = AMB.projeto("ensaio_orto_ui", epsg=3763)
+        f = T.gravar("orto_ui.tif", T.imagem())
+        p = Pagina(f"/app/topo.html?projeto={pid}")
+        esperar(lambda: p.js("() => !!(window.ORTO_CAD && window.NAVEGACAO)"), msg="o Gabinete não carregou")
+        self.assertTrue(p.js("() => document.getElementById('btn-orto-cad').hidden"))
+        topo_api.definir_ortofoto(topo_api.contexto({"projeto": pid}), str(f))
+        p.js("() => carregarOrto()")
+        esperar(lambda: not p.js("() => document.getElementById('btn-orto-cad').hidden"), msg="o botão não apareceu")
+        p.js("() => NAVEGACAO.irSub('referencias', 'lista')")
+        p.pg.click("#btn-orto-cad")
+        nota = lambda: p.js("() => document.getElementById('oc-nota').textContent")
+        esperar(lambda: "900" in nota(), msg="sem resumo")
+        p.pg.click("#oc-gerar")
+        esperar(lambda: nota().startswith("Pronto: 1 imagem"), msg="não acabou")
+        self.assertTrue(p.js("() => !document.getElementById('oc-pasta').hidden && !document.getElementById('oc-gerar').disabled"))
+        # só o que está à vista, num só ficheiro: o canto do quadrado vermelho
+        p.js("([e, n]) => { S.cam.cx = e - S.ox; S.cam.cy = n - S.oy; S.cam.esc = 200; desenhar(); }", [T.E0 + 20.5, T.N1 - 15.5])
+        w = p.js("() => W() / 200")
+        p.pg.select_option("#oc-modo", "ficheiro"); p.pg.select_option("#oc-zona", "vista")
+        p.pg.click("#oc-gerar")
+        esperar(lambda: "orto_ui_2.tif" in nota(), msg="não gerou a zona")
+        r = p.js("() => ORTO_CAD.estado().feito")
+        self.assertAlmostEqual(r["largura"], w / T.PX, delta=2)
+        # só na nuvem: pergunta primeiro; com "não", não faz nada
+        antes, orto_cad.so_na_nuvem = orto_cad.so_na_nuvem, lambda c: True
+        p.js("() => { window._perguntas = []; window.confirm = (m) => { _perguntas.push(m); return false; }; }")
+        try:
+            p.pg.click("#oc-gerar")
+            esperar(lambda: p.js("() => _perguntas.length") == 1, msg="não perguntou")
+            time.sleep(0.4)
+            self.assertEqual(p.js("() => ORTO_CAD.estado().feito.nome"), "orto_ui_2")
+        finally:
+            orto_cad.so_na_nuvem = antes
+        p.js("() => mostrarOrtoInfo(null)")
+        self.assertTrue(p.js("() => document.getElementById('btn-orto-cad').hidden && document.getElementById('orto-cad').hidden"))
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_ortofoto_da_nuvem(self):
+        """Referências → Da nuvem…: zona por 2 cliques, realce e linhas; juntar a imagem e importar as linhas."""
+        import test_orto_nuvem as T
+        nuvem = T.gravar("ensaio_onuvem_ui.copc.laz", *T.terreno(200)).name
+        pid = AMB.projeto("ensaio_onuvem_ui", epsg=3763, nuvens=[nuvem])
+        p = Pagina(f"/app/topo.html?projeto={pid}")
+        esperar(lambda: p.js("() => !!(window.ORTO_NUVEM && window.NAVEGACAO && window.CAD && window.REFERENCIAS)"), msg="o Gabinete não carregou")
+        p.js("() => NAVEGACAO.irSub('referencias', 'lista')")
+        p.js("([e, n]) => { S.cam.cx = e - S.ox; S.cam.cy = n - S.oy; S.cam.esc = 12; desenhar(); }", [T.E0 + 20, T.N0 + 20])
+        p.pg.click("#btn-orto-nuvem")
+        nota = lambda: p.js("() => document.getElementById('on-nota').textContent")
+        esperar(lambda: nota().startswith("Zona de"), msg="sem resumo da zona")
+        self.assertTrue(p.js("() => document.getElementById('on-linhas').hidden && !document.getElementById('on-arestas').checked"))
+        p.pg.select_option("#on-zona", "ret")
+        self.assertIn("dois cantos", nota())
+        ec = lambda x, y: p.js("([x, y]) => { const r = cv.getBoundingClientRect(), q = paraEcra(x - S.ox, y - S.oy); return [q[0] + r.left, q[1] + r.top]; }", [T.E0 + x, T.N0 + y])
+        p.pg.mouse.click(*ec(2, 4)); p.pg.mouse.move(*ec(20, 20)); p.pg.mouse.click(*ec(38, 34))
+        esperar(lambda: nota() == "Zona de 36 × 30 m.", msg="a zona não ficou: " + nota())
+        p.pg.check("#on-arestas"); p.pg.check("#on-edificios")
+        self.assertTrue(p.js("() => document.getElementById('on-alto').hidden"))
+        p.pg.check("#on-paredes")
+        self.assertFalse(p.js("() => document.getElementById('on-alto').hidden"))
+        self.assertFalse(p.js("() => document.getElementById('on-linhas').hidden"))
+        p.pg.select_option("#on-fundo", "densidade")
+        self.assertTrue(p.js("() => document.getElementById('on-realce').disabled && document.getElementById('on-chao').disabled"))
+        p.pg.select_option("#on-fundo", "cor")
+        self.assertFalse(p.js("() => document.getElementById('on-realce').disabled || document.getElementById('on-chao').disabled"))
+        p.pg.fill("#on-nome", "Rua 1"); p.pg.click("#on-gerar")
+        esperar(lambda: nota().startswith("Pronta: Rua_1"), 40, "não acabou: " + nota())
+        self.assertIn("Edifícios: 1.", nota()); self.assertIn("Paredes: ", nota())
+        p.pg.click("#on-imagem")
+        esperar(lambda: p.js("() => REFERENCIAS.lista().length === 1 && !!REFERENCIAS.dados(REFERENCIAS.lista()[0].id)?.img"), msg="a imagem não ficou")
+        self.assertTrue(p.js("() => REFERENCIAS.lista()[0].georef"))
+        n = p.js("() => ORTO_NUVEM.estado().feito.paredes")
+        p.pg.click("#on-importar")
+        esperar(lambda: p.js("() => !!document.getElementById('imp-ok')?.offsetParent"), msg="a importação não abriu")
+        p.pg.click("#imp-ok")
+        esperar(lambda: p.js("() => CAD.linhas().filter((l) => l.camada.startsWith('NUVEM_')).length") == n, msg="as linhas não entraram")
+        # na lista das plantas da nuvem, com o nome certo do botão
+        p.js("() => REFERENCIAS.abrirPainel()")
+        esperar(lambda: f"Importar as {n} linhas" in p.js("() => document.getElementById('ref-painel').textContent"), msg="não está na lista")
+        # o píxel fino diz o tamanho da imagem; apagar tira os ficheiros e a imagem do desenho, e as linhas ficam
+        p.pg.select_option("#on-pixel", "0.005")
+        self.assertEqual(nota(), "Zona de 36 × 30 m: 7200 × 6000 píxeis.")
+        import planta_nuvem
+        pasta, antes = Path(p.js("() => ORTO_NUVEM.estado().feito.pasta")), planta_nuvem._reciclar
+        self.assertTrue((pasta / "Rua_1.tif").is_file())
+        planta_nuvem._reciclar = lambda fs: [f.unlink() for f in fs]        # não encher a Reciclagem a sério
+        try:
+            p.pg.click("#ref-plantas [data-apagar]")
+            esperar(lambda: p.js("() => REFERENCIAS.lista().length === 0 && !document.querySelector('#ref-plantas [data-planta]')"), msg="não apagou")
+        finally:
+            planta_nuvem._reciclar = antes
+        self.assertFalse(pasta.exists())
+        self.assertTrue(p.js("() => document.getElementById('on-fim').hidden"))
+        self.assertEqual(p.js("() => CAD.linhas().filter((l) => l.camada.startsWith('NUVEM_')).length"), n)
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_fachada_para_o_cad(self):
+        """Perfil → Para o CAD…: a fachada com as linhas por cima; no Gabinete só abre a pasta."""
+        from test_planta_nuvem import fachada, gravar_nuvem, no_sitio
+        nuvem = gravar_nuvem("ensaio_fachada_ui.copc.laz", fachada()).name
+        pid = AMB.projeto("ensaio_fachada_ui", epsg=3763, nuvens=[nuvem])
+        v = Pagina(f"/app/visualizador.html?projeto={pid}")
+        esperar(lambda: v.js("() => !!window.corte && !!document.getElementById('ct-janela') && viewer.scene.pointclouds.length > 0"), 40, "o perfil não carregou")
+        a, b = no_sitio((0, 0))[0], no_sitio((10, 0))[0]
+        v.js("([a, b]) => corte.abrirPerfil({x: a[0], y: a[1], z: 100}, {x: b[0], y: b[1], z: 100}, 1)", [a.tolist(), b.tolist()])
+        esperar(lambda: "pontos" in v.js("() => document.getElementById('ct-rodape').textContent"), 40, "o perfil não leu")
+        v.pg.click("#ct-cad")
+        self.assertEqual(v.js("() => document.getElementById('ct-ex-tipo').value"), "fachada")
+        v.pg.select_option("#ct-ex-cor", "altura")
+        v.pg.click("#ct-ex-gerar")
+        esperar(lambda: (v.js("() => corte.planta()?.linhas.length") or 0) > 0, 40, "não desenhou as linhas")
+        self.assertIn("“fachada” guardada", v.js("() => document.getElementById('ct-ex-nota').textContent"))
+        self.assertEqual(v.erros, [])
+        v.fechar()
+        p = Pagina(f"/app/topo.html?projeto={pid}")
+        esperar(lambda: p.js("() => !!(window.CAD && window.REFERENCIAS)"), msg="o Gabinete não carregou")
+        p.js("() => REFERENCIAS.abrirPainel()")
+        esperar(lambda: p.js("() => document.querySelectorAll('#ref-painel [data-planta] [data-pasta]').length") == 1, msg="a fachada não apareceu")
+        self.assertEqual(p.js("() => document.querySelectorAll('#ref-painel [data-imagem]').length"), 0)
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_visualizador_esconder_grupo(self):
+        """Desmarcar um grupo (mesmo o único) esconde os pontos dele na nuvem e nos perfis; "ver só este"; nada do Registo à vista."""
+        pid = AMB.projeto("ensaio_esconder_grupo", epsg=3763)
+        (AMB.raiz / "projetos" / pid / "pontos.json").write_text(json.dumps({"proximoNumero": 4, "pontos": [
+            {"num": n, "x": x, "y": 0, "z": 100, "desc": d} for n, x, d in ((1, 0, "KP"), (2, 5, "KP"), (3, 9, "TN"))]}), "utf-8")
+        v = Pagina(f"/app/visualizador.html?projeto={pid}")
+        v.pg.set_default_timeout(8000)
+        r = v.js("""async (u) => (await fetch(u, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({grupos: [
+            {id: 'g1', nome: 'Keypoints', incluir: {numeros: '1-2'}, excluir: {}, cor: '#ff0000'}]})})).status""", f"/api/projetos/{pid}/grupos")
+        self.assertEqual(r, 200)
+        v.pg.reload()
+        caixa = "#gr-bloco [data-mostrar='0']"
+        esperar(lambda: v.js("(s) => !!document.querySelector(s) && picker.total() === 3", caixa), 30, "sem a lista dos grupos")
+        for aba in ("lista", "grupos", "camadas", "cortes", "solo", "pontos"):   # (clicar no que já está aberto recolhe o painel)
+            v.pg.click(f"#vz-rail [data-aba={aba}]")
+            self.assertEqual(v.js("() => [...document.querySelectorAll('#pk-painel .titulo-painel')].filter((h) => h.offsetParent).length"), 1, aba)
+            for sel, dono in (("#vz-vis", "lista"), ("#pk-busca", "lista"), ("#gr-bloco", "grupos")):   # cada bloco só no separador dele
+                self.assertEqual(v.js("(s) => !!document.querySelector(s).offsetParent", sel), aba == dono, f"{sel} em {aba}")
+        self.assertEqual(v.js("() => document.querySelectorAll('#pk-painel [data-aba=registo]').length"), 0)
+        v.pg.click("#vz-rail [data-aba=grupos]")
+        vis = lambda: v.js("() => picker.pontosVisiveis().map((p) => String(p.num))")
+        self.assertTrue(v.pg.is_checked(caixa)); self.assertEqual(len(vis()), 3)
+        v.pg.uncheck(caixa); esperar(lambda: vis() == ["3"], msg="desmarcar não escondeu")
+        v.pg.reload()   # fica guardado
+        esperar(lambda: v.js("(s) => !!document.querySelector(s) && picker.total() === 3", caixa), 30, "não reabriu")
+        esperar(lambda: vis() == ["3"], msg="não ficou escondido depois de reabrir"); self.assertFalse(v.pg.is_checked(caixa))
+        so = "#gr-bloco [data-acao='so:0']"
+        v.pg.click(so); esperar(lambda: vis() == ["1", "2"], msg="ver só este")
+        v.pg.click(so); esperar(lambda: vis() == ["3"], msg="voltar ao que estava")
+        v.pg.click(so); esperar(lambda: vis() == ["1", "2"], msg="ver só este")
+        v.pg.route("**/pontos", lambda r: (time.sleep(1.5), r.continue_()))   # muitos pontos: chegam tarde, e o filtro vale na mesma
+        v.pg.reload()
+        esperar(lambda: v.js("(s) => !!document.querySelector(s) && picker.total() === 3", caixa), 30, "não reabriu com os pontos lentos")
+        esperar(lambda: vis() == ["1", "2"], msg="com os pontos lentos, o filtro perdeu-se")
+        v.pg.unroute("**/pontos")
+        v.pg.uncheck(caixa); self.assertEqual(vis(), ["3"])   # desmarcar o último do "ver só" esconde-o
+        v.pg.check(caixa); self.assertEqual(len(vis()), 3)
+        self.assertGreater(v.js("() => document.querySelector('#gr-bloco .nm').clientWidth"), 90)   # os botões não tapam o nome
+        self.assertEqual(v.erros, [])
+        v.fechar()
+        # no Registo, os grupos e a visualização estão nas Camadas e só lá
+        g = Pagina(f"/app/registo.html?projeto={pid}")
+        esperar(lambda: g.js("() => !!document.querySelector('#gr-bloco [data-mostrar]')"), 30, "o Registo não abriu")
+        for aba in ("trajetoria", "camadas", "registo"):
+            g.pg.click(f"#vz-rail [data-aba={aba}]")
+            for sel in ("#vz-vis", "#gr-bloco"):
+                self.assertEqual(g.js("(s) => !!document.querySelector(s).offsetParent", sel), aba == "camadas", f"{sel} em {aba}")
+        self.assertEqual(g.erros, [])
+        g.fechar()
+
+    def test_gabinete_esconder_grupo(self):
+        """Na planta, a caixa do grupo é "à vista", como no visualizador: desmarcar o único grupo esconde os pontos dele."""
+        pid = AMB.projeto("ensaio_esconder_grupo_gab", epsg=3763)
+        (AMB.raiz / "projetos" / pid / "pontos.json").write_text(json.dumps({"proximoNumero": 4, "pontos": [
+            {"num": n, "x": x, "y": 0, "z": 100, "desc": d} for n, x, d in ((1, 0, "KP"), (2, 5, "KP"), (3, 9, "TN"))]}), "utf-8")
+        _post(f"/api/projetos/{pid}/grupos", {"grupos": [{"id": "g1", "nome": "Keypoints", "incluir": {"numeros": "1-2"}, "excluir": {}, "cor": "#ff0000"}]})
+        p = Pagina(f"/app/topo.html?projeto={pid}")
+        p.pg.set_default_timeout(8000)
+        caixa, so = "#gs-gestor [data-mostrar='0']", "#gs-gestor [data-acao='so:0']"
+        cor = lambda: p.js("() => [1, 2, 3].map((n) => { const c = window.corPontoSup({num: n}); return c === undefined ? 'normal' : c; })")
+        def abrir():
+            esperar(lambda: p.js("(s) => !!document.querySelector(s)", caixa), 30, "sem a lista dos grupos")
+            p.js("() => NAVEGACAO.irSub('dados', 'grupos')")
+        abrir()
+        self.assertTrue(p.pg.is_checked(caixa)); self.assertEqual(cor(), ["normal"] * 3)
+        p.pg.uncheck(caixa); esperar(lambda: cor() == [None, None, "normal"], msg="desmarcar não escondeu")
+        p.pg.reload(); abrir()   # fica guardado
+        esperar(lambda: cor() == [None, None, "normal"], msg="não ficou escondido depois de reabrir"); self.assertFalse(p.pg.is_checked(caixa))
+        p.pg.click(so); esperar(lambda: cor() == ["#ff0000", "#ff0000", None], msg="ver só este")
+        p.pg.uncheck(caixa); esperar(lambda: cor() == [None, None, "normal"], msg="desmarcar o último do ver só")
+        p.pg.check(caixa); esperar(lambda: cor() == ["normal"] * 3, msg="voltar a mostrar")
+        self.assertGreater(p.js("() => document.querySelector('#gs-gestor .nm').clientWidth"), 60)   # os botões não tapam o nome
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def _gabinete_com_pontos(self, pid):
+        """Projeto de ensaio com 30 pontos numa grelha de 10 m, aberto no Gabinete, e uma função que dá a posição no ecrã."""
+        AMB.projeto(pid, epsg=3763)
+        (AMB.raiz / "projetos" / pid / "pontos.json").write_text(json.dumps({"proximoNumero": 31, "pontos": [
+            {"num": 1 + i * 5 + j, "x": i * 10, "y": j * 10, "z": 100 + i + j % 2, "desc": "TN"} for i in range(6) for j in range(5)]}), "utf-8")
+        p = Pagina(f"/app/topo.html?projeto={pid}")
+        p.pg.set_default_timeout(8000)
+        esperar(lambda: p.js("() => window.PONTOS?.lista?.().length === 30 && !!window.HISTORICO"), 30, "sem os pontos")
+        return p
+
+    def test_desfazer_pontos_por_ordem(self):
+        """Ctrl+Z desfaz pela ordem das ações em qualquer separador: os pontos apagados voltam antes de sair a linha desenhada antes deles."""
+        p = self._gabinete_com_pontos("ensaio_desfazer_pontos")
+        n = lambda: p.js("() => [PONTOS.lista().length, CAD.linhas().length]")
+        p.js("""() => { NAVEGACAO.irSub('desenho', 'cad'); const e = CAD.estado();
+            e.linhas.push({id: 'q', camada: 'MUROS', pts: [[-5,-5,0],[25,-5,0],[25,25,0],[-5,25,0]], fechada: true}); CAD.repor(e); agendarGravacao(); }""")
+        self.assertEqual(n(), [30, 1])
+        p.js("() => { NAVEGACAO.irSub('dados', 'pontos'); SELPONTOS.todos(); }")
+        p.pg.keyboard.press("Delete")
+        p.js("() => { ferramenta('pt:selecionar'); cv.focus?.(); }")
+        if n()[0] == 30:
+            p.pg.keyboard.press("Delete")
+        esperar(lambda: n() == [0, 1], msg="não apagou os pontos")
+        p.js("() => NAVEGACAO.irSub('desenho', 'cad')")
+        self.assertIn("pontos apagados", p.pg.get_attribute("#btn-desfazer", "title"))
+        p.pg.keyboard.press("Control+z"); esperar(lambda: n() == [30, 1], msg="o Ctrl+Z não repôs os pontos (ou tirou a linha)")
+        p.pg.keyboard.press("Control+y"); esperar(lambda: n() == [0, 1], msg="refazer")
+        p.pg.keyboard.press("Control+z"); esperar(lambda: n() == [30, 1], msg="desfazer outra vez")
+        esperar(lambda: not p.pg.is_disabled("#btn-desfazer") and p.js("() => HISTORICO.estado().refazer") == 1)
+        p.pg.keyboard.press("Control+z"); esperar(lambda: n() == [30, 0], msg="a linha sai a seguir")
+        # o botão Repor tira a entrada da fila: o Ctrl+Z seguinte não repete
+        p.js("() => { NAVEGACAO.irSub('dados', 'pontos'); ferramenta('pt:selecionar'); SELPONTOS.todos(); }")
+        p.pg.keyboard.press("Delete"); esperar(lambda: n()[0] == 0)
+        p.pg.click("[data-pps-repor]"); esperar(lambda: n()[0] == 30)
+        self.assertEqual(p.js("() => HISTORICO.estado()"), {"desfazer": 0, "refazer": 0})
+        # apagar um só, na lista do painel
+        p.pg.click("#pontos-painel [data-del] >> nth=0"); esperar(lambda: n()[0] == 29)
+        p.pg.keyboard.press("Control+z"); esperar(lambda: n()[0] == 30, msg="o ponto apagado na lista não voltou")
+        self.assertEqual(len(json.loads((AMB.raiz / "projetos/ensaio_desfazer_pontos/pontos.json").read_text("utf-8"))["pontos"]), 30)
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_superficie_triangular_e_cancelar(self):
+        """Triangular sem superfície propõe criá-la; nas perguntas, Cancelar e Esc não apagam nada; a superfície desfaz-se e refaz-se."""
+        p = self._gabinete_com_pontos("ensaio_triangular")
+        tri = lambda: p.js("() => S.tri.length"); msg = lambda: p.js("() => document.getElementById('msg').textContent")
+        p.js("() => { NAVEGACAO.irSub('terreno', 'tri'); }")
+        p.pg.click("#btn-retri"); p.pg.wait_for_selector("dialog.escolha")
+        self.assertIn("30 pontos", p.pg.inner_text("dialog.escolha"))
+        p.pg.keyboard.press("Enter")   # o foco está em Cancelar
+        p.pg.wait_for_selector("dialog.escolha", state="detached"); self.assertEqual(tri(), 0)
+        self.assertNotIn("de novo", msg())
+        p.pg.click("#btn-retri"); p.pg.click("dialog.escolha button.principal")
+        esperar(lambda: tri() > 20, msg="não criou a superfície"); total = tri()
+        esperar(lambda: "criada com 30" in msg())
+        # apagar por polilinha: três respostas
+        p.js("""() => { const e = CAD.estado(); e.linhas.push({id: 'q', camada: 'MUROS', pts: [[5,5,0],[35,5,0],[35,35,0],[5,35,0]], fechada: true});
+            CAD.repor(e); agendarGravacao(); ferramenta('apagar-linha'); desenhar(); }""")
+        def clicar():
+            x, y = p.js("() => { const r = cv.getBoundingClientRect(), q = paraEcra(20, 5); return [q[0] + r.left, q[1] + r.top]; }")
+            p.pg.mouse.click(x, y); p.pg.wait_for_selector("dialog.escolha")
+        clicar(); p.pg.keyboard.press("Control+z"); p.pg.keyboard.press("Escape")
+        p.pg.wait_for_selector("dialog.escolha", state="detached")
+        self.assertEqual((tri(), p.js("() => CAD.linhas().length")), (total, 1), "Esc apagou (ou o Ctrl+Z passou por baixo da pergunta)")
+        clicar(); p.pg.click("dialog.escolha button:has-text('Cancelar')"); p.pg.wait_for_selector("dialog.escolha", state="detached"); self.assertEqual(tri(), total)
+        clicar(); p.pg.click("dialog.escolha button:has-text('de dentro')"); esperar(lambda: tri() < total); menos = tri()
+        foto = lambda: p.js("() => JSON.stringify(S.tri.map((t) => t.join()).sort())"); depois = foto()
+        p.pg.keyboard.press("Control+z"); esperar(lambda: tri() == total, msg="desfazer a superfície")
+        clicar(); p.pg.click("dialog.escolha button:has-text('de fora')"); esperar(lambda: 0 < tri() < total)
+        self.assertEqual(p.js("() => HISTORICO.estado().refazer"), 0)
+        p.pg.keyboard.press("Control+z"); esperar(lambda: tri() == total)
+        clicar(); p.pg.click("dialog.escolha button:has-text('de dentro')"); esperar(lambda: tri() == menos)
+        for _ in range(2):   # desfazer e refazer, ida e volta
+            p.pg.keyboard.press("Control+z"); esperar(lambda: tri() == total)
+            p.pg.keyboard.press("Control+y"); esperar(lambda: tri() == menos, msg="refazer a superfície")
+            self.assertEqual(foto(), depois)
+        # um ponto tirado: volta e sai outra vez, com a lista dos removidos
+        p.js("() => { removerPonto(29); }"); rem = lambda: p.js("() => [...S.removidos].length"); esperar(lambda: rem() == 1)
+        p.pg.keyboard.press("Control+z"); esperar(lambda: rem() == 0); p.pg.keyboard.press("Control+y"); esperar(lambda: rem() == 1)
+        # nova superfície: nome proposto, e aviso se ficar vazio
+        p.js("() => NAVEGACAO.irSub('terreno', 'sups')"); p.pg.click("#sup-nova"); p.pg.wait_for_selector("#sn-nome")
+        self.assertRegex(p.pg.input_value("#sn-nome"), r"^Superfície \d+$")
+        p.pg.fill("#sn-nome", " "); p.pg.click("#sn-criar"); esperar(lambda: "nome para a superfície" in msg())
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_eixo_dxf_tres_respostas(self):
+        """Importar o eixo de um DXF com uma estrada aberta: Cancelar não mexe em nada; criar nova e substituir fazem o que dizem."""
+        import io
+        import ezdxf
+        p = self._gabinete_com_pontos("ensaio_eixo_dxf")
+        doc = ezdxf.new(); doc.modelspace().add_lwpolyline([(0, 0), (20, 5), (50, 40)], dxfattribs={"layer": "EIXO"})
+        f = io.StringIO(); doc.write(f); dxf = {"name": "eixo.dxf", "mimeType": "application/dxf", "buffer": f.getvalue().encode("utf-8")}
+        def importar():
+            with p.pg.expect_file_chooser() as c:
+                p.js("() => ESTRADAS.importarDXF()")
+            c.value.set_files(dxf)
+        n = lambda: p.js("() => ESTRADAS.lista().length")
+        importar(); esperar(lambda: n() == 1, msg="sem estrada aberta cria-se logo")
+        p.js("() => { ESTRADAS.atual().pis.pop(); }")
+        importar(); p.pg.wait_for_selector("dialog.escolha"); p.pg.keyboard.press("Escape")
+        p.pg.wait_for_selector("dialog.escolha", state="detached"); p.pg.wait_for_timeout(200)
+        self.assertEqual((n(), p.js("() => ESTRADAS.atual().pis.length")), (1, 2))
+        importar(); p.pg.click("dialog.escolha button:has-text('Substituir')"); esperar(lambda: p.js("() => ESTRADAS.atual().pis.length") == 3)
+        self.assertEqual(n(), 1)
+        importar(); p.pg.click("dialog.escolha button:has-text('Criar estrada nova')"); esperar(lambda: n() == 2)
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_seta_e_filtro(self):
+        """A seta é a mesma em todos os separadores, com um só filtro; Shift junta, Ctrl tira; Delete e Esc iguais."""
+        p = self._gabinete_com_pontos("ensaio_seta"); pg = p.pg
+        p.js("""() => { NAVEGACAO.irSub('desenho', 'cad'); const e = CAD.estado();
+            e.linhas.push({id: 'q', camada: 'MUROS', pts: [[2,2,0],[8,2,0],[8,8,0]], fechada: false}); CAD.repor(e);
+            S.cam.cx = 25; S.cam.cy = 20; S.cam.esc = 9; desenhar(); }""")
+        ec = lambda x, y: p.js("([x, y]) => { const r = cv.getBoundingClientRect(), q = paraEcra(x, y); return [q[0] + r.left, q[1] + r.top]; }", [x, y])
+        conta = lambda: p.js("() => { const c = SETA.conta(); return [c.desenho, c.cotas, c.pontos]; }")
+        ferr = lambda: p.js("() => S.ferr")
+        def ret(a, b, tecla=None):
+            if tecla: pg.keyboard.down(tecla)
+            pg.mouse.click(*ec(*a)); pg.mouse.move(*ec(*b)); pg.mouse.click(*ec(*b))
+            if tecla: pg.keyboard.up(tecla)
+        for g, s in (("dados", "pontos"), ("terreno", "tri"), ("desenho", "cotas"), ("desenho", "parcelas"), ("obra", "estradas"), ("desenho", "cad")):
+            p.js("([g, s]) => NAVEGACAO.irSub(g, s)", [g, s]); self.assertEqual(ferr(), "cad:selecionar", s)
+            self.assertTrue(pg.is_visible("#ferr-seta") and pg.is_visible("#seta-filtro"), s)
+        # Tudo: a linha e os 4 pontos à volta; muda de separador e a seleção fica
+        ret((-3, -3), (13, 13)); self.assertEqual(conta(), [1, 0, 4])
+        esperar(lambda: pg.locator("[data-mis]").count() == 4, 3, "sem as Propriedades de tipos diferentes")
+        p.js("() => NAVEGACAO.irSub('terreno', 'tri')"); self.assertEqual(conta(), [1, 0, 4])
+        ret((17, -3), (23, 13), "Shift"); self.assertEqual(conta(), [1, 0, 6])
+        ret((17, -3), (23, 3), "Control"); self.assertEqual(conta(), [1, 0, 5])
+        pg.keyboard.down("Control"); pg.mouse.click(*ec(20, 10)); pg.keyboard.up("Control"); self.assertEqual(conta(), [1, 0, 4])
+        pg.keyboard.press("Escape"); self.assertEqual(conta(), [0, 0, 0])
+        # o filtro: igual em todos os separadores e guardado; largar o que ele não deixa
+        pg.select_option("#seta-filtro", "desenho"); ret((-3, -3), (13, 13)); self.assertEqual(conta(), [1, 0, 0])
+        p.js("() => NAVEGACAO.irSub('dados', 'pontos')"); self.assertEqual(p.js("() => SETA.filtro()"), "desenho")
+        pg.select_option("#seta-filtro", "pontos"); self.assertEqual(conta(), [0, 0, 0])
+        # laço (arrastar), só pontos
+        pg.mouse.move(*ec(25, -4)); pg.mouse.down()
+        for q in ((45, -4), (45, 14), (25, 14)): pg.mouse.move(*ec(*q), steps=4)
+        pg.mouse.up(); self.assertEqual(conta(), [0, 0, 4])
+        # Esc: larga o retângulo, volta à seta, limpa
+        p.js("() => ferramenta('virar')"); pg.keyboard.press("Escape"); self.assertEqual(ferr(), "cad:selecionar"); self.assertEqual(conta(), [0, 0, 4])
+        pg.mouse.click(*ec(-6, -6)); pg.keyboard.press("Escape"); self.assertEqual(conta(), [0, 0, 4])
+        pg.keyboard.press("Escape"); self.assertEqual(conta(), [0, 0, 0])
+        # Delete sem nada diz porquê; com tipos diferentes apaga tudo (uma pergunta) e desfaz-se
+        pg.keyboard.press("Delete"); self.assertIn("nada escolhido", p.js("() => document.getElementById('msg').textContent"))
+        pg.select_option("#seta-filtro", "tudo"); ret((-3, -3), (13, 13)); p.js("() => NAVEGACAO.irSub('terreno', 'tri')")
+        pg.keyboard.press("Delete")
+        n = lambda: p.js("() => [PONTOS.lista().length, CAD.linhas().length]")
+        esperar(lambda: n() == [26, 0], msg="não apagou tudo"); self.assertEqual(conta(), [0, 0, 0])
+        for _ in range(2):
+            pg.keyboard.press("Control+z"); time.sleep(0.6)
+        esperar(lambda: n() == [30, 1], msg="não repôs tudo")
+        # os botões mostram o comando (com a linha à vista) ou a letra
+        k = lambda f: p.js("(f) => document.querySelector(`[data-ferr=\"${f}\"] kbd`).textContent", f)
+        self.assertEqual([k("cad:trim"), k("cad:copiar"), k("virar")], ["TR", "CO", "VA"])
+        p.js("() => COMANDOS.executar('t')"); self.assertEqual(ferr(), "cad:trim")
+        p.js("() => COMANDOS.executar('va')"); self.assertEqual(ferr(), "virar")
+        p.js("() => { ferramenta('cad:selecionar'); COMANDOS.aplicar(false); }"); self.assertEqual([k("cad:trim"), k("virar")], ["T", "V"])
+        p.js("() => NAVEGACAO.irSub('terreno', 'tri')"); pg.keyboard.press("f"); self.assertEqual(ferr(), "forcar")
+        p.js("() => COMANDOS.aplicar(true)")
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_layout_retangulo_e_laco(self):
+        """No Layout: dois cliques = retângulo, arrastar = laço; Shift junta, Ctrl tira, Esc cancela."""
+        pid = AMB.projeto("ensaio_layout_sel", epsg=3763); p = Pagina(f"/app/layout.html?projeto={pid}"); pg = p.pg
+        pg.click("#b-novo"); pg.fill("dialog.pedir input", "Ensaio"); pg.keyboard.press("Enter"); pg.wait_for_selector("#g-elems", state="attached"); time.sleep(0.6)
+        c = pg.locator("svg:has(#g-elems)").bounding_box(); X, Y = c["x"] + c["width"] / 2, c["y"] + c["height"] / 2
+        n = lambda: pg.locator("#g-elems > [data-id]").count(); n0 = n()
+        for i in (0, 1):   # dois retângulos no meio da folha
+            pg.keyboard.press("r"); pg.mouse.move(X - 100 + i * 100, Y - 20); pg.mouse.down(); pg.mouse.move(X - 60 + i * 100, Y + 20, steps=3); pg.mouse.up()
+        self.assertEqual(n(), n0 + 2)
+        sel = lambda: int((re.search(r"(\d+) escolhido", pg.inner_text("#info")) or [0, 0])[1])
+        pg.keyboard.press("Escape"); self.assertEqual(sel(), 0)
+        def ret(a, b, tecla=None):
+            if tecla: pg.keyboard.down(tecla)
+            pg.mouse.click(X + a[0], Y + a[1]); pg.mouse.move(X + b[0], Y + b[1]); pg.mouse.click(X + b[0], Y + b[1])
+            if tecla: pg.keyboard.up(tecla)
+        ret((-110, -40), (-50, 40)); self.assertEqual(sel(), 1)
+        ret((-10, -40), (50, 40), "Shift"); self.assertEqual(sel(), 2)
+        ret((-110, -40), (-50, 40), "Control"); self.assertEqual(sel(), 1)
+        pg.mouse.move(X - 115, Y - 40); pg.mouse.down()
+        for q in ((55, -40), (55, 40), (-115, 40)): pg.mouse.move(X + q[0], Y + q[1], steps=4)
+        pg.mouse.up(); self.assertEqual(sel(), 2)
+        pg.mouse.click(X - 115, Y - 40); pg.keyboard.press("Escape"); self.assertEqual(sel(), 2)
+        pg.keyboard.press("Delete"); self.assertEqual(n(), n0)
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_sigef_delete_parcela(self):
+        """No SIGEF, Delete apaga a parcela escolhida (aviso com Desfazer) e Ctrl+Z repõe-a; sem nada, diz o que falta."""
+        pid = AMB.projeto_sigef("ensaio_sigef_delete"); p = Pagina(f"/app/sigef.html?projeto={pid}"); pg = p.pg
+        n = lambda: pg.locator("[data-parcela]").count(); esperar(lambda: n() == 2, msg="sem as parcelas")
+        pg.keyboard.press("Delete"); self.assertIn("Selecione uma parcela", pg.inner_text("body")); self.assertEqual(n(), 2)
+        pg.locator("[data-parcela]").first.click(); pg.keyboard.press("Delete"); esperar(lambda: n() == 1, msg="o Delete não apagou a parcela")
+        pg.keyboard.press("Control+z"); esperar(lambda: n() == 2, msg="o Ctrl+Z não repôs a parcela")
+        pg.locator("[data-parcela]").first.click(); pg.keyboard.press("Delete"); esperar(lambda: n() == 1); pg.click("#aviso-apagado button"); esperar(lambda: n() == 2, msg="o botão Desfazer não repôs a parcela")
+        self.assertFalse(pg.is_visible("#aviso-apagado"))
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    # ------------------------------------------------------------ ecrã e começo (lote 3)
+    def test_menu_mais_e_alfinete(self):
+        """As páginas menos usadas vivem no menu Mais; o alfinete fixa-as na barra e fica guardado."""
+        pid = AMB.projeto("ensaio_mais"); p = Pagina(f"/app/projeto.html?projeto={pid}"); pg = p.pg
+        for a in ("inicio", "projeto", "visualizador", "superficie", "layout"): self.assertTrue(pg.is_visible(f"#aba-{a}"), a)
+        for a in ("sigef", "gnss", "redes", "voos", "registo", "foto", "regras"): self.assertFalse(pg.is_visible(f"#aba-{a}"), a)
+        pg.click("#abas-mais"); self.assertTrue(pg.is_visible("#aba-gnss"))
+        pg.click("[data-fixar=aba-gnss]"); pg.keyboard.press("Escape")
+        self.assertTrue(pg.is_visible("#aba-gnss")); self.assertFalse(pg.is_visible("#aba-voos"))
+        pg.reload(); pg.wait_for_selector("#aba-gnss", state="visible")
+        pg.click("#abas-mais"); pg.click("[data-fixar=aba-gnss]"); pg.keyboard.press("Escape"); self.assertFalse(pg.is_visible("#aba-gnss"))
+        pg.click("#abas-mais"); pg.click("#aba-gnss"); pg.wait_for_url("**/gnss.html*")
+        self.assertTrue(pg.is_visible("#aba-gnss"))                                    # a página aberta está sempre à vista
+        self.assertEqual(p.erros, []); p.fechar()
+
+    def test_ecra_do_portatil(self):
+        """A 1366×680: barra numa linha, linha de comando numa linha e perto de metade da janela para o desenho."""
+        p = self._gabinete_com_pontos("ensaio_ecra"); pg = p.pg
+        pg.set_viewport_size({"width": 1366, "height": 680}); time.sleep(0.6)
+        c = p.js("() => { const r = cv.getBoundingClientRect(); return r.width * r.height / (innerWidth * innerHeight); }")
+        self.assertGreater(c, 0.45); self.assertLess(p.js("() => document.querySelector('header.barra').offsetHeight"), 52)
+        self.assertLess(p.js("() => document.getElementById('cmd-linha').offsetHeight"), 28)
+        # a linha de comando abre o histórico ao clicar; a escrever, fecha
+        pg.fill("#cmd-in", "XPTO"); pg.keyboard.press("Enter"); self.assertIn("XPTO", pg.inner_text("#cmd-ult"))
+        pg.click("#cmd-in"); self.assertTrue(pg.is_visible("#cmd-hist")); pg.keyboard.type("L"); self.assertFalse(pg.is_visible("#cmd-hist"))
+        pg.keyboard.press("Escape")
+        # o que está na fita não se repete no painel; no modo coluna volta
+        p.js("() => NAVEGACAO.irSub('dados', 'pontos')"); self.assertFalse(pg.is_visible("#pontos-painel [data-gp=importar]"))
+        p.js("() => document.getElementById('vista').classList.remove('com-fita')"); self.assertTrue(pg.is_visible("#pontos-painel [data-gp=importar]"))
+        p.js("() => document.getElementById('vista').classList.add('com-fita')")
+        # Camadas só com o título fora do Desenho; Calcular volumes cabe
+        p.js("() => NAVEGACAO.irSub('analise', 'volumes')"); time.sleep(0.5)
+        self.assertFalse(pg.is_visible("#cd-cam .cd-corpo"))
+        b = pg.locator("#btn-volumes").bounding_box(); lim = pg.locator("#cd-cam").bounding_box()
+        self.assertLessEqual(b["y"] + b["height"], lim["y"] + 1)
+        p.js("() => NAVEGACAO.irSub('desenho', 'cad')"); time.sleep(0.5); self.assertTrue(pg.is_visible("#cd-cam .cd-corpo"))
+        # cores escuras: claras no ecrã, sem mexer nas que já se leem
+        self.assertEqual(p.js("() => [corClara('#ffffff'), corClara('#f2c200')]"), ["#ffffff", "#f2c200"])
+        self.assertNotEqual(p.js("() => corClara('#0000ff')"), "#0000ff")
+        self.assertEqual(p.erros, []); p.fechar()
+
+    def test_gabinete_vazio_e_proximo_passo(self):
+        import shutil
+        pid = "ensaio_vazio"; pasta = AMB.raiz / "projetos" / pid
+        AMB.projeto(pid)
+        for f in ("pontos.json", "obra.json"): (pasta / f).unlink(missing_ok=True)
+        shutil.rmtree(pasta / "superficies", ignore_errors=True)
+        p = Pagina(f"/app/projeto.html?projeto={pid}")
+        esperar(lambda: p.pg.is_visible("#ir-importar"), msg="sem Importar pontos")
+        self.assertEqual(p.js("() => [...document.querySelectorAll('.acoes-pagina .principal')].map((e) => e.id)"), ["ir-importar"])
+        p.pg.click("#ir-importar"); self.assertTrue(p.pg.is_visible("#pontos-gestor")); self.assertEqual(p.erros, []); p.fechar()
+        p = Pagina(f"/app/topo.html?projeto={pid}")
+        p.pg.wait_for_selector("#gab-comecar", state="visible", timeout=8000)
+        p.pg.click("[data-gc=digitar]"); self.assertFalse(p.pg.is_visible("#gab-comecar")); self.assertTrue(p.pg.is_visible("#pontos-painel [data-gp='d-ok']"))
+        self.assertEqual(p.erros, []); p.fechar()
+
+    def test_sigef_barra_fora_do_mapa(self):
+        pid = AMB.projeto_sigef("ensaio_barra_sigef"); p = Pagina(f"/app/sigef.html?projeto={pid}"); time.sleep(0.5)
+        m, b = p.pg.locator("#mapa").bounding_box(), p.pg.locator("#topo-mapa").bounding_box()
+        self.assertLessEqual(b["y"] + b["height"], m["y"] + 1); self.assertEqual(p.erros, []); p.fechar()
+
+    # ------------------------------------------------------------ palavras e janelas (lote 4)
+    def test_apagar_sem_perguntar_e_desfazer(self):
+        """Cada objeto da obra apaga-se sem perguntar; o botão Desfazer do aviso repõe tudo como estava."""
+        p = self._gabinete_com_pontos("ensaio_apagar"); pg = p.pg
+        p.js("""() => { window.confirm = () => { throw new Error('não devia perguntar'); };
+            const pis = (y) => [{x: 0, y, R: 0, A: 0, id: 'p1'}, {x: 50, y, R: 0, A: 0, id: 'p2'}];
+            const est = (id, nome, y) => ({id, nome, visivel: true, pk0: 0, ligar: true, esp: 20, esq: 30, dir: 30, pis: pis(y), pivs: [{d: 0, z: 102, R: 0}, {d: 50, z: 102, R: 0}], linha: [[0, y], [50, y]], seccoes: []});
+            ESTRADAS.repor([est('e1', 'Estrada 1', 10), est('e2', 'Estrada 2', 30)]);
+            ROTUNDAS.repor([{id: 'r1', nome: 'R1', visivel: true, centro: [25, 10], Re: 10, anel: 5, galgavel: 1, comprimento: 5, transversal: 0, plano: {z0: 102, i: 0, dir: 0}, ramos: [{az: 0, entrada: 4, saida: 4, ilheu: 0, Rentrada: 10, Rsaida: 10, estrada: 'e1'}]}]);
+            LIGACOES.repor([{id: 'l1', nome: 'Ligação 1', principal: 'e1', secundaria: 'e2', raios: []}]);
+            const d = DRENAGEM.estado(); d.sistemas.push({id: 'd1', nome: 'Coletor 1', tipo: 'coletor', calculo: 'jusante', visivel: true, caixas: [{id: 'c1', nome: 'CX1', x: 0, y: 0}, {id: 'c2', nome: 'CX2', x: 20, y: 0}], trocos: [{}]}); DRENAGEM.repor(d);
+            AJUSTES.repor([{id: 'a1', tipo: 'perfil_linha', ativo: true, alvo: {estrada: 'e1', codigo: 'EP', lado: 1}, pts: [{d: 0, dz: 0}, {d: 20, dz: .1}]}]);
+            const c = CAD.estado(), lote = {id: 'lt', camada: '0', pts: [[0,0,0],[20,0,0],[20,20,0],[0,20,0]], fechada: true}; c.linhas.push(lote); CAD.repor(c); PARCELAS.daLinha(lote);
+            ANALISE.A.perfis = [{id: 'pf1', nome: 'Perfil 1', linha: [[0,0],[40,0]]}]; agendarGravacao(); }""")
+        time.sleep(1.2)
+        foto = lambda: p.js("() => JSON.stringify([ESTRADAS.lista(), ROTUNDAS.lista(), LIGACOES.lista(), DRENAGEM.estado(), AJUSTES.estado(), PARCELAS.estado().parcelas, ANALISE.A.perfis])")
+        antes = foto()
+        obra = lambda chave: p.js("(c) => { const s = document.querySelector(`[data-mais=\"${c}\"]`); s.value = 'apagar'; s.onchange(); }", chave)
+        p.js("() => { NAVEGACAO.irSub('obra', 'estradas'); OBRA.filtrar(null); PERFIS.atualizar(); }")
+        esperar(lambda: p.js("() => !!document.querySelector('[data-mais=\"estrada:e1\"]')"), msg="sem a lista da obra")
+        passos = [("estrada", lambda: obra("estrada:e1"), "R1, Ligação 1"), ("rotunda", lambda: obra("rotunda:r1"), "R1"), ("ligação", lambda: obra("ligacao:l1"), "Ligação 1"),
+                  ("coletor", lambda: p.js("() => document.querySelector('[data-dtirar=d1]').click()"), "Coletor 1"),
+                  ("ajuste", lambda: p.js("() => document.querySelector('[data-ajtirar=a1]').click()"), "Ajuste apagado"),
+                  ("perfil", lambda: obra("pf1"), "Perfil 1"),
+                  ("parcela", lambda: p.js("() => { PARCELAS.daLinha({id: 'lt'}); PARCELAS.apagarSelecionada(); }"), "Parcela")]
+        for nome, apagar, texto in passos:
+            with self.subTest(nome):
+                apagar(); self.assertNotEqual(foto(), antes, "não apagou"); self.assertIn(texto, pg.inner_text("#aviso-apagado"))
+                pg.click("#aviso-apagado button"); esperar(lambda: foto() == antes, 5, "o Desfazer não repôs igual")
+        # o aviso sai se entretanto se fez outra coisa: o botão nunca desfaz o que não anuncia
+        obra("rotunda:r1"); p.js("() => { const e = CAD.estado(); e.linhas.push({id: 'q', camada: '0', pts: [[0,0,0],[5,5,0]]}); CAD.repor(e); agendarGravacao(); }")
+        esperar(lambda: not pg.is_visible("#aviso-apagado"), 5, "o aviso ficou")
+        # pontos do projeto: também sem perguntar
+        p.js("() => { NAVEGACAO.irSub('dados', 'pontos'); SELPONTOS.todos(); SELPONTOS.apagar(); }"); n = lambda: p.js("() => PONTOS.lista().length")
+        esperar(lambda: n() == 0); self.assertIn("30 pontos apagados", pg.inner_text("#aviso-apagado")); pg.click("#aviso-apagado button"); esperar(lambda: n() == 30, msg="os pontos não voltaram")
+        self.assertEqual(p.erros, []); p.fechar()
+
+    def test_janelas_para_escrever(self):
+        """PEDIR: Enter aceita, Esc cancela, o obrigatório e os números ficam à espera; as teclas não chegam à página."""
+        p = self._gabinete_com_pontos("ensaio_pedir"); pg = p.pg
+        pedir = lambda campos: p.js("(c) => { window.__r = 'nada'; PEDIR('Ensaio', c).then((r) => { window.__r = r; }); }", campos)
+        res = lambda: p.js("() => window.__r")
+        C = [{"id": "n", "rot": "Número", "obrigatorio": True}, {"id": "z", "rot": "Cota", "tipo": "numero", "valor": "10"}, {"id": "o", "rot": "Origem", "tipo": "lista", "opcoes": [["a", "Alfa"], ["b", "Beta"]], "valor": "b"}]
+        pedir(C); pg.keyboard.press("Enter"); self.assertTrue(pg.is_visible("dialog.pedir"))       # falta o número
+        pg.keyboard.type("L 31"); pg.fill("dialog.pedir [name=z]", "abc"); pg.keyboard.press("Enter"); self.assertTrue(pg.is_visible("dialog.pedir"))
+        pg.fill("dialog.pedir [name=z]", "12,5"); pg.keyboard.press("Enter"); esperar(lambda: res() != "nada"); self.assertEqual(res(), {"n": "L 31", "z": "12.5", "o": "b"})
+        pedir(C); pg.keyboard.press("Escape"); esperar(lambda: res() is None); self.assertFalse(pg.is_visible("dialog.pedir"))
+        # ponto novo: número, descrição e cota na mesma janela
+        cx = pg.locator("#cv").bounding_box(); pg.keyboard.press("Escape")
+        p.js("() => NAVEGACAO.irSub('desenho', 'cad')"); pg.mouse.click(cx["x"] + 40, cx["y"] + 40, button="right"); pg.wait_for_selector("text=/onto do projeto aqui|ponto.*aqui/i").click()
+        self.assertEqual(p.js("() => [...document.querySelectorAll('dialog.pedir [name]')].map((e) => e.name)"), ["num", "desc", "z"])
+        pg.fill("dialog.pedir [name=desc]", "MURO"); pg.fill("dialog.pedir [name=z]", "55,2"); pg.keyboard.press("Enter")
+        esperar(lambda: p.js("() => PONTOS.lista().some((q) => q.desc === 'MURO' && +q.z === 55.2)"), msg="o ponto não entrou")
+        self.assertEqual(p.erros, []); p.fechar()
+
+    def test_ctrl_s_guarda_em_todas(self):
+        """Ctrl+S: no Gabinete e nas Redes guarda já o que está à espera; nas páginas com botão guarda por ele; o estado vê-se em cima."""
+        p = self._gabinete_com_pontos("ensaio_ctrl_s"); pg = p.pg
+        obra = AMB.raiz / "projetos" / "ensaio_ctrl_s" / "obra.json"
+        p.js("() => { window.gravarAgoraAntes = 1; const e = CAD.estado(); e.linhas.push({id: 'q', camada: 'CTRLS', pts: [[0,0,0],[5,5,0]]}); CAD.repor(e); agendarGravacao(); }")
+        pg.keyboard.press("Control+s"); esperar(lambda: obra.exists() and "CTRLS" in obra.read_text("utf-8"), 5, "o Gabinete não guardou")
+        self.assertEqual(p.erros, []); p.fechar()
+        p = Pagina("/app/layout.html?projeto=ensaio_ctrl_s"); pg = p.pg
+        pg.click("#b-novo"); pg.fill("dialog.pedir input", "L"); pg.keyboard.press("Enter"); pg.wait_for_selector("#g-elems", state="attached"); time.sleep(.6)
+        c = pg.locator("svg:has(#g-elems)").bounding_box(); X, Y = c["x"] + c["width"] / 2, c["y"] + c["height"] / 2
+        pg.keyboard.press("r"); pg.mouse.move(X, Y); pg.mouse.down(); pg.mouse.move(X + 40, Y + 40, steps=3); pg.mouse.up()
+        self.assertIn("Alterações por guardar", pg.inner_text("#estado-gravar"))
+        pg.keyboard.press("Control+s"); esperar(lambda: "Guardado às" in pg.inner_text("#estado-gravar"), msg="o Layout não guardou"); self.assertEqual(p.erros, []); p.fechar()
+        p = Pagina("/app/regras.html?projeto=ensaio_ctrl_s"); self.assertTrue(p.pg.is_visible("header #btn-guardar")); self.assertTrue(p.js("() => !!window.PEDIR || !document.querySelector('script[src*=escolha]')"))
+        self.assertEqual(p.erros, []); p.fechar()
+
+    def test_visualizador_apagar_e_estado(self):
+        """No Visualizador, apagar os pontos marcados não pergunta, o Desfazer repõe-nos e o estado de guardar aparece em cima."""
+        pid = AMB.projeto("ensaio_vz_apagar", epsg=3763); p = Pagina(f"/app/visualizador.html?projeto={pid}"); pg = p.pg
+        esperar(lambda: p.js("() => !!window.picker"), 30); n0 = p.js("() => picker.total()")
+        p.js("() => { window.confirm = () => { throw new Error('não devia perguntar'); }; document.getElementById('pk-desc').value = 'TN'; for (let i = 0; i < 3; i++) picker.adicionar({x: i, y: 0, z: 0, nuvem: ''}); document.getElementById('pk-limpar').click(); }")
+        self.assertEqual(p.js("() => picker.total()"), n0); self.assertIn("3 pontos pickados apagados", pg.inner_text("#aviso-apagado"))
+        p.js("() => document.querySelector('#aviso-apagado button').click()"); self.assertEqual(p.js("() => picker.total()"), n0 + 3)
+        esperar(lambda: "Guardado às" in (p.js("() => document.getElementById('estado-gravar')?.textContent") or ""), msg="sem o estado de guardar")
+        self.assertEqual(p.erros, []); p.fechar()
+
+    def test_projeto_novo_superficie_1(self):
+        p = self._gabinete_com_pontos("ensaio_sup1")
+        self.assertIn('"Superfície 1"', (AMB.raiz / "projetos" / "ensaio_sup1" / "superficies" / "indice.json").read_text("utf-8"))
+        self.assertEqual(p.erros, []); p.fechar()
+
+    # ---------------------------------------------------------------- lote 5 da revisão de utilização
+    def test_redes_desfazer_e_refazer(self):
+        """Redes: o ✕ não pergunta, o aviso desfaz, Ctrl+Z e Ctrl+Y andam pela fila e o que fica guardado é o que se vê."""
+        import redes, test_redes, projeto_dados
+        pid = AMB.projeto("ensaio_redes_hist", epsg=3763)
+        redes.tratar_post("/api/redes/rede", {"projeto": pid, "rede": test_redes._rede_ensaio()})
+        arq = projeto_dados.pasta(pid) / "redes" / "redes.json"
+        no_disco = lambda: json.loads(arq.read_text("utf-8"))["redes"][0]
+        p = Pagina(f"/app/redes.html?projeto={pid}"); pg = p.pg; pg.set_default_timeout(8000)
+        p.js("() => { window.confirm = () => { throw new Error('não devia perguntar'); }; }")
+        n = lambda q: p.js("(q) => document.querySelectorAll(q).length", q)
+        esperar(lambda: n("[data-tirar]") == 3); self.assertTrue(pg.is_disabled("#btn-desfazer"))
+        # só um botão amarelo com a rede aberta
+        self.assertEqual(p.js("() => [...document.querySelectorAll('button.principal')].filter((b) => b.offsetParent).length"), 1)
+        pg.click("[data-tirar='0']"); self.assertEqual(n("[data-tirar]"), 2); self.assertIn("tirado", pg.inner_text("#aviso-apagado"))
+        pg.click("#aviso-apagado button"); self.assertEqual(n("[data-tirar]"), 3)
+        pg.click("#btn-refazer"); self.assertEqual(n("[data-tirar]"), 2); pg.keyboard.press("Control+z"); self.assertEqual(n("[data-tirar]"), 3)
+        est, lei = n("[data-tirar-e]"), n("[data-tirar-l]")
+        pg.locator("[data-tirar-l]").first.click(); self.assertEqual(n("[data-tirar-l]"), lei - 1)
+        pg.locator("[data-tirar-e]").first.click(); self.assertEqual(n("[data-tirar-e]"), est - 1)
+        pg.keyboard.press("Control+z"); pg.keyboard.press("Control+z"); self.assertEqual((n("[data-tirar-e]"), n("[data-tirar-l]")), (est, lei))
+        # escrever seguido numa caixa é uma só ação, também com o cursor lá dentro
+        hi = lambda: pg.input_value("[data-est=hi]"); antes = hi()
+        pg.locator("[data-est=hi]").first.fill(""); pg.locator("[data-est=hi]").first.type("1.77")
+        pg.keyboard.press("Control+z"); self.assertEqual(pg.locator("[data-est=hi]").first.input_value(), antes)
+        pg.keyboard.press("Control+y"); self.assertIn("1", pg.locator("[data-est=hi]").first.input_value()); self.assertNotEqual(pg.locator("[data-est=hi]").first.input_value(), antes)
+        esperar(lambda: no_disco()["estacoes"][0]["hi"] == 1.77 and len(no_disco()["pontos"]) == 3, 8, "o refeito não ficou guardado")
+        self.assertEqual(p.erros, []); p.fechar()
+
+    def test_seccao_tipo_pergunta_antes_de_perder(self):
+        """Secção tipo: Esc sem mudanças fecha; com mudanças pergunta. Continuar fica, Descartar larga, Aplicar aplica."""
+        p = self._gabinete_com_pontos("ensaio_seccao_esc"); pg = p.pg; pg.set_viewport_size({"width": 1366, "height": 680})
+        p.js("""() => { NAVEGACAO.irSub('obra', 'estradas'); ESTRADAS.repor([{id: 'e1', nome: 'Estrada 1', visivel: true, pk0: 0, ligar: true, esp: 20, esq: 30, dir: 30,
+            pis: [{x: 0, y: 10, R: 0, A: 0, id: 'p1'}, {x: 50, y: 10, R: 0, A: 0, id: 'p2'}], pivs: [{d: 0, z: 102, R: 0}, {d: 50, z: 102, R: 0}], linha: [[0, 10], [50, 10]], seccoes: []}]); ESTRADAS.abrir('e1'); }""")
+        esperar(lambda: pg.is_visible("#painel-estrada"))
+        # o painel cabe entre a fita e o cabeçalho do perfil, e já não tem Guardar
+        r = p.js("""() => { const c = (s) => document.querySelector(s).getBoundingClientRect(), a = c('#painel-estrada'); return [a.top - c('#ferramentas').bottom, c('#painel-perfil').top - a.bottom, a.height]; }""")
+        self.assertGreaterEqual(r[0], 0, "tapa a fita"); self.assertGreaterEqual(r[1], 0, "tapa o perfil"); self.assertGreater(r[2], 120)
+        self.assertEqual(p.js("() => document.querySelectorAll('#pe-guardar, #ro-guardar, #li-guardar').length"), 0)
+        abrir = lambda: (p.js("() => SECCAO.abrirSeccao()"), esperar(lambda: pg.is_visible("#sec-aplicar")))
+        aberta = lambda: pg.is_visible("#sec-aplicar")
+        abrir(); pg.keyboard.press("Escape"); esperar(lambda: not aberta()); self.assertEqual(pg.locator("dialog[open]").count(), 0)
+        abrir(); pg.click("#sec-sim"); pg.keyboard.press("Escape"); pg.click("dialog[open] >> text=Continuar a editar"); self.assertTrue(aberta())
+        pg.click("#sec-fechar"); pg.click("dialog[open] >> text=Descartar"); esperar(lambda: not aberta())
+        self.assertEqual(p.js("() => ESTRADAS.lista()[0].seccoes.length"), 0)
+        abrir(); pg.click("#sec-sim"); pg.keyboard.press("Escape"); pg.click("dialog[open] button:has-text(\"Aplicar à estrada\")"); esperar(lambda: not aberta())
+        self.assertEqual(p.js("() => ESTRADAS.lista()[0].seccoes.length"), 1)
+        # os blocos: Voltar com mudanças por guardar também pergunta
+        abrir(); pg.click("#sec-blocos"); pg.click("#b-novo"); pg.click("#b-voltar"); pg.click("dialog[open] >> text=Continuar a editar"); self.assertTrue(pg.is_visible("#b-guardar"))
+        pg.click("#b-voltar"); pg.click("dialog[open] >> text=Descartar"); esperar(aberta); pg.keyboard.press("Escape"); esperar(lambda: not aberta())
+        # o Guardar do cabeçalho do perfil continua a servir
+        pg.click("#perfil-guardar"); self.assertEqual(p.erros, []); p.fechar()
+
+    def test_unir_parcelas_cancelar_nao_une(self):
+        """Unir: uma só pergunta; Cancelar não faz nada, e os dois botões dizem o que acontece à linha divisória."""
+        p = self._gabinete_com_pontos("ensaio_unir_uma"); pg = p.pg
+        p.js("""() => { const c = CAD.estado(), l = (id, a, b) => ({id, camada: '0', pts: [[...a, 0], [...b, 0]]});
+            c.linhas.push(l('a', [0,0], [20,0]), l('b', [20,0], [40,0]), l('c', [40,0], [40,20]), l('d', [40,20], [20,20]), l('e', [20,20], [0,20]), l('f', [0,20], [0,0]), l('div', [20,0], [20,20]));
+            CAD.repor(c);
+            for (const x of [10, 30]) { ferramenta('cad:parcela'); window.cliqueAnalise('cad:parcela', x, 10, {clientX: 0, clientY: 0}); } }""")
+        self.assertEqual(p.js("() => PARCELAS.lista().length"), 2)
+        def unir():
+            p.js("() => { PARCELAS.selecionar(PARCELAS.lista()[0].id); ferramenta('cad:unir'); window.cliqueAnalise('cad:unir', 30, 10, {clientX: 0, clientY: 0}); }")
+            pg.wait_for_selector("dialog[open]")
+        n = lambda: p.js("() => [PARCELAS.lista().length, CAD.linhas().filter((l) => l.id === 'div').length]")
+        unir(); pg.click("dialog[open] >> text=Cancelar"); time.sleep(.2); self.assertEqual(n(), [2, 1])
+        unir(); pg.click("dialog[open] >> text=Unir e deixar a linha"); esperar(lambda: n() == [1, 1], msg="não uniu")
+        self.assertEqual(p.erros, []); p.fechar()
+
+    def test_voos_delete_e_desfazer(self):
+        """Voos: Delete apaga o voo escolhido sem perguntar; o aviso e o Ctrl+Z repõem voos e blocos."""
+        from urllib.parse import quote
+        p = Pagina("/app/voos.html?pasta=" + quote(str(projeto_voos()))); pg = p.pg; pg.set_default_timeout(8000)
+        esperar(lambda: p.js("() => !!window.VOOS?.projeto()"), msg="o projeto não abriu")
+        p.js("() => { window.confirm = () => { throw new Error('não devia perguntar'); }; }")
+        n = lambda: p.js("() => [VOOS.projeto().blocos.length, VOOS.projeto().blocos[0]?.voos.length ?? 0]")
+        p.js("() => VOOS.selecionar({tipo: 'voo', id: 'v1'})"); pg.keyboard.press("Delete"); self.assertEqual(n(), [1, 1])
+        pg.click("#aviso-apagado button"); self.assertEqual(n(), [1, 2])
+        p.js("() => VOOS.selecionar({tipo: 'bloco', id: 'b1'})"); pg.click("[data-acao=apagar-bloco]"); self.assertEqual(n()[0], 0)
+        pg.keyboard.press("Control+z"); self.assertEqual(n(), [1, 2]); self.assertEqual(p.erros, []); p.fechar()
+
+    def test_paginas_vazias_dizem_por_onde_comecar(self):
+        """Registo sem nuvens, GNSS sem sessões e Fotogrametria: a página diz o que fazer a seguir."""
+        pid = AMB.projeto("ensaio_vazias", epsg=3763)
+        p = Pagina(f"/app/registo.html?projeto={pid}"); esperar(lambda: p.pg.locator("#rg-ir-projeto").count() == 1, 20, "o Registo não diz que faltam nuvens")
+        self.assertNotIn("A carregar", p.js("() => document.getElementById('rg-corpo').textContent"))
+        self.assertTrue(p.pg.is_disabled("#btn-desfazer")); self.assertIn("deslig", p.js("() => document.getElementById('pk-modo').textContent.toLowerCase()"))
+        # desfazer e refazer pelos botões, sem precisar de nuvens
+        p.js("() => { REGISTO.st.estado.grupos = {g: {nome: 'G'}}; REGISTO.st.hist.push(JSON.stringify({nuvens: {}, ligacoes: [], bloco: null, grupos: {}, juntas: []})); }")
+        g = lambda: p.js("() => Object.keys(REGISTO.st.estado.grupos).length"); esperar(lambda: p.pg.is_enabled("#btn-desfazer"))
+        p.pg.click("#btn-desfazer"); self.assertEqual(g(), 0); p.pg.click("#btn-refazer"); self.assertEqual(g(), 1); p.pg.keyboard.press("Control+z"); self.assertEqual(g(), 0); p.pg.keyboard.press("Control+y"); self.assertEqual(g(), 1)
+        self.assertEqual(p.erros, []); p.fechar()
+        p = Pagina(f"/app/gnss.html?projeto={pid}"); esperar(lambda: p.pg.locator("#painel ol li").count() == 4, msg="o GNSS não mostra os passos"); self.assertEqual(p.erros, []); p.fechar()
+        p = Pagina(f"/app/fotogrametria.html?projeto={pid}"); esperar(lambda: p.pg.locator("[role=tab][aria-selected=true][data-aba=voos]").count() == 1, msg="não abre em Voos")
+        self.assertEqual(p.js("() => [...document.querySelectorAll('[role=tab][data-aba]')].at(-1).dataset.aba"), "planear"); self.assertEqual(p.erros, []); p.fechar()
+
+    def test_fotogrametria_apagar_voo_tres_botoes(self):
+        """Apagar um voo: Cancelar não apaga nada; "deixar a pasta" apaga só o voo e "tudo" também a pasta de trabalho."""
+        import fotogrametria as F
+        pid = AMB.projeto("ensaio_foto_apagar", epsg=3763)
+        for v in ("v1", "v2"):
+            F.pasta_voo(pid, v).mkdir(parents=True); F.pasta_trabalho(pid, v).mkdir(parents=True)
+            F.gravar_json(F.pasta_voo(pid, v) / "voo.json", {"nome": v, "pasta_fotos": str(AMB.tmp), "epsg": 3763, "criado_em": "", "camara": {}, "sem_gps": 0, "opcoes": {},
+                "fotos": [{"nome": "a.jpg", "x": 0, "y": 0, "z": 100, "lat": 39.6, "lon": -8.1, "largura": 4000, "altura": 3000}]})
+        p = Pagina(f"/app/fotogrametria.html?projeto={pid}"); pg = p.pg; pg.set_default_timeout(8000)
+        p.js("() => { window.confirm = () => { throw new Error('não devia usar a janela do Windows'); }; }")
+        ha = lambda v: ((F.pasta_voo(pid, v) / "voo.json").is_file(), F.pasta_trabalho(pid, v).is_dir())
+        for v, rot, fica in (("v1", "Cancelar", (True, True)), ("v1", "Apagar e deixar a pasta", (False, True)), ("v2", "Apagar tudo", (False, False))):
+            with self.subTest(rot):
+                p.js("(v) => escolherVoo(v)", v); esperar(lambda: pg.is_visible("#btn-apagar-voo")); pg.click("#btn-apagar-voo")
+                pg.click(f"dialog[open] >> text={rot}"); time.sleep(.4); esperar(lambda: ha(v) == fica, 5, f"{ha(v)}")
+        p.fechar()
+
+    def test_pilhas_de_madeira(self):
+        """Cortes → Medir pilhas: contorno sugerido e desenhado à mão, espessura, coluna seguinte, desfazer, guardar e exportar."""
+        from test_pilhas import AREA, eixo, nuvem as pontos
+        from test_planta_nuvem import gravar_nuvem
+        nuvem = gravar_nuvem("ensaio_pilhas_ui.copc.laz", pontos()).name
+        pid = AMB.projeto("ensaio_pilhas_ui", epsg=3763, nuvens=[nuvem])
+        v = Pagina(f"/app/visualizador.html?projeto={pid}")
+        esperar(lambda: v.js("() => !!window.PILHAS && !!document.getElementById('pl-janela') && viewer.scene.pointclouds.length > 0"), 40, "o visualizador não carregou")
+        v.pg.set_default_timeout(8000)
+        v.js("() => PILHAS.abrir()")
+        nota = lambda: v.js("() => document.getElementById('pl-nota').textContent")
+        cols = lambda: v.js("() => PILHAS.dados().flatMap((p) => p.colunas)")
+        a, b = eixo(1.25)
+        v.js("([a, b]) => corte.abrirPerfil({x: a[0], y: a[1], z: 100}, {x: b[0], y: b[1], z: 100}, 1)", [a, b])
+        esperar(lambda: v.js("() => !!corte.estado().dados && !document.getElementById('pl-sugerir').disabled"), 40, "o perfil não leu")
+        v.pg.click("#pl-sugerir")
+        self.assertEqual(len(cols()), 1, nota())
+        self.assertIn("Falta a espessura", nota())
+        area = lambda i=0: v.js("(i) => PILHAS_GEO.area(PILHAS.dados().flatMap((p) => p.colunas)[i].pts)", i)
+        self.assertAlmostEqual(area(), AREA, delta=AREA * .02)
+        v.pg.fill("#pl-esp", "2,5"); v.pg.press("#pl-esp", "Tab")
+        esperar(lambda: cols()[0]["esp"] == 2.5, msg="não ficou a espessura")
+        # a coluna seguinte: anda 2,5 m para o lado, e o contorno à mão (sem colar) fecha no primeiro vértice
+        v.pg.click("#pl-depois")
+        esperar(lambda: v.js("() => PILHAS.selecionada() === null && !document.getElementById('pl-desenhar').disabled && /pontos|contorno/.test(document.getElementById('ct-rodape').textContent)"), 40, "não andou para a coluna seguinte")
+        time.sleep(.5)
+        r = v.js("() => { const r = document.getElementById('ct-tela').getBoundingClientRect(); return [r.left, r.top, window.devicePixelRatio]; }")
+        def tela(s, z):
+            x, y = v.js("([s, z]) => corte.paraTela(s, z - corte.estado().dados.zBase)", [s, z])
+            return r[0] + x / r[2], r[1] + y / r[2]
+        v.pg.click("#pl-desenhar")
+        P = [(2, 100), (4, 102), (20, 102), (22, 100)]
+        v.pg.keyboard.down("Shift")
+        for q in P + P[:1]:
+            v.pg.mouse.click(*tela(*q))
+        v.pg.keyboard.up("Shift")
+        self.assertEqual(len(cols()), 2, nota())
+        self.assertEqual(cols()[1]["esp"], 2.5)
+        self.assertAlmostEqual(area(1), 36, delta=1.5)
+        self.assertEqual(v.js("() => picker.pontos().length"), 0)          # os cliques não criaram pontos
+        # arrastar um vértice, desfazer e refazer
+        antes = area(1)
+        v.pg.mouse.move(*tela(*cols()[1]["pts"][1])); v.pg.mouse.down(); v.pg.mouse.move(*tela(4, 103), steps=4); v.pg.mouse.up()
+        self.assertGreater(area(1), antes + 5)
+        v.pg.keyboard.press("Control+z"); self.assertAlmostEqual(area(1), antes, places=6)
+        v.pg.keyboard.press("Control+y"); self.assertGreater(area(1), antes + 5)
+        v.pg.keyboard.press("Control+z")
+        # prolongar o perfil não mexe no contorno; voltar à primeira pela tabela
+        mundo = lambda i: v.js("(i) => { const c = PILHAS.dados()[0].colunas[i]; return PILHAS_GEO.mundo({a: {x: c.a[0], y: c.a[1]}, b: {x: c.b[0], y: c.b[1]}}, c.pts[0][0]); }", i)
+        m0 = mundo(1)
+        v.js("() => { const e = corte.estado(), k = 1 / 24, d = [(e.b.x - e.a.x) * k, (e.b.y - e.a.y) * k]; corte.abrirPerfil({ ...e.a, x: e.a.x - d[0], y: e.a.y - d[1] }, e.b, e.largura); }")
+        esperar(lambda: abs(cols()[1]["pts"][0][0] - 3) < .1, 20, "o contorno não acompanhou o eixo")
+        m1 = mundo(1)
+        self.assertLess(abs(m0[0] - m1[0]) + abs(m0[1] - m1[1]), 1e-6)
+        self.assertAlmostEqual(area(1), antes, places=6)
+        v.pg.click("#pl-tabela tr.pl-c:nth-child(2) td:nth-child(2)")
+        esperar(lambda: v.js("() => PILHAS.selecionada()") == cols()[0]["id"], 20, "não abriu a primeira coluna")
+        total = lambda: v.js("() => document.getElementById('pl-total').textContent")
+        certo = (area(0) + area(1)) * 2.5
+        self.assertAlmostEqual(float(total().replace(",", ".")), certo, delta=.01)
+        self.assertEqual(v.js("() => viewer.scene.measurements.filter((m) => m.name === 'Pilha').length"), 2)
+        foto = __import__("os").environ.get("VERTICE_FOTOS")
+        v.js("() => viewer.fitToScreen()"); time.sleep(2)
+        if foto:
+            v.pg.screenshot(path=foto + "/pilhas.png")
+        v.pg.click("#pl-exportar")
+        esperar(lambda: "Guardado em" in nota(), 90, "não exportou")
+        pasta = Path(nota().split("Guardado em ")[1].split(".html")[0].rstrip("."))
+        h = (pasta / "pilhas_relatorio.html").read_text("utf-8")
+        self.assertIn("<img src='data:image/jpeg;base64,", h)
+        if foto:
+            (Path(foto) / "pilhas_relatorio.html").write_text(h, "utf-8")
+            import shutil
+            [shutil.copy(pasta / n, foto) for n in ("pilhas.xlsx", "pilhas_perfis.dxf", "pilhas_3d.dxf")]
+        self.assertEqual(v.erros, [])
+        v.fechar()
+        v = Pagina(f"/app/visualizador.html?projeto={pid}")                # ficou guardado
+        esperar(lambda: v.js("() => window.PILHAS?.dados().length") == 1, 40, "não ficou guardado")
+        self.assertEqual(len(cols()), 2)
+        v.fechar()
+
+    def test_perfil_por_polilinha(self):
+        """Pilha em curva: a polilinha clica-se no 3D, o perfil sai desenrolado, a coluna do lado é uma paralela e fica tudo guardado."""
+        from test_pilhas import AREA, eixo_curvo, nuvem_curva
+        from test_planta_nuvem import gravar_nuvem
+        nuvem = gravar_nuvem("ensaio_curva_ui.copc.laz", nuvem_curva()).name
+        pid = AMB.projeto("ensaio_curva_ui", epsg=3763, nuvens=[nuvem])
+        v = Pagina(f"/app/visualizador.html?projeto={pid}")
+        v.pg.set_default_timeout(8000)
+        esperar(lambda: v.js("() => !!window.PILHAS && !!document.getElementById('pl-janela') && viewer.scene.pointclouds.length > 0"), 40, "o visualizador não carregou")
+        P, nota = eixo_curvo(), lambda: v.js("() => document.getElementById('pl-nota').textContent")
+        # vista de cima, com a pilha à esquerda da janela das pilhas
+        m = [sum(p[i] for p in P) / len(P) for i in (0, 1)]
+        v.js("([x, y]) => { const w = viewer.scene.view; w.position.set(x + 8, y - 6, 145); w.lookAt(x + 8, y - 5.99, 100); PILHAS.abrir(); }", m)
+        time.sleep(3)
+        v.pg.click("#pl-curvo")
+        for x, y in P:
+            q = v.js("""([x, y]) => { const c = viewer.scene.getActiveCamera(), p = new c.position.constructor(x, y, 100).project(c), r = viewer.renderer.domElement.getBoundingClientRect();
+                return [r.left + (p.x + 1) / 2 * r.width, r.top + (1 - p.y) / 2 * r.height]; }""", [x, y])
+            v.pg.mouse.click(*q); time.sleep(.15)
+        v.pg.keyboard.press("Enter")
+        esperar(lambda: v.js("() => !!corte.estado().dados"), 30, "o perfil não abriu: " + nota())
+        e = v.js("() => EIXO_GEO.comprimento(corte.estado())")
+        self.assertEqual(len(v.js("() => corte.estado().meio")), 7)
+        self.assertAlmostEqual(e, 24, delta=.8)                            # clicado no ecrã, em cima da pilha
+        # daqui para a frente, com o eixo exato
+        v.js("(P) => { const q = P.map(([x, y]) => ({ x, y, z: 100 })); corte.abrirPerfil(q[0], q[q.length - 1], 1, q.slice(1, -1)); }", P)
+        time.sleep(.3)
+        esperar(lambda: "desenrolado" in v.js("() => document.getElementById('ct-rodape').textContent") or "contorno" in v.js("() => document.getElementById('ct-rodape').textContent"), 30, "não leu")
+        time.sleep(1)
+        v.pg.click("#pl-sugerir")
+        area = lambda i: v.js("(i) => PILHAS_GEO.area(PILHAS.dados()[0].colunas[i].pts)", i)
+        self.assertAlmostEqual(area(0), AREA, delta=AREA * .02)
+        v.pg.fill("#pl-esp", "2,5"); v.pg.press("#pl-esp", "Tab"); time.sleep(.2)
+        # a do lado (por dentro da curva, 1 m mais baixa): 18 m × (12,5 / 15) × 2 m
+        v.pg.click("#pl-depois")
+        esperar(lambda: v.js("() => PILHAS.selecionada() === null"), 30, "não andou"); time.sleep(1)
+        v.pg.click("#pl-sugerir")
+        self.assertEqual(v.js("() => PILHAS.dados()[0].colunas.length"), 2, nota())
+        self.assertAlmostEqual(area(1), 36 * 12.5 / 15, delta=1.2)
+        v.pg.click("#ct-inverter"); time.sleep(.5)                         # ver do outro lado não muda a área
+        self.assertAlmostEqual(area(1), 36 * 12.5 / 15, delta=1.2)
+        v.pg.click("#ct-cad")
+        self.assertTrue(v.js("() => document.getElementById('ct-exportar').hidden"))
+        foto = __import__("os").environ.get("VERTICE_FOTOS")
+        if foto:
+            v.pg.screenshot(path=foto + "/curva.png")
+        v.pg.click("#pl-exportar"); esperar(lambda: "Guardado em" in nota(), 60, "não exportou")
+        if foto:
+            import shutil
+            shutil.copy(Path(nota().split("Guardado em ")[1].rstrip(".")) / "pilhas_relatorio.html", foto + "/curva.html")
+        self.assertEqual(v.erros, [])
+        v.fechar()
+        v = Pagina(f"/app/visualizador.html?projeto={pid}")
+        esperar(lambda: v.js("() => window.PILHAS?.dados()[0]?.colunas.length") == 2, 40, "não ficou guardado")
+        self.assertEqual(v.js("() => PILHAS.dados()[0].colunas.map((c) => c.meio.length)"), [7, 7])
+        v.fechar()
+
+    def test_referencia_grande_com_pormenor(self):
+        """Uma imagem com mais de 4096 px mostra a resolução do ficheiro quando se aproxima, e a reduzida ao longe."""
+        import tempfile
+        import numpy as np
+        from osgeo import gdal
+        arq = Path(tempfile.mkdtemp()) / "grande.tif"
+        p = Pagina(f"/app/topo.html?projeto={AMB.projeto('ensaio_ref_grande')}")
+        esperar(lambda: p.js("() => !!window.REFERENCIAS"), msg="referências não carregaram")
+        ox, oy = p.js("() => [S.ox, S.oy]")
+        im = np.full((3, 5000, 20000), 120, np.uint8)
+        im[:, 3000:3002, 15000:15002] = 0        # 2 px a preto: na reduzida (5 vezes menor) ficam cinzentos
+        ds = gdal.GetDriverByName("GTiff").Create(str(arq), 20000, 5000, 3, gdal.GDT_Byte)
+        ds.SetGeoTransform((ox, .02, 0, oy + 100, 0, -.02))
+        ds.WriteArray(im); ds = None
+        i = p.js("(c) => REFERENCIAS.juntarCaminho(c).then((r) => { r.opacidade = 100; return r.id; })", str(arq))
+        esperar(lambda: p.js("(i) => !!REFERENCIAS.dados(i).img", i), msg="a imagem não carregou")
+        x, y = 15001 * .02, 100 - 3001 * .02
+        cor = lambda: p.js("""([x, y]) => { const [a, b] = paraEcra(x, y), k = cv.width / W(); return [...ctx.getImageData(Math.round(a * k), Math.round(b * k), 1, 1).data]; }""", [x, y])
+        p.js("([x, y]) => { S.cam.cx = x; S.cam.cy = y; S.cam.esc = 400; desenhar(); }", [x, y])
+        esperar(lambda: p.js("(i) => !!REFERENCIAS.dados(i).det", i), msg="não pediu o pormenor")
+        time.sleep(.2)
+        c = cor()
+        self.assertLess(max(c[:3]), 40, c)
+        p.js("() => { S.cam.cx += 40; desenhar(); }")                 # outro sítio: pede outro bocado
+        esperar(lambda: p.js("([i, x]) => { const d = REFERENCIAS.dados(i).det, k = d.x * REFERENCIAS.lista()[0].M[1]; return k > x + 20; }", [i, x]), msg="não pediu o bocado novo")
+        p.js("() => { S.cam.cx = 200; S.cam.cy = 50; S.cam.esc = 2; desenhar(); }")
+        esperar(lambda: p.js("(i) => !REFERENCIAS.dados(i).det", i), msg="ao longe devia ficar a reduzida")
+        self.assertEqual(p.erros, [])
+        p.fechar()
+
+    def test_separador_das_referencias(self):
+        """Uma só lista: a ortofoto do projeto, as imagens (com ordem) e o satélite; mostrar, opacidade, remover; e na coluna Objetos."""
+        import tempfile
+        import numpy as np
+        from osgeo import gdal
+        import topo_api
+        pasta = Path(tempfile.mkdtemp())
+        pid = AMB.projeto("ensaio_sep_refs", epsg=3763)
+        cores = {"a": (200, 0, 0), "b": (0, 200, 0), "projeto": (0, 0, 200)}
+        for nome, cor in cores.items():
+            ds = gdal.GetDriverByName("GTiff").Create(str(pasta / f"{nome}.tif"), 200, 200, 3, gdal.GDT_Byte)
+            ds.SetGeoTransform((1000, .1, 0, 2020, 0, -.1))
+            ds.WriteArray(np.stack([np.full((200, 200), v, np.uint8) for v in cor])); ds = None
+        p = Pagina(f"/app/topo.html?projeto={pid}")
+        esperar(lambda: p.js("() => !!(window.REFERENCIAS && window.NAVEGACAO && window.OBJETOS)"), msg="o Gabinete não carregou")
+        p.pg.click('#fita-separadores [data-sep="referencias"]')
+        esperar(lambda: p.js("() => !!document.getElementById('ref-painel').offsetParent"), msg="o separador não abriu")
+        self.assertTrue(p.js("() => !!document.getElementById('sat-ligar').offsetParent && !document.getElementById('orto-cartao').offsetParent"))
+        for n in "ab":
+            p.js("(c) => REFERENCIAS.juntarCaminho(c).then((r) => { r.opacidade = 100; })", str(pasta / f"{n}.tif"))
+        esperar(lambda: p.js("() => REFERENCIAS.lista().every((r) => REFERENCIAS.dados(r.id).img)"), msg="as imagens não carregaram")
+        p.js("() => { S.cam.cx = 1010 - S.ox; S.cam.cy = 2010 - S.oy; S.cam.esc = 20; desenhar(); }")
+
+        def cor():
+            time.sleep(.15)
+            c = p.js("() => { const [a, b] = paraEcra(1003 - S.ox, 2004 - S.oy), k = cv.width / W(); return [...ctx.getImageData(Math.round(a * k), Math.round(b * k), 1, 1).data]; }")
+            return "rgb"[max(range(3), key=lambda i: c[i])] if max(c[:3]) > 150 else "-"
+        nomes = lambda: p.js("() => [...document.querySelectorAll('#ref-imagens .l1 span')].map((s) => s.textContent)")
+        self.assertEqual(nomes(), ["b.tif", "a.tif"]); self.assertEqual(cor(), "g")
+        p.pg.click("#ref-imagens .ref:first-child [data-baixo]")
+        self.assertEqual(nomes(), ["a.tif", "b.tif"]); self.assertEqual(cor(), "r")
+        p.pg.uncheck("#ref-imagens .ref:first-child [data-vis]"); self.assertEqual(cor(), "g")
+        # a ortofoto do projeto entra na mesma lista, por cima das imagens
+        topo_api.definir_ortofoto(topo_api.contexto({"projeto": pid}), str(pasta / "projeto.tif"))
+        p.js("() => carregarOrto()")
+        esperar(lambda: p.js("() => !!document.getElementById('orto-cartao').offsetParent"), msg="a ortofoto não entrou na lista")
+        esperar(lambda: cor() == "b", msg="a ortofoto não se desenhou")
+        ramo = lambda: p.js("() => [...document.querySelectorAll('#objetos .obj-l')].map((l) => l.querySelector('.obj-nome').textContent)")
+        esperar(lambda: "Referências" in ramo(), msg="não está nos Objetos")
+        if "a.tif" not in ramo():
+            p.pg.click("#objetos [data-alt='referencias']")
+        esperar(lambda: [n for n in ramo() if n.endswith(".tif")] == ["projeto.tif", "a.tif", "b.tif"], msg=f"a ordem nos Objetos: {ramo()}")
+        p.pg.uncheck("#v-orto"); self.assertEqual(cor(), "g")
+        # fica como se deixou ao abrir de novo; remover não apaga o ficheiro
+        p.js("() => { window.confirm = () => true; }"); p.pg.click("#ref-imagens .ref:last-child [data-x]")
+        self.assertEqual(nomes(), ["a.tif"]); self.assertTrue((pasta / "b.tif").is_file())
+        time.sleep(2.5)                                       # a gravação automática
+        p.pg.reload()
+        esperar(lambda: p.js("() => !!window.REFERENCIAS && !document.getElementById('orto-cartao').hidden && document.querySelectorAll('#ref-imagens .ref').length === 1"), msg="não voltou")
+        self.assertFalse(p.js("() => document.getElementById('v-orto').checked || document.querySelector('#ref-imagens [data-vis]').checked"))
         self.assertEqual(p.erros, [])
         p.fechar()
 
@@ -2219,6 +3146,33 @@ class VistaReferencias(unittest.TestCase):
         pg.click('#cad-estado [data-estado="quad"]')                  # volta a ligar (fica guardado neste computador)
         self.assertEqual(p.erros, [])
         p.fechar()
+
+    def test_comecar_sai_logo_com_a_ferramenta(self):
+        p = Pagina(f"/app/topo.html?projeto={AMB.projeto('ensaio_comecar_logo')}")
+        p.pg.wait_for_selector("#gab-comecar", state="visible", timeout=15000)
+        self.assertFalse(p.js("() => { ferramenta('cad'); return COMECAR.aberto(); }"))
+
+    def test_gravar_json_ao_mesmo_tempo(self):
+        import json, tempfile, threading
+        from pathlib import Path
+        import projeto_dados
+        erros = []
+        with tempfile.TemporaryDirectory() as d:
+            arq = Path(d) / "x.json"
+
+            def grava(n):
+                try:
+                    for k in range(15):
+                        projeto_dados._gravar_json(arq, {"n": n, "k": k, "lista": list(range(200))})
+                        if projeto_dados._ler_json(arq, None) is None:
+                            erros.append("leu vazio")
+                except Exception as e:
+                    erros.append(repr(e))
+            fios = [threading.Thread(target=grava, args=(n,)) for n in range(6)]
+            [f.start() for f in fios]; [f.join() for f in fios]
+            self.assertEqual(erros, [])
+            self.assertEqual(json.loads(arq.read_text("utf-8"))["k"], 14)
+            self.assertEqual([a.name for a in Path(d).glob("*.tmp")], [])
 
     def test_letras_so_com_enter_e_opcoes(self):
         pid = AMB.projeto("ensaio_cmd_opcoes")

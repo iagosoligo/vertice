@@ -11,6 +11,9 @@ as nuvens visíveis num grupo novo; também se arrastam nuvens e grupos para den
 para cima: primeiro os blocos de leituras, depois o grupo que os junta e, por fim, a georreferenciação. A **âncora**
 (⚓) fica fixa nos métodos internos.
 
+**Desfazer** e **Refazer** estão em cima (Ctrl+Z e Ctrl+Y); na Trajetória valem para os pontos dela. O pick começa desligado: a
+tecla P liga-o.
+
 ## Registar um grupo
 
 Escolha o método e carregue em **Registar**. Só mexe o que está dentro do grupo.
@@ -24,7 +27,7 @@ Escolha o método e carregue em **Registar**. Só mexe o que está dentro do gru
 
 O resultado mostra o σ0, o pior par, o pior ponto, a validação e os avisos. Uma observação que nada mais confere
 aparece como **sem controlo**. Registado, o grupo fica trancado; **↶ Voltar a antes deste registo** repõe tudo.
-**Gravar** cria nuvens novas na posição atual (as originais ficam como estão).
+**Guardar** cria nuvens novas na posição atual (as originais ficam como estão).
 
 ## Partir em troços
 
@@ -40,4 +43,4 @@ de verificação dão o EMQ honesto).
 - **Pelo espaço** (por omissão): para o SLAM que fechou o percurso; o mesmo sítio leva sempre a mesma correção.
 - **Pelo tempo:** para o SLAM que não fechou o percurso; cada ponto é corrigido pelo instante em que foi visto.
 
-A nuvem corrigida grava-se ao lado da original, com um relatório.
+A nuvem corrigida guarda-se ao lado da original, com um relatório.

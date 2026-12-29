@@ -71,6 +71,7 @@
           </div>`).join("") : `<p class="vazio">${IDIOMA.t("Ainda nenhuma.")}</p>`);
       }).join("")}
       <div class="grupo-botoes" style="margin-top:12px"><button data-novo="obra-dxf" title="${IDIOMA.t("Estradas, rotundas e ligações numa só superfície (3DFACE)")}">${IDIOMA.t("Superfície da obra (DXF)")}</button></div>`;
+    caixa.querySelector("[data-novo=estrada]")?.classList.toggle("principal", !(window.ESTRADAS.lista() || []).length);   // o próximo passo
     ligar();
   }
   const tipoDe = (t) => TIPOS.find((x) => x.tipo === t);
@@ -95,18 +96,17 @@
     caixa.querySelectorAll("[data-cor]").forEach((x) => x.onchange = () => {
       const [t, id] = x.dataset.cor.split(":"); tipoDe(t).api().alterar(id, { cor: x.value });
     });
-    caixa.querySelectorAll("[data-mais]").forEach((s) => s.onchange = () => {
+    caixa.querySelectorAll("[data-mais]").forEach((s) => s.onchange = async () => {
       const [t, id] = s.dataset.mais.split(":"), acao = s.value, api = tipoDe(t).api(), o = api.lista().find((x) => x.id === id);
       s.value = ""; if (!o) return;
       if (acao === "nome") {
-        const n = prompt(IDIOMA.t("Novo nome:"), o.nome); if (!n?.trim()) return;
+        const n = await window.PEDIR.um(IDIOMA.t("Novo nome:"), o.nome); if (!n?.trim()) return;
         api.alterar(id, { nome: n.trim() });
       } else if (acao === "dup") { api.duplicar(id); mensagem(IDIOMA.t("“{nome}” duplicada.", { nome: o.nome })); }
       else if (acao === "apagar") {
         const ligadas = t === "estrada" ? [...(window.ROTUNDAS.lista() || []).filter((r) => r.ramos?.some((q) => q.estrada === id)).map((r) => r.nome),
                                             ...(window.LIGACOES.lista() || []).filter((l) => l.principal === id || l.secundaria === id).map((l) => l.nome)] : [];
-        if (!confirm(IDIOMA.t("Apagar “{nome}”?", { nome: o.nome }) + (ligadas.length ? "\n\n" + IDIOMA.t("Está ligada a: {lista}. Essas ficam sem esta estrada.", { lista: ligadas.join(", ") }) : ""))) return;
-        api.apagar(id); mensagem(IDIOMA.t("“{nome}” apagada.", { nome: o.nome }));
+        window.HISTORICO.apagar(ligadas.length ? IDIOMA.t("“{nome}” apagada. Ficam sem esta estrada: {lista}.", { nome: o.nome, lista: ligadas.join(", ") }) : IDIOMA.t("“{nome}” apagada.", { nome: o.nome }), () => api.apagar(id));
       }
       atualizar();
     });

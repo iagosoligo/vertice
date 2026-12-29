@@ -156,7 +156,7 @@
   /* ================================================================ painel */
   const css = document.createElement("style");
   css.textContent = `
-  #painel-ligacao { position: absolute; top: 56px; right: 12px; width: 470px; max-height: calc(100% - 80px); overflow-y: auto; z-index: 6;
+  #painel-ligacao { position: absolute; top: calc(var(--fita-h, 44px) + 10px); right: 12px; box-sizing: border-box; width: 470px; max-height: calc(100% - var(--fita-h, 44px) - var(--cmd-h, 0px) - 20px); overflow-y: auto; z-index: 6;
     background: rgba(28,33,38,.97); border: 1px solid var(--linha); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
   #painel-ligacao h4 { margin: 12px 0 6px; font-size: 13px; color: var(--destaque); }
   #painel-ligacao .cab { display: flex; gap: 6px; align-items: center; }
@@ -246,10 +246,10 @@
       <div class="acoes"><button id="li-rasante" title="${IDIOMA.t("PIV na secundária no bordo da principal (e no eixo, num cruzamento)")}">${IDIOMA.t("Ajustar a rasante da secundária")}</button></div>
       <p class="nota">${IDIOMA.t("A secundária deixa de ter secção dentro da ligação; a principal, nesse troço, fica com o pavimento até ao bordo do lado da ligação (sem valeta nem talude).")}</p>` : ""}
       <div class="avisos">${(analise?.erro ? [analise.erro] : analise?.avisos || []).map((t) => `<div>${escapar(t)}</div>`).join("")}</div>
-      <div class="acoes"><button class="principal" id="li-guardar">${IDIOMA.t("Guardar ligação")}</button><button id="li-dxf" ${a ? "" : "disabled"}>${IDIOMA.t("Exportar DXF")}</button>
+      <div class="acoes"><button id="li-dxf" ${a ? "" : "disabled"}>${IDIOMA.t("Exportar DXF")}</button>
         <button id="li-impl" ${a ? "" : "disabled"} title="${IDIOMA.t("Tangências e pontos das concordâncias, em CSV e DXF, para o campo")}">${IDIOMA.t("Pontos de implantação…")}</button>
         ${ligacoes.some((x) => x.id === atual.id) ? `<button class="perigo" id="li-apagar">${IDIOMA.t("Apagar")}</button>` : ""}</div>`;
-    $("#li-nome").onchange = (e) => { atual.nome = e.target.value.trim() || atual.nome; };
+    $("#li-nome").onchange = (e) => { atual.nome = e.target.value.trim() || atual.nome; autoguardar(); };
     $("#li-recolher").onclick = () => { painel.classList.toggle("recolhido"); desenharPainel(); };
     $("#li-fechar").onclick = fechar;
     $("#li-p").onchange = (e) => { atual.principal = e.target.value; setTimeout(recalcular, 0); };
@@ -266,11 +266,10 @@
       setTimeout(recalcular, 0);
     });
     const br = $("#li-rasante"); if (br) br.onclick = ajustarRasante;
-    $("#li-guardar").onclick = guardar;
     $("#li-dxf").onclick = exportarDXF;
     $("#li-impl").onclick = () => window.IMPLANTACAO?.abrir("ligacao");
     const ap = $("#li-apagar");
-    if (ap) ap.onclick = () => { if (confirm(IDIOMA.t("Apagar a ligação “{nome}”?", { nome: atual.nome }))) { ligacoes = ligacoes.filter((x) => x.id !== atual.id); agendarGravacao(); fechar(); desenharLista(); } };
+    if (ap) ap.onclick = () => window.HISTORICO.apagar(IDIOMA.t("“{nome}” apagada.", { nome: atual.nome }), () => { ligacoes = ligacoes.filter((x) => x.id !== atual.id); agendarGravacao(); fechar(); desenharLista(); });
   }
 
   function ajustarRasante() {
@@ -288,12 +287,8 @@
     agendarGravacao(); recalcular();
     mensagem(n === 1 ? IDIOMA.t("Rasante de “{nome}”: 1 PIV ajustado à cota da principal.", { nome: S2.nome }) : IDIOMA.t("Rasante de “{nome}”: {n} PIV ajustados à cota da principal.", { nome: S2.nome, n }));
   }
-  function guardar() {
-    autoguardar(); desenharPainel(); AN.preencherReferencias?.();
-    mensagem(IDIOMA.t("Ligação “{nome}” guardada (as alterações também se guardam sozinhas).", { nome: atual.nome }));
-  }
   function abrir(id) { const l = ligacoes.find((x) => x.id === id); if (l) { l.visivel = true; atual = structuredClone(l); painel.classList.remove("recolhido"); recalcular(); } }
-  function fechar() { atual = null; analise = null; painel.hidden = true; desenhar(); window.OBRA?.atualizar(); }
+  function fechar() { atual = null; analise = null; painel.hidden = true; AN.preencherReferencias?.(); desenhar(); window.OBRA?.atualizar(); }
   function desenharLista() {
     $("#lista-ligacoes").innerHTML = ligacoes.map((l) => {
       const p = estrada(l.principal), s2 = estrada(l.secundaria);
@@ -455,7 +450,7 @@
   async function exportarGeometria(nome, entidades, faces, camadaFaces) {
     try {
       const r = await pedir("/api/topo/geometria-dxf", { ...CTX, nome, entidades, faces, camada_faces: camadaFaces });
-      mensagem(IDIOMA.t("Gravado {arquivo}. Use \"Abrir pasta\".", { arquivo: r.arquivo }));
+      mensagem(IDIOMA.t("Guardado {arquivo}. Use \"Abrir pasta\".", { arquivo: r.arquivo }));
     } catch (e) { mensagem(IDIOMA.t("Não foi possível exportar: ") + e.message, "erro"); }
   }
 

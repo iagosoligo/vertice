@@ -4,6 +4,8 @@ Home is the first page of Vértice. It holds your **projects** (a job with its c
 **point clouds** already processed. The tabs at the top lead to the rest of the program; those that need a project
 stay grey until you open one.
 
+The everyday pages stay in view; the others are in the **More** menu. The pin next to each one keeps it on the bar.
+
 ## Creating a project
 
 1. Click **New project**.

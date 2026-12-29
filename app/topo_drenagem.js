@@ -126,7 +126,7 @@
     const desenhando = S.ferr === "dren:coletor" || S.ferr === "dren:valeta";
     if (desenhando && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.stopImmediatePropagation(); terminarDesenho(null); }
     else if (desenhando && e.key === "Backspace" && desenho?.length) { e.preventDefault(); e.stopImmediatePropagation(); desenho.pop(); desenhar(); }
-    else if (e.key === "Escape") { e.stopImmediatePropagation(); desenho = null; ferramenta(atual ? "dren:editar" : "mover"); }
+    else if (e.key === "Escape") { e.stopImmediatePropagation(); desenho = null; ferramenta(atual ? "dren:editar" : "cad:selecionar"); }
   }, true);
   window.MENSAGENS_ANALISE = { ...(window.MENSAGENS_ANALISE || {}),
     "dren:coletor": IDIOMA.t("Clique as caixas do coletor, da cabeceira para jusante (no sentido do escoamento). Duplo clique, Enter ou espaço termina; terminar em cima de uma caixa de outro coletor faz a entrega nela."),
@@ -349,16 +349,18 @@
     caixa.querySelectorAll("[data-dvis]").forEach((x) => x.onchange = () => { const s = sis(x.dataset.dvis); s.visivel = x.checked; gravar(); });
     caixa.querySelectorAll("[data-dcor]").forEach((x) => x.onchange = () => { sis(x.dataset.dcor).cor = x.value; gravar(); });
     caixa.querySelectorAll("[data-dabrir]").forEach((b) => b.onclick = () => {
-      atual = atual === b.dataset.dabrir ? null : b.dataset.dabrir; ferramenta(atual ? "dren:editar" : "mover");
+      atual = atual === b.dataset.dabrir ? null : b.dataset.dabrir; ferramenta(atual ? "dren:editar" : "cad:selecionar");
       const s = sis(atual); if (s?.caixas.length) { const xs = s.caixas.map((c) => c.x), ys = s.caixas.map((c) => c.y); S.cam.cx = (Math.min(...xs) + Math.max(...xs)) / 2; S.cam.cy = (Math.min(...ys) + Math.max(...ys)) / 2; }
       painel(); desenhar();
     });
     caixa.querySelectorAll("[data-dtirar]").forEach((b) => b.onclick = () => {
-      const s = sis(b.dataset.dtirar); if (!confirm(IDIOMA.t("Apagar {nome}?", { nome: s.nome }))) return;
+      const s = sis(b.dataset.dtirar); if (!s) return;
+      window.HISTORICO.apagar(IDIOMA.t("Apagado: {lista}.", { lista: s.nome }), () => {
       dren.sistemas = dren.sistemas.filter((x) => x.id !== s.id);
       for (const x of dren.sistemas) if (x.entrega?.sistema === s.id) delete x.entrega;   // quem entregava nele deixa de entregar
       for (const q of dren.sarjetas) if (q.liga?.sistema === s.id) delete q.liga;
       if (atual === s.id) atual = null; gravar();
+      });
     });
     caixa.querySelectorAll("[data-opct]").forEach((x) => x.onchange = () => { dren.opc[x.dataset.opct] = x.value; gravar(); });
     const bp = $c("#dn-planta"); if (bp) bp.onclick = exportarPlanta;
@@ -382,7 +384,7 @@
     });
     caixa.querySelectorAll("[data-sjtirar]").forEach((b) => b.onclick = () => { dren.sarjetas.splice(+b.dataset.sjtirar, 1); gravar(); });
     const s = atual ? sis(atual) : null; if (!s) return;
-    $c("#dn-fechar").onclick = () => { atual = null; ferramenta("mover"); painel(); desenhar(); };
+    $c("#dn-fechar").onclick = () => { atual = null; ferramenta("cad:selecionar"); painel(); desenhar(); };
     $c("#dn-nome").onchange = (e) => { s.nome = e.target.value.trim() || s.nome; gravar(); };
     $c("#dn-calc").onchange = (e) => { s.calculo = e.target.value; gravar(); };
     $c("#dn-entrega").onchange = (e) => {
@@ -469,7 +471,7 @@
       ent.push({ tipo: "ponto", camada: "DRENAGEM_SARJETAS", p: [...abs(sj.x, sj.y), rs.soleira], rotulo: sj.nome });
       if (cx) ent.push({ tipo: "linha", camada: "DRENAGEM_SARJETAS", pts: [abs(sj.x, sj.y), abs(cx.c.x, cx.c.y)] }); }
     try { const res = await pedir("/api/topo/geometria-dxf", { ...CTX, nome: `${s.nome.replace(/[^\w-]+/g, "_")}_drenagem`, entidades: ent });
-      mensagem(IDIOMA.t("Gravado {arquivo} (caixas e sarjetas com a cota de soleira, coletor e etiquetas). Use \"Abrir pasta\".", { arquivo: res.arquivo })); }
+      mensagem(IDIOMA.t("Guardado {arquivo} (caixas e sarjetas com a cota de soleira, coletor e etiquetas). Use \"Abrir pasta\".", { arquivo: res.arquivo })); }
     catch (e) { mensagem(IDIOMA.t("Não foi possível exportar: ") + e.message, true); }
   }
 
@@ -505,7 +507,7 @@
         const az = Math.atan2(P[1] - N, P[0] - E); ent.push({ tipo: "texto", camada: "DRENAGEM_TEXTO", pos: [(E + P[0]) / 2, (N + P[1]) / 2], texto: `i=${rs.i.toFixed(1)}%`, esc: 0.6, rot: rotLeg(az) }); }
     }
     try { const res = await pedir("/api/topo/geometria-dxf", { ...CTX, nome: "drenagem_planta", entidades: ent });
-      mensagem(IDIOMA.t("Gravado {arquivo}: toda a drenagem (coletores com setas, caixas com tampa e soleira, sarjetas, valetas e etiquetas). Use \"Abrir pasta\".", { arquivo: res.arquivo })); }
+      mensagem(IDIOMA.t("Guardado {arquivo}: toda a drenagem (coletores com setas, caixas com tampa e soleira, sarjetas, valetas e etiquetas). Use \"Abrir pasta\".", { arquivo: res.arquivo })); }
     catch (e) { mensagem(IDIOMA.t("Não foi possível exportar: ") + e.message, true); }
   }
 
@@ -534,7 +536,7 @@
                         dren.sistemas = dren.sistemas.filter((x) => x.id !== s.id);
                         for (const x of dren.sistemas) if (x.entrega?.sistema === s.id) delete x.entrega;
                         for (const q of dren.sarjetas) if (q.liga?.sistema === s.id) delete q.liga;
-                        atual = null; ferramenta("mover"); gravar();
+                        atual = null; ferramenta("cad:selecionar"); gravar();
                       } };
 
   const css = document.createElement("style");

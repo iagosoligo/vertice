@@ -30,6 +30,9 @@ pede-se para reabrir o projeto.
 Os vértices podem ser arrastados; um ponto branco no meio de um trecho cria um vértice; o botão direito o retira. Com
 **Encaixe** ligado o cursor se prende aos vértices e lados dos voos vizinhos (Alt desliga). Ctrl+Z desfaz.
 
+**Delete** exclui o voo escolhido (ou o vértice, se houver um escolhido). Excluir um voo ou um bloco não pergunta: aparece um
+aviso com **Desfazer**, e as pastas no disco só mudam ao salvar.
+
 Cada voo mostra os municípios por onde passa, as zonas UAS que o corredor toca, as linhas elétricas do OSM a menos de
 100 m e a tabela das coordenadas dos vértices. **Voos de um arquivo…** e **Voos do CAD do projeto vinculado…** criam
 voos a partir de linhas e polígonos já desenhados.

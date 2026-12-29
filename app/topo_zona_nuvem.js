@@ -49,7 +49,7 @@
       <div class="zn-grade"><button class="principal" id="zn-gerar" disabled>${IDIOMA.t("Gerar a superfície")}</button><button id="zn-cancelar">${IDIOMA.t("Fechar")}</button></div>
       <p class="zn-estado" id="zn-estado"></p>`;
     document.body.appendChild(c);
-    const fechar = () => { if (aGerar) { c.hidden = true; return; } c.remove(); zona = null; pol = null; if (S.ferr?.startsWith("zona-nuvem")) ferramenta("mover"); else desenhar(); };
+    const fechar = () => { if (aGerar) { c.hidden = true; return; } c.remove(); zona = null; pol = null; if (S.ferr?.startsWith("zona-nuvem")) ferramenta("cad:selecionar"); else desenhar(); };
     c.querySelector(".zn-fechar").onclick = fechar;
     c.querySelector("#zn-cancelar").onclick = fechar;
     c.querySelector("#zn-desenhar").onclick = () => { pol = null; zona = null; ferramenta("zona-nuvem"); atualizar(); };
@@ -97,7 +97,7 @@
   function concluirPol() {
     const P = pol; pol = null;
     if (!P || P.length < 3) { mensagem(IDIOMA.t("A zona precisa de pelo menos 3 vértices."), true); return; }
-    zona = P; ferramenta("mover"); atualizar(); mensagem(IDIOMA.t("Zona escolhida. Carregue em “Gerar a superfície”."));
+    zona = P; ferramenta("cad:selecionar"); atualizar(); mensagem(IDIOMA.t("Zona escolhida. Carregue em “Gerar a superfície”."));
   }
   cv.addEventListener("click", (e) => {
     if (S.ferr === "zona-nuvem") {
@@ -118,7 +118,7 @@
       }
       if (!melhor) { mensagem(IDIOMA.t("Clique em cima de uma polilinha fechada do CAD."), true); return; }
       zona = melhor.pts.map((q) => [q[0], q[1]]);
-      ferramenta("mover"); atualizar(); mensagem(IDIOMA.t("Zona = polilinha da camada {camada}. Carregue em “Gerar a superfície”.", { camada: melhor.camada }));
+      ferramenta("cad:selecionar"); atualizar(); mensagem(IDIOMA.t("Zona = polilinha da camada {camada}. Carregue em “Gerar a superfície”.", { camada: melhor.camada }));
     }
   }, true);
   cv.addEventListener("dblclick", (e) => { if (S.ferr !== "zona-nuvem") return; e.stopImmediatePropagation(); e.preventDefault(); if (pol && pol.length > 3) pol.pop(); concluirPol(); }, true);
@@ -168,7 +168,7 @@
       const g = aGerar; aGerar = null; atualizar();
       const cartao = document.getElementById("zn-cartao"); if (cartao) cartao.hidden = false;
       if (e.estado !== "concluido") {
-        estado(e.estado === "cancelado" ? IDIOMA.t("Interrompido. Nada foi gravado.") : IDIOMA.t("Falhou:") + "\n" + linhas.slice(-4).join("\n"), true);
+        estado(e.estado === "cancelado" ? IDIOMA.t("Interrompido. Nada foi guardado.") : IDIOMA.t("Falhou:") + "\n" + linhas.slice(-4).join("\n"), true);
         return;
       }
       try {

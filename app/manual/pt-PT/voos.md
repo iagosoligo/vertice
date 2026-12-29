@@ -9,7 +9,7 @@ autorizações por concelho e o plano de voo de cada missão. Não depende dos p
 
 **Novo projeto…** pede o nome, o código do cliente (entra no nome de cada voo) e a pasta onde o criar. Nas definições
 do projeto escolhem-se o **País** (zonas UAS e limites), os metros de corredor por lado e o comprimento máximo de um voo.
-**Gravar** (Ctrl+S) atualiza as pastas, os KML e os CSV; se outra pessoa gravou entretanto, nada é gravado e pede-se
+**Guardar** (Ctrl+S) atualiza as pastas, os KML e os CSV; se outra pessoa guardou entretanto, nada é guardado e pede-se
 para reabrir o projeto.
 
 ## Preparação
@@ -30,6 +30,9 @@ para reabrir o projeto.
 Os vértices arrastam-se; um ponto branco a meio de um troço cria um vértice; o botão direito tira-o. Com **Encaixe**
 ligado o cursor prende-se aos vértices e lados dos voos vizinhos (Alt desliga). Ctrl+Z desfaz.
 
+**Delete** apaga o voo escolhido (ou o vértice, se houver um escolhido). Apagar um voo ou um bloco não pergunta: aparece um
+aviso com **Desfazer**, e as pastas no disco só mudam ao guardar.
+
 Cada voo mostra os concelhos (ou municípios) por onde passa, as zonas UAS que o corredor toca, as linhas elétricas do
 OSM a menos de 100 m e a tabela das coordenadas dos vértices. **Voos de um ficheiro…** e **Voos do CAD do projeto
 ligado…** criam voos a partir de linhas e polígonos já desenhados.
@@ -45,7 +48,7 @@ seu plano de voo. Se o voo mudar, as partes ficam desatualizadas: parta-o de nov
 No sub-separador **Plano de voo** escolhe-se o voo e os mesmos campos da Fotogrametria: drone, GSD ou altura,
 sobreposições, velocidade, fotos paradas ou em andamento, seguir o terreno (com um projeto do Vértice ligado) e para
 onde exportar (DJI Fly, Pilot 2, Litchi). **H Descolagem** e **▲ Ponto de apoio** colocam-se no mapa; **Sugerir
-distribuição** espalha os pontos de apoio. **Exportar** grava o KMZ (ou o CSV do Litchi), o KML, o DXF e os pontos de
+distribuição** espalha os pontos de apoio. **Exportar** guarda o KMZ (ou o CSV do Litchi), o KML, o DXF e os pontos de
 apoio na pasta do voo.
 
 ## Zonas, limites e relatório

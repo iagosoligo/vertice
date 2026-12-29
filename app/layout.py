@@ -249,7 +249,7 @@ def dxf(pedido):
     try:
         doc.saveas(arq)
     except PermissionError:
-        return 409, {"erro": idioma.t("Não consegui gravar {nome}: está aberto no CAD?", nome=arq.name)}
+        return 409, {"erro": idioma.t("Não consegui guardar {nome}: está aberto no CAD?", nome=arq.name)}
     return 200, {"ok": True, "arquivo": str(arq), "pasta": str(pasta)}
 
 

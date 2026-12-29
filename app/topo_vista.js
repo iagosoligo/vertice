@@ -89,7 +89,8 @@
   let vistas = [];   // [{ nome, e, n, esc }] (centro em coordenadas absolutas)
   const gravarVistas = () => { agendarGravacao?.(); };
   function guardarVista(nome) {
-    nome = String(nome ?? window.prompt(IDIOMA.t("Nome da vista:"), IDIOMA.t("Vista {n}", { n: vistas.length + 1 })) ?? "").trim();
+    if (nome == null) { window.PEDIR.um(IDIOMA.t("Nome da vista:"), IDIOMA.t("Vista {n}", { n: vistas.length + 1 })).then((n) => { if (n) guardarVista(n); }); return null; }
+    nome = String(nome).trim();
     if (!nome) return null;
     const v = { nome, e: +(S.cam.cx + S.ox).toFixed(3), n: +(S.cam.cy + S.oy).toFixed(3), esc: S.cam.esc };
     const i = vistas.findIndex((x) => x.nome.toLowerCase() === nome.toLowerCase());

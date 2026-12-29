@@ -7,7 +7,7 @@ images and drawing views. Layouts are kept in the project's `layouts` folder and
 
 | Tool | Key | What it does |
 |---|---|---|
-| Select | Esc | select, move and scale |
+| Select | Esc | select, move and scale; on an empty spot, two clicks = rectangle, drag = lasso (Shift adds, Ctrl removes) |
 | Text | T | click where the text goes |
 | Rectangle | R | drag the rectangle |
 | Line | L | click the points; Enter or double click finishes |

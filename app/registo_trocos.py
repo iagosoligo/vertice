@@ -157,7 +157,7 @@ def aplicar_no_projeto(pid, origem, nomes, limites, onde, juntas):
     projeto_dados.limpar_cache_dados()
     codigo, pj = srv.ler_projeto(pid)
     if codigo != 200:
-        raise RuntimeError(idioma.t("Os troços estão gravados, mas não consegui ler o projeto para os trocar."))
+        raise RuntimeError(idioma.t("Os troços estão guardados, mas não consegui ler o projeto para os trocar."))
     lista = [x for y in (pj.get("nuvens") or []) for x in (nomes if y == n else [y])]
     camadas = dict(pj.get("camadas") or {})
     if n in camadas:
@@ -165,7 +165,7 @@ def aplicar_no_projeto(pid, origem, nomes, limites, onde, juntas):
             camadas[x] = camadas[n]
     codigo, r = srv.atualizar_projeto(pid, {"nuvens": lista, "camadas": camadas})
     if codigo != 200:
-        raise RuntimeError(idioma.t("Os troços estão gravados, mas não consegui trocá-los no projeto: {erro}", erro=r.get("erro")))
+        raise RuntimeError(idioma.t("Os troços estão guardados, mas não consegui trocá-los no projeto: {erro}", erro=r.get("erro")))
     return perdidos
 
 
@@ -256,7 +256,7 @@ def _juntar_troco(pasta, destino, n_pontos, escala, tarefa, etapa):
                          "extra_dims": "all"})
         pdal.Pipeline(json.dumps(estagios)).execute()
     if not tmp.is_file():
-        raise RuntimeError(idioma.t("O troço {nome} não foi gravado.", nome=destino.name))
+        raise RuntimeError(idioma.t("O troço {nome} não foi guardado.", nome=destino.name))
     tmp.replace(destino)
 
 

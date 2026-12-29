@@ -109,6 +109,56 @@ Créditos (janela "Sobre", botão ⓘ ao lado do nome): criado por Iago, desenvo
   .csv/.txt, com amostra das primeiras linhas. Lê o `.txt` e descarrega o ficheiro no browser (coordenadas absolutas).
 - Ensaio (nuvem de drone de 13 milhões de pontos, zona em L de ~1,3 ha): 8 s; nenhum ponto nem triângulo fora da zona.
 
+### Planta para o CAD a partir do corte horizontal (`planta_nuvem.py`, `paredes_nuvem.py`, `horizontal.js`)
+Na janela **Corte horizontal** do Visualizador, secção **Planta para o CAD** (como as ortofotos vetorizadas do PointCab;
+1.ª etapa: plantas de edifícios; desenho em `docs/superpowers/specs/2026-12-24-planta-nuvem-design.md`):
+- **Imagem à escala** do corte que está na janela (zona toda ou só o que se vê), píxel de 5 mm a 5 cm, a preto sobre
+  branco, com a cor real ou pela altura. Sai para `<saídas>/plantas/<nome>/`: GeoTIFF + `.tfw`, em blocos de 8000 px no
+  máximo (nunca BigTIFF; com vários, um `.vrt`), e um **DXF** com as imagens no sítio (camada `NUVEM_IMAGEM`) e as paredes
+  (camada `PAREDES`). Nunca grava por cima: o mesmo nome passa a `_2`. Limite: 36 blocos.
+- **Paredes:** retas ajustadas aos pontos (reduzidos a 1 cm), uma por face; os vãos com mais de 30 cm ficam abertos; os
+  cantos fecham na interseção; endireitam-se pelas direções principais só se as pontas mexerem menos de 3 cm. O que tem
+  muitos pontos mas não sobe com a fatia (tampos, corrimãos) não se desenha. Num edifício de ensaio com 5 mm de ruído, os
+  cantos ficam a menos de 5 mm. **Pilares e curvas** (raio de 4 cm a 30 m) saem como
+  círculos e arcos; um pilar visto em mais de 200° fica inteiro. Um canto reto não vira arco: o desvio tem de ser igual a
+  toda a volta e não pode haver pontos no bico. No Gabinete entram como polilinhas. **Limites:** peças cónicas ou com
+  poucos pontos ficam de fora; móveis e folhagem dão linhas a
+  mais; é para rever.
+- No **Gabinete**, separador Referências → **Feitas da nuvem**: juntar a imagem por baixo do desenho (fica ligada ao
+  ficheiro) e importar as paredes (pela importação de DXF do CAD).
+- Nos pisos de cima usa-se a **cota fixa**: "acima do terreno" mede a partir do solo da rua, não do piso.
+
+### Volumes de pilhas de madeira por secções (`pilhas.js`, `pilhas_geo.js`, `pilhas.py`)
+- Visualizador → Cortes → **Medir pilhas…**. Pilha → colunas de toros; cada coluna é um contorno no perfil ao longo dela × a
+  **espessura** (comprimento dos toros). Parciais, subtotal por pilha e total; sem espessura, a coluna fica fora do volume e avisa.
+- Contorno **desenhado** (cola aos pontos com o modo de pick; Shift livre; Enter ou 1.º vértice fecha) ou **sugerido**: base em reta
+  entre o chão das duas pontas do eixo (percentil 20), topo pelo percentil 90 em passos de 10 cm, falhas até 60 cm não partem
+  a coluna. Editar: arrastar vértices, meio de um lado cria, botão direito apaga; Ctrl+Z / Ctrl+Y; avisa se o contorno se cruza.
+- **Perfil por polilinha** (`eixo_geo.js`, `eixo_nuvem.py`; no bloco Perfil e, nas pilhas, **Perfil curvo**): clicam-se os vértices no 3D
+  (Enter ou botão direito acaba) e o perfil sai desenrolado ao longo do eixo. Cada ponto fica no troço mais próximo; a coluna do lado é
+  uma paralela. A área × espessura só está certa com o eixo pelo **meio** da coluna. Mudar um vértice do eixo é outro perfil: a coluna já
+  medida fica com o eixo dela. **Para o CAD…** (fachadas e cortes) continua só para perfis retos.
+- **◀ Coluna ▶** anda uma espessura para o lado. O contorno guarda-se com o eixo: encurtar, prolongar ou inverter o perfil não o muda no
+  terreno. Clicar numa linha da tabela reabre o perfil. Contornos no 3D (amarelo: a escolhida). Com a janela aberta, os cliques no
+  perfil não criam pontos.
+- Volume **empilhado** (com os vazios); com o **coeficiente** da pilha sai o sólido (o total sólido só com todas as pilhas preenchidas).
+- Guarda sozinho em `projetos/<id>/pilhas.json`. **Exportar tudo** → `<saídas>/pilhas/<data>/`: `pilhas.xlsx` (fórmulas vivas; folha
+  dos contornos com E, N e cota), `pilhas_perfis.dxf` (perfis deitados), `pilhas_3d.dxf` (no sítio) e `pilhas_relatorio.html` (vista 3D do
+  ecrã, planta de cada pilha com os eixos e as faixas, perfil de cada coluna).
+- **Limites:** o eixo tem de começar e acabar no chão para o contorno sugerido; o chão debaixo da pilha não se vê, a base é
+  uma reta. Ensaiado com uma pilha simulada (área a menos de 2%), ainda não com uma nuvem real.
+
+### Fachadas e cortes verticais para o CAD (`corte.js`, `planta_nuvem.py`, `paredes_nuvem.py`)
+Na janela do **Perfil**, botão **Para o CAD…** (2.ª etapa das ortofotos vetorizadas):
+- **Fachada:** vista de frente, do lado de quem tem o A à esquerda (⇄ muda de lado); só conta a superfície mais próxima de
+  quem olha. As linhas são as arestas: onde a profundidade salta mais de 4 cm ou a fachada acaba (vãos, lajes, platibandas),
+  e só nas direções principais (as inclinadas só com 2 m ou mais). Camada `FACHADA`.
+- **Corte:** o que a fatia atravessa (paredes, pisos, tetos), com o mesmo detetor das paredes. Camada `CORTE`.
+- A largura do perfil é a profundidade; até 150 m de comprimento. Cor real, intensidade, profundidade ou preto sobre branco.
+- Sai para `<saídas>/plantas/<nome>/`, como as plantas. Fica **deitada no plano: X = distância desde A, Y = cota** (não são
+  coordenadas da obra); o DXF leva uma nota com A, B e a largura. No Gabinete aparece na lista, mas só se abre a pasta.
+- **Limites:** zonas ralas (platibandas vistas de baixo) ficam com falhas; os arcos (portas, janelas) só a partir de 25 cm de raio.
+
 ### Fila de processamento (`fila.py`; página inicial)
 - No painel "Processar nova nuvem": **"Juntar à fila"** (uma nuvem, com nome e opções próprios) e **"Escolher vários
   (fila)"** (várias nuvens de uma vez, em qualquer formato aceite; todos com o mesmo tipo, opções avançadas e destino; cada um com o nome do
@@ -1258,12 +1308,13 @@ baixo) com elementos em mm de papel: linhas e polígonos (cor, espessura, tracej
 
 ## A página Gabinete (`topo.html`; antes "Superfície")
 
-**Cinco grupos** na barra lateral (`topo_navegacao.js`), cada um com separadores por cima do painel:
+**Seis grupos** na barra lateral (`topo_navegacao.js`), cada um com separadores por cima do painel:
 
 | Grupo | Separadores | Ferramentas no mapa |
 |---|---|---|
 | **Dados** | Pontos · Grupos (só com projeto) | Navegar |
-| **Terreno** | Superfícies · Triangulação · Ver (curvas de nível, mostrar, ortofoto) | Triangulação: as de Edição (virar aresta, apagar, remover, forçar, editar ponto) |
+| **Terreno** | Superfícies · Triangulação · Ver (curvas de nível, mostrar) | Triangulação: as de Edição (virar aresta, apagar, remover, forçar, editar ponto) |
+| **Referências** | Referências (ortofoto do projeto, imagens, PDF, DXF, satélite, ortofoto da nuvem) | Navegar |
 | **Desenho** | CAD · Cotas · Parcelas | CAD: as do CAD · Cotas: as das cotas · Parcelas: ＋ Parcela, da polilinha, desenhar, desmembrar, unir, quadro de áreas |
 | **Análise** | Volumes (comparar, volumes, relatório) · Perfis | Perfis: as dos perfis (sem ativar o desenhar) |
 | **Obra** | Estradas · Rotundas · Ligações · Drenagem · Ajustes (um tipo de cada vez) | Navegar (a edição da estrada aberta é no mapa) |
@@ -1277,11 +1328,11 @@ baixo) com elementos em mm de papel: linhas e polígonos (cor, espessura, tracej
   direita, Navegar e **Coluna** (volta à coluna da esquerda, que também passou a ter ícones; "Ferramentas em cima"
   volta à fita; fica guardado neste computador). São os mesmos botões: cliques e atalhos não mudam; a tecla de cada
   ferramenta aparece pequena no canto do botão.
-- **Separadores em cima da fita** (`topo_separadores.js`, passo 1 da disposição tipo CAD): Pontos · Terreno · Desenho ·
+- **Separadores em cima da fita** (`topo_separadores.js`, passo 1 da disposição tipo CAD): Pontos · Terreno · Referências · Desenho ·
   Cotas · Parcelas · Análise · Obra; cada um abre o painel dele no trilho da direita e mostra a sua sub-barra. Pontos
   (Pontos, Grupos; Importar, Digitar, Exportar) e Obra (Estradas, Rotundas, Ligações, Drenagem, Ajustes) ganharam
-  sub-barra; Terreno e Análise levam também os painéis (Superfícies, Ver; Volumes, Perfis) e ações (Triangular,
-  Ortofoto; Polígono, Relatório). O separador acompanha o trilho e a linha de comando (L → Desenho, DI → Cotas). Só na
+  sub-barra; Terreno e Análise levam também os painéis (Superfícies, Ver; Volumes, Perfis) e ações (Triangular;
+  Polígono, Relatório); Referências tem Ficheiro, Ortofoto e Da nuvem. O separador acompanha o trilho e a linha de comando (L → Desenho, DI → Cotas). Só na
   fita; na coluna fica como antes. O separador **Vista** tem Ver tudo e mostra/esconde a coluna Objetos, o painel da
   direita, a linha de comando e volta à coluna.
 - **Coluna Objetos à esquerda** (`topo_objetos.js`, passo 2; Ctrl+Shift+O ou Vista → Objetos recolhe; fica lembrado):
@@ -1310,10 +1361,49 @@ baixo) com elementos em mm de papel: linhas e polígonos (cor, espessura, tracej
   "Edição" para a triangulação). O painel do separador fica entre as Propriedades e as Camadas; Vista → Painel
   recolhe e volta a abrir a coluna. Enquanto as Propriedades estão abertas, o painel do CAD deixa de repetir a linha,
   o texto, o bloco e a seleção múltipla. No modo coluna tudo fica como antes.
-- **Selecionar pontos no desenho** (`topo_pontos_selecao.js`; separador Pontos → secção Selecionar, ou os botões no
+- **Barra de cima e espaço do desenho:**
+  - à vista Início, Projeto, Visualizador, Gabinete e Layout; as outras páginas no menu **Mais ▾**, com alfinete para as
+    fixar (guardado neste computador, `vertice_fixas`); a página aberta aparece sempre;
+  - Desfazer, Refazer e Ver tudo na barra de cima (como no SIGEF, Layout e Voos); a linha de comando tem uma linha, com a
+    última resposta à direita, e clicar nela abre as 8 últimas; em ecrãs baixos ou estreitos a fita e as colunas encolhem;
+  - a instrução da ferramenta aparece só no rodapé (duas linhas pequenas, se não couber); os botões que já estão na fita
+    não se repetem no painel (classe `so-coluna`: só no modo coluna); as Camadas abrem sozinhas só no Desenho;
+  - **projeto vazio** (`topo_comecar.js`): Importar pontos, Digitar, Importar DXF e Tirar da nuvem no meio do desenho; na
+    página Projeto, o botão amarelo é o próximo passo possível;
+  - as cores escuras das camadas e etiquetas clareiam só no ecrã (`corClara` no `topo.html`); o DXF não muda;
+  - no SIGEF, a barra e a pesquisa ficam por cima do mapa, sem o tapar; o Visualizador abre com o pick desligado.
+- **Apagar, escrever e guardar, iguais em todo o programa** (`escolha.js`, `barra.js`):
+  - o que se desfaz apaga-se sem perguntar, com um aviso em baixo e o botão **Desfazer** (8 s; sai logo que se faça outra
+    coisa): pontos, parcelas, perfis, estradas, rotundas, ligações, drenagem, ajustes e referências do Gabinete; parcelas, notas
+    e servidões do SIGEF; pontos, lotes e pilhas do Visualizador. O que não se desfaz (superfícies, ficheiros, projetos, layouts,
+    pontos na página do Projeto) pergunta sempre e diz o que se perde;
+  - os nomes e valores escrevem-se numa janela do Vértice (Enter aceita, Esc cancela); o ponto novo pede número, descrição e
+    cota de uma vez; grupos, origens e eixos escolhem-se numa lista;
+  - Redes e Registo têm Desfazer e Refazer na barra de cima (Ctrl+Z e Ctrl+Y); nas Redes a fila é por rede e guarda só o que se
+    escreve (congelar e descongelar recomeçam-na); na Trajetória os botões valem para os pontos dela;
+  - nos Voos, o Delete apaga o voo escolhido; voos, blocos, pedidos e partes não perguntam (as pastas só mudam ao guardar);
+  - a secção tipo e a biblioteca de blocos perguntam antes de fechar com mudanças; apagar um voo da Fotogrametria e unir
+    parcelas fazem uma só pergunta, com um botão por ação, e Cancelar não faz nada;
+  - Registo sem nuvens e GNSS sem sessões dizem por onde começar; a Fotogrametria abre em Voos;
+  - os painéis da estrada, da rotunda e da ligação ficam entre a fita e o fundo e não têm botão Guardar (tudo se guarda sozinho);
+  - o estado ("Alterações por guardar", "Guardado às…") vê-se na barra de cima e **Ctrl+S** guarda em todas as páginas que guardam;
+  - a primeira superfície de um projeto novo chama-se "Superfície 1"; as que já existem não mudam.
+- **Seta (Selecionar), igual em todos os separadores** (`topo_seta.js`; no princípio da fita, com o filtro ao lado):
+  - todos os separadores abrem com a seta (o Terreno já não abre em "Virar aresta"); mudar de separador não larga a seleção;
+  - **filtro** Tudo / Pontos / Desenho / Cotas: um só, vale em todos os separadores, fica guardado neste computador;
+    mudá-lo larga o que deixa de fora; "Pontos" mostra os pontos, se estiverem escondidos;
+  - clique escolhe (desenho, depois cota, depois ponto); num sítio vazio, clique-clique = **retângulo**, carregar e
+    arrastar = **laço**; para a direita (azul) só o que está inteiro lá dentro, para a esquerda (verde tracejado) também
+    o cruzado; Shift junta, **Ctrl tira**; clicar duas vezes no mesmo sítio vazio limpa. O botão do meio e o direito
+    movem a vista (Navegar, N, move com o esquerdo);
+  - **Delete** apaga o que está escolhido em qualquer separador (com pontos à mistura pergunta uma vez por tudo; em
+    Parcelas, sem mais nada escolhido, a parcela; sem nada, diz porquê). Também o comando APAGAR (ERASE);
+  - **Esc**, uma coisa de cada vez: larga o que está em curso, volta à seta, limpa a seleção;
+  - Propriedades com tipos diferentes escolhidos: quantos de cada, "Só o desenho / as cotas / os pontos", Limpar e Apagar;
+  - o Ctrl + clique já não apaga um troço de linha: botão direito sobre ele › **Apagar este troço**.
+- **Selecionar pontos por áreas** (`topo_pontos_selecao.js`; separador Pontos → secção Selecionar, ou os botões no
   painel dos Pontos na disposição em coluna):
-  - **Selecionar:** clique num ponto; num sítio vazio, clique e clique outra vez = **retângulo**; carregar e arrastar =
-    **laço** (como nos CAD mais novos). **Polígono:** clicar os vértices, Enter ou duplo clique fecha (Backspace tira o
+  - **Polígono:** clicar os vértices, Enter ou duplo clique fecha (Backspace tira o
     último). **Dentro de linhas:** clique numa polilinha fechada do desenho (as áreas de um DXF importado); com
     polilinhas fechadas já selecionadas no Desenho usa-as logo (também o botão **Pontos dentro** nas Propriedades da
     polilinha ou da seleção múltipla);
@@ -1323,7 +1413,7 @@ baixo) com elementos em mm de papel: linhas e polígonos (cor, espessura, tracej
   - **Propriedades** de vários pontos: quantos, cotas mínima e máxima, extensão; Aproximar, **Inverter** (os outros
     pontos à vista), Limpar (Esc) e **Apagar** (ou Delete; pede confirmação). Para ficar só com o que está dentro de uma
     área: selecionar pela área → Inverter → Apagar. Um só ponto selecionado mostra as Propriedades do ponto;
-  - **Repor:** logo a seguir a apagar, Ctrl+Z (numa destas ferramentas) ou o botão "Repor N pontos apagados" do painel
+  - **Repor:** logo a seguir a apagar, Ctrl+Z (em qualquer separador; entra no Desfazer da página pela ordem das ações, e Ctrl+Y volta a apagar) ou o botão "Repor N pontos apagados" do painel
     volta a pôr os pontos tal como estavam (`/pontos/repor`; o `/pontos/apagar` devolve agora os registos apagados).
     O `pontos.json` também fica com o `.bak` de sempre;
   - a contagem dos Pontos na coluna Objetos passa a acompanhar as mudanças (importar, apagar).
@@ -1383,12 +1473,21 @@ baixo) com elementos em mm de papel: linhas e polígonos (cor, espessura, tracej
   - **Zoom anterior** (ZA, ZP): as vistas por onde se passou (as que ficaram paradas meio segundo), até 50;
   - **Vistas guardadas** (VISTA): nome, centro e escala, no projeto (`desenho.vistas`); no menu do Zoom, ir para uma
     ou apagá-la.
-- **Referências** (`topo_referencias.js` + `referencias.py`, fase 4; botão **Referências** na secção Vista), como as
+- **Referências** (`topo_referencias.js` + `referencias.py`, fase 4; separador **Referências**), como as
   XREF e as imagens raster do ZWCAD, **ligadas ao ficheiro original** (o projeto guarda o caminho, `desenho.referencias`):
+  - **uma só lista, "No desenho"**, pela ordem do desenho (o de cima tapa o de baixo): DXF, a ortofoto do projeto, as imagens e os
+    PDF (**▲ ▼** trocam a ordem) e o satélite. Em cada uma: mostrar, opacidade, enquadrar e Remover (o ficheiro fica). O mostrar e
+    a opacidade da ortofoto do projeto ficam lembrados neste computador, por projeto. Estão também na coluna Objetos. Antes, a
+    ortofoto e o satélite estavam em Terreno → Ver, e as referências numa janela solta;
+  - **Feitas da nuvem**: as ortofotos e as plantas geradas no projeto (lidas ao abrir o separador), com o tamanho em disco, para juntar ou importar.
+    **Apagar…** (com confirmação) manda para a Reciclagem do Windows só o que o Vértice gravou nessa pasta (imagens, `.tfw`, `.ovr`, `.vrt`,
+    DXF e ficha) e tira a imagem do desenho; se a pasta tiver outros ficheiros, fica. Se algum estiver aberto noutro programa, avisa e
+    continua na lista (`planta_nuvem.apagar`);
   - **imagens** (GeoTIFF, JPG/PNG/TIF com .jgw/.pgw/.tfw, JP2…): com georreferência ficam no sítio (noutro sistema são
     reprojetadas para o EPSG do projeto); sem ela aparecem à vista (80 % da largura) e colocam-se **por 2 pontos**
     (origem na imagem → destino com o snap do CAD, duas vezes: move, roda e põe à escala; Enter depois do 1.º par só
-    move). Pré-visualização até 4096 px de lado (para ortofotos grandes, a Ortofoto do Terreno continua a ser o caminho);
+    move). Ao longe mostra-se uma versão reduzida (4096 px de lado); **de perto lê-se do ficheiro só o bocado à vista, com a
+    resolução original** (imagens de 8 bits que não precisem de reprojeção). Uma imagem em blocos (`.vrt`) é uma só referência;
   - **PDF**: a página escolhida, à escala do papel (1:escala da Biblioteca) e depois colocada por 2 pontos. **Usa o módulo
     `pypdfium2`** (o GDAL do `nuvem` não lê PDF), instalado no `nuvem` e levado pelo `montar_portatil.bat`; numa
     instalação sem ele, avisa;
@@ -1401,14 +1500,15 @@ baixo) com elementos em mm de papel: linhas e polígonos (cor, espessura, tracej
   espelhar, offset, matriz, alinhar, copiar propriedades, apagar). Some ao afastar o cursor, com Esc ou ao clicar
   noutro sítio. **Novo e ligado por omissão**; desliga-se no botão **QUAD** da barra de estado.
 - Carregar no grupo aberto recolhe / abre o painel (como antes). O grupo e o separador de cada grupo lembram-se na sessão.
-- **Camada por cima do que existia:** os 11 painéis de sempre (e os seus botões, escondidos) continuam com os mesmos
+- **Camada por cima do que existia:** os painéis de sempre (e os seus botões, escondidos) continuam com os mesmos
   `data-aba`; abrir um painel por código (CAD, Cotas, menu Saídas, `Subabas.mostrar`) faz o grupo e o separador
   acompanharem (evento `subaba`). A Obra filtra com `OBRA.filtrar(tipo)` (`topo_obra.js`) e mostra/esconde as
   secções de drenagem e ajustes.
 - **Mudança de comportamento:** ao abrir uma superfície numa sessão nova, fica-se em Terreno · Superfícies com
   Navegar (antes ficava logo "Virar aresta"); para editar a triangulação, Terreno → Triangulação.
 
-- **Desfazer/refazer em tudo** (`topo_historico.js`): Ctrl+Z, e Ctrl+Y ou Ctrl+Shift+Z, pela ordem real das ações. Cobre superfície, CAD, parcelas, cotas, perfis, estradas, rotundas e ligações. A superfície desfaz-se mas não se refaz. Alterações da mesma parte em menos de 1 s contam como uma.
+- **Desfazer/refazer em tudo** (`topo_historico.js`): Ctrl+Z, e Ctrl+Y ou Ctrl+Shift+Z, pela ordem real das ações. Cobre superfície, pontos do projeto apagados (no mapa ou na lista), CAD, parcelas, cotas, perfis, estradas, rotundas e ligações. A superfície também se refaz (guarda-se o estado antes de desfazer; Triangular de novo limpa-lhe o histórico). Fora daqui: importar, digitar e editar pontos do projeto, e os grupos. Alterações da mesma parte em menos de 1 s contam como uma.
+- **Perguntas com botões** (`escolha.js`, `ESCOLHA(texto, botoes)`): apagar triângulos por polilinha (dentro / fora) e eixo de estrada por DXF (estrada nova / substituir); Cancelar e Esc nunca executam nada. **Triangular** sem superfície propõe criá-la com os pontos do projeto; **Nova superfície** já traz um nome livre.
 - **Teclas:** dentro de caixas de texto (incluindo as de várias linhas), as teclas são do texto. A **barra de espaço** termina o comando, repete o último e confirma (como no AutoCAD).
 - A barra de mensagens fica sempre numa linha (o mapa não "salta").
 
@@ -1429,11 +1529,59 @@ baixo) com elementos em mm de papel: linhas e polígonos (cor, espessura, tracej
   digitar, editar, apagar e exportar CSV são o **gestor comum de pontos** (`pontos_gestor.js`), o mesmo da página do Projeto.
   No modo **Simples**, etiquetas à escolha: número, cota e descrição; a opção "Etiquetas dos pontos" (Terreno → Ver)
   mostra as três em qualquer modo, também sem superfície.
-- **Satélite** (`topo_satelite.js`, Terreno → Ver → Satélite): imagens da Esri por baixo do desenho e da ortofoto,
+- **Ortofoto para o CAD** (`topo_orto_cad.js`, `orto_cad.py`; Referências → a ortofoto do projeto → **Para o CAD…**): o Civil 3D e o
+  ZWCAD não abrem BigTIFF, e gravar ECW exige licença. Sai para `<saídas>/ortofotos_cad/<nome>/` (nunca por cima):
+  **blocos JPEG** de 8000 px com `.jgw` e um DXF que os monta (camada ORTOFOTO, por omissão), ou **um só GeoTIFF** com
+  compressão JPEG e `.tfw`, sempre TIFF clássico (se passar dos 4 GB pára e propõe os blocos). Resolução original ou
+  mais leve; a ortofoto toda ou só a zona à vista. Fora da zona voada (alfa, máscara ou sem dados) fica branco, e os
+  blocos vazios não se gravam. Aceita RGB, cinzento, paleta e imagens rodadas (endireita-as); 16 bits recusa. As
+  coordenadas são as da ortofoto: não reprojeta. O original só se lê; se estiver só na nuvem (Synology, OneDrive…),
+  avisa e pergunta antes de a descarregar. Corre em segundo plano, com percentagem e Cancelar. Medido: 15 487 × 14 792 px
+  (650 MB) → 52 MB em 8 s. Por confirmar no Civil 3D/ZWCAD.
+- **Ortofoto da nuvem, com as linhas a sobressair** (`topo_orto_nuvem.js`, `orto_nuvem.py`, `linhas_terreno.py`; Referências
+  → **Da nuvem…**; 4.ª etapa das ortofotos vetorizadas). Escolhem-se as nuvens e a zona (à vista, retângulo ou
+  polilinha fechada do CAD); sai para `<saídas>/plantas/<nome>/` em segundo plano, com percentagem e Cancelar:
+  - **Imagem** vista de cima em cor real, cinzento ou relevo sombreado: GeoTIFF + `.tfw` em blocos de 8000 px e um DXF que os
+    monta. Píxel automático (pela densidade) ou de 1 a 20 cm. **Só o chão** tira árvores, cabos, viaturas e edifícios.
+  - **Píxel** de 2 mm a 50 cm; com ele escolhido, a janela diz logo quantos píxeis e blocos saem. Se for mais fino do que 0,6 × a
+    distância média entre pontos, avisa que não traz mais detalhe. O automático continua a escolher de 2 cm para cima;
+  - **Densidade vertical** (outra opção de imagem, como no PointCab): em cada píxel conta quantas fatias de 10 cm de altura têm
+    pontos, e quanto mais, mais escuro (3 m ou mais dá preto). Mostra o que está por baixo dos telhados: paredes, pilares e
+    postes saem escuros, chão e lajes claros. Contam-se fatias, e não pontos, para uma parede não escurecer só por estar mais
+    perto do scanner. O tom diz a altura com pontos, não a cota. Sem realce nem "só o chão", que são do que se vê de cima. As
+    paredes que se veem aqui podem sair em linhas (ver "Desenhar as paredes").
+  - **Desenhar as paredes** (opcional, com qualquer imagem): linhas na camada `NUVEM_PAREDES` do que sobe a pique (1,5 m ou mais, ou
+    a altura que se der), mesmo debaixo dos telhados: paredes, muros altos e pilares (tubos e pilares redondos em arcos e
+    círculos), com a cota do chão ao pé. Usa o detetor das plantas de edifícios no eixo mais denso de cada parede. Nada distingue
+    uma parede de um contentor, um camião, uma pilha ou um passadiço: são para rever. Numa nuvem de drone só saem
+    as fachadas que ele apanhou. Para uma planta a uma altura certa, o corte horizontal continua a ser o melhor.
+  - **Realce** (opcional: sem, suave, forte): sombreado de várias direções e traço escuro onde o declive muda (lancis, muros,
+    degraus, taludes, beirados e cumeeiras). Está na própria imagem: não há nada para limpar. Cada aresta é um
+    traço contínuo de uns 6 cm (nunca menos de 1,6 píxeis), só com 1 m ou mais.
+  - **Linhas** (opcional, desligadas por omissão), no mesmo DXF, em 3D: `NUVEM_ARESTA_CIMA`, `NUVEM_ARESTA_BAIXO` e
+    `NUVEM_EDIFICIOS` (contorno dos telhados, com a cota do chão). Sensibilidade e comprimento mínimo à escolha. Entram no
+    Gabinete pela importação de DXF; as arestas podem servir de linhas de quebra, mas nada é aplicado sozinho.
+  - Como se acham: grelha do chão (classe 2) com a célula pela densidade (5 a 25 cm), cristas da mudança de declive seguidas em
+    linhas e afinadas no perfil através da aresta. Os troços direitos com 1,5 m ou mais passam a retas ajustadas (mexem no
+    máximo uns 15 cm, ou uma célula); as curvas ficam como estão. Numa face vertical, a de cima e a de baixo ficam quase juntas, ao meio da
+    face. Num terreno de ensaio com 400 pontos/m²: lancil de 12 cm a cerca de 2 cm em planta e menos de 1 cm em cota; cantos
+    do telhado a 5 cm. O contorno encosta-se à beira do telhado: onde a altura cai a metade.
+  - **Limites:** é para rever: vegetação, entulho, viaturas e pilhas de madeira também dão linhas, e uma copa lisa pode passar
+    por edifício. Com drone, os lancis baixos podem escapar (com 60 pontos/m² o lancil de ensaio não saiu). Mudanças só de cor
+    (pintura, asfalto/relva ao mesmo nível) não se detetam. Sem chão classificado, as linhas saem pior e os edifícios podem
+    não sair. Os contornos dos edifícios
+    numa zona por ladrilhos saem de uma grelha mais grossa, por isso com um pouco menos de precisão.
+  - **Zonas grandes:** o realce, as arestas e as paredes fazem-se por ladrilhos com folga, e as linhas cortadas cosem-se nas juntas:
+    a zona sai inteira, sem emendas. O máximo passa a 600 milhões de células (cerca de 1,2 km de lado numa nuvem densa) e 400
+    blocos de imagem; antes de gravar vê se há espaço no disco. As imagens grandes levam versões reduzidas ao lado (`.ovr`),
+    que servem ao Gabinete; o CAD não precisa delas.
+- **Satélite** (`topo_satelite.js`, Referências → Satélite): imagens da Esri por baixo do desenho e da ortofoto,
   postas no sistema do projeto com os polinómios de `/api/plano/geo`; ligar e opacidade (guardados neste computador).
   Precisa de internet; serve para conferir, não para medir.
 - **Gestores comuns:** `pontos_gestor.js` (Projeto e Gabinete) e `grupos_gestor.js` (Projeto, Gabinete e Visualizador):
-  a mesma lista, procura, importação e editor de grupos em todo o lado. No Projeto, os grupos não têm a caixa "mostrar"
+  a mesma lista, procura, importação e editor de grupos em todo o lado. No Visualizador (e no Registo) a caixa de cada grupo quer dizer
+  "à vista": desmarcar esconde os pontos dele na nuvem, no perfil e no corte horizontal, e ◉ mostra só esse grupo. Na planta do
+  Gabinete é igual (a escolha é guardada à parte da do Visualizador). No Projeto, os grupos não têm a caixa "mostrar"
   (não há mapa: `ativos()` é opcional no gestor). A verificação dos pontos cria grupos e o gestor recarrega. O
   Visualizador mantém a sua lista de pontos (`picker.js`), porque é a do picar em 3D (seleção, lotes, renumerar).
 - **Grupos:** estilos de ponto e de etiqueta e camada por grupo, comparação de pontos com uma superfície (relatório HTML, CSV com `;` e ponto decimal, e DXF).
@@ -1490,16 +1638,9 @@ baixo) com elementos em mm de papel: linhas e polígonos (cor, espessura, tracej
     projeto para outro (com as camadas e os blocos que faltarem);
   - **grips:** o ponto de inserção de um texto ou bloco selecionado (quadrado azul) arrasta-se com snap; **Troço em
     arco** no botão direito de uma linha selecionada (clique num ponto por onde o arco passa).
-- **Edição:** arrastar vértices e os "+" (acrescentar vértice), Delete num vértice, **Ctrl + clique** apaga um troço, tabela de vértices (E, N, Z), inverter, explodir, Shift + clique para seleção múltipla.
-- **Janela, cruzamento e laço** (Selecionar, como nos CAD): num sítio vazio, clique-clique = **janela** — para a direita
-  (azul) só os objetos inteiros lá dentro, para a esquerda (verde tracejado) também os que tocam; carregar e arrastar =
-  **laço**, que é janela ou cruzamento conforme comece para a direita ou para a esquerda. Shift junta à seleção; clicar
-  duas vezes no mesmo sítio vazio tira a seleção; Esc cancela. Contam as linhas, os blocos (as linhas deles) e os
-  textos (a caixa), só das camadas visíveis. Clicar num objeto ou num ponto do projeto faz o mesmo de antes.
-  **Mudança:** no Selecionar o botão esquerdo já não move a vista (o do meio e o direito movem; Navegar continua a
-  mover com o esquerdo); um clique no vazio começa a janela em vez de tirar logo a seleção.
-  Fora das ferramentas do Desenho (Navegar, seleção de pontos...), o Esc também tira a seleção do Desenho quando não
-  há mais nada para cancelar.
+- **Edição:** arrastar vértices e os "+" (acrescentar vértice), Delete num vértice, botão direito num troço › **Apagar este troço**, tabela de vértices (E, N, Z), inverter, explodir, Shift + clique para seleção múltipla.
+- **Retângulo e laço**: os da seta comum (ver "Seta (Selecionar), igual em todos os separadores"). Contam as linhas, os
+  blocos (as linhas deles) e os textos (a caixa), só das camadas visíveis.
 - **Snaps:** ponto, extremidade/vértice, meio, interseção, perpendicular, mais próximo. A cota vem do ponto ou é interpolada.
 - **Camadas** com cor, tipo de linha, **espessura** (0,09 a 2 mm; sai no DXF como *lineweight* da camada) e **Q** (linha de quebra).
   **ESP** na barra de estado mostra as espessuras no ecrã (as camadas sem espessura mostram 0,25 mm); sem ESP, as

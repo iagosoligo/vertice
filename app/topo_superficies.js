@@ -285,8 +285,10 @@
   function formNova() {
     const grupos = (typeof GRUPOS !== "undefined" && GRUPOS) || [];
     const kps = window.__kpsSup || [];
+    let n = 1; const nomes = new Set(lista.map((s) => String(s.nome).toLowerCase()));   // um nome livre, para não ser preciso inventar
+    while (nomes.has(IDIOMA.t("Superfície {n}", { n }).toLowerCase())) n++;
     return `<div class="nova">
-      <label style="margin:0">${IDIOMA.t("Nome")}<input type="text" id="sn-nome" placeholder="${IDIOMA.t("ex.: Levantamento de março, Plataforma")}"></label>
+      <label style="margin:0">${IDIOMA.t("Nome")}<input type="text" id="sn-nome" value="${escapar(IDIOMA.t("Superfície {n}", { n }))}" placeholder="${IDIOMA.t("ex.: Levantamento de março, Plataforma")}"></label>
       <label style="margin:0">${IDIOMA.t("Dados")}<select id="sn-fonte">
         <option value="todos">${IDIOMA.t("Todos os pontos do projeto")}</option>
         ${grupos.map((g) => `<option value="grupo:${escapar(g.id)}">${IDIOMA.t("Grupo: {nome} ({numeros})", { nome: escapar(g.nome), numeros: fmt(g.numeros.length) })}</option>`).join("")}
@@ -311,7 +313,7 @@
         if (sups.includes(edicao) && typeof temporizador !== "undefined" && temporizador) await gravarAgora();
         const r = await pedir("/api/topo/landxml-exportar", { ...CTX, sups, alinhamentos });
         lxAberto = false; painel();
-        mensagem(IDIOMA.t("Gravado {arquivo}: {superficies} superfície(s) e {alinhamentos} alinhamento(s). Use \"Abrir pasta\".", { arquivo: r.arquivo, superficies: r.superficies, alinhamentos: r.alinhamentos }));
+        mensagem(IDIOMA.t("Guardado {arquivo}: {superficies} superfície(s) e {alinhamentos} alinhamento(s). Use \"Abrir pasta\".", { arquivo: r.arquivo, superficies: r.superficies, alinhamentos: r.alinhamentos }));
       } catch (e) { mensagem(IDIOMA.t("Não foi possível exportar: ") + e.message, "erro"); }
     };
     const nova = $("#sup-nova");
@@ -319,13 +321,13 @@
       criar = true;
       try { window.__kpsSup = await pedir("/api/topo/keypoints" + QS); } catch (e) { window.__kpsSup = []; }
       if (typeof gruposDoProjeto === "function") await gruposDoProjeto();
-      painel(); $("#sn-nome")?.focus();
+      painel(); $("#sn-nome")?.select();
     };
     const c = $("#sn-cancelar"); if (c) c.onclick = () => { criar = false; painel(); };
     const cr = $("#sn-criar");
     if (cr) cr.onclick = async () => {
       const nome = $("#sn-nome").value.trim(), fonte = $("#sn-fonte").value;
-      if (!nome) { $("#sn-nome").focus(); return; }
+      if (!nome) { $("#sn-nome").focus(); mensagem(IDIOMA.t("Escreva um nome para a superfície."), true); return; }
       try {
         if (fonte === "copia" && typeof temporizador !== "undefined" && temporizador) await gravarAgora();
         const r = await pedir("/api/topo/sups/nova", { projeto: CTX.projeto, nome, ...(fonte === "copia" ? { copiar: edicao } : {}) });
@@ -421,7 +423,7 @@
     catch (e) {   // nunca fica "a carregar" para sempre: diz o que aconteceu
       const c = $("#sups-painel");
       if (c) c.innerHTML = `<p class="nota" style="color:#ff8a8a">${IDIOMA.t("Não foi possível ler as superfícies do projeto: {message}.", { message: escapar(e.message) })}</p>
-        <p class="nota">${IDIOMA.t("Se acabou de atualizar o programa, confirme que todos os ficheiros do zip ficaram na pasta app (em especial servidor.py) e reabra-o.")}</p>`;
+        <p class="nota">${IDIOMA.t("Se acabou de atualizar o programa, feche-o e volte a abri-lo. Se continuar, instale a atualização outra vez.")}</p>`;
       return;
     }
     aplicarEstiloEdicao(); painel(); preencherBase();

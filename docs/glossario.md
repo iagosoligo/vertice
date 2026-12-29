@@ -24,9 +24,9 @@ nomes próprios (Vértice, Potree, SIGEF, RBMC, ReNEP, ZWCAD...) sem tradução.
 | separador | aba | tab | pestaña |
 | ficheiro / arquivo | arquivo | file | archivo |
 | pasta | pasta | folder | carpeta |
-| gravar | salvar | save | guardar |
+| guardar (nunca "gravar", salvo o aparelho que gravou) | salvar | save | guardar |
 | abrir | abrir | open | abrir |
-| apagar | excluir | delete | eliminar |
+| apagar (deixa de existir) | excluir | delete | eliminar |
 | por defeito | padrão | default | predeterminado |
 | ecrã | tela | screen | pantalla |
 | utilizador | usuário | user | usuario |
@@ -134,8 +134,8 @@ memorial, plantas, rascunhos das respostas às notas, exemplos dos campos) ficam
 | desmembrar | desmembrar | split | segregar |
 | linha de quebra | linha de quebra | breakline | línea de rotura |
 | apagar | excluir | delete | eliminar |
-| gravar / guardar | salvar | save | guardar |
-| tirar | retirar | remove | quitar |
+| tirar (sai da lista ou do desenho, mas continua a existir) | remover, retirar | remove | quitar |
+| acrescentar (entra na lista; "juntar" só para unir linhas e somar à seleção) | adicionar | add | añadir |
 | rodar | girar | rotate | girar |
 | ficheiro | arquivo | file | archivo |
 | separador (da interface) | aba | tab | pestaña |

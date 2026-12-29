@@ -155,7 +155,7 @@ def _gravar_nuvem(tarefa, origem, destino, m, forcar_untwine=False):
         raise RuntimeError(idioma.t("A nuvem não cabe na memória e o untwine não foi encontrado no Python do programa."))
     tmp_copc = destino.with_name(destino.name.replace(".copc.laz", ".tmp.copc.laz"))
     if not usar_untwine:
-        tarefa["etapa"] = idioma.t("A transformar e a gravar a nuvem…")
+        tarefa["etapa"] = idioma.t("A transformar e a guardar a nuvem…")
         escritor = {"type": "writers.copc", "filename": str(tmp_copc), "scale_x": escala, "scale_y": escala,
                     "scale_z": escala, "extra_dims": "all"}
         pdal.Pipeline(json.dumps([{"type": "readers.copc", "filename": str(origem)}, transf, escritor])).execute()
@@ -182,7 +182,7 @@ def _gravar_nuvem(tarefa, origem, destino, m, forcar_untwine=False):
         finally:
             shutil.rmtree(pasta_tmp, ignore_errors=True)
     if not tmp_copc.is_file():
-        raise RuntimeError(idioma.t("A nuvem nova não foi gravada."))
+        raise RuntimeError(idioma.t("A nuvem nova não foi guardada."))
     tmp_copc.replace(destino)
 
 
@@ -224,7 +224,7 @@ def aplicar(pedido):
         return 404, {"erro": idioma.t("A nuvem {nuvem} não foi encontrada.", nuvem=nuvem)}
     m = _matriz_valida(pedido.get("matriz"))
     if m is None:
-        return 400, {"erro": idioma.t("A transformação não é rígida (rotação + translação); nada foi gravado.")}
+        return 400, {"erro": idioma.t("A transformação não é rígida (rotação + translação); nada foi guardado.")}
     novo = nome_livre(origem, pedido.get("nome"))
     destino = origem.parent / novo
     if destino.exists() or projeto_dados.resolver_dado(novo).exists():

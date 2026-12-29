@@ -11,6 +11,9 @@ puts the visible clouds into a new group; you can also drag clouds and groups in
 up: first the blocks of scans, then the group that joins them and, finally, the georeferencing. The **anchor** (⚓)
 stays fixed in the internal methods.
 
+**Undo** and **Redo** are at the top (Ctrl+Z and Ctrl+Y); in Trajectory they cover its points. Picking starts switched off: press P
+to switch it on.
+
 ## Registering a group
 
 Choose the method and press **Register**. Only what is inside the group moves.

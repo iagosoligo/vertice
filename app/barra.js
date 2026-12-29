@@ -5,6 +5,8 @@
 // O projeto (ou a nuvem) aberto passa de página para página: vem do endereço (?projeto= / ?nuvem=) e, nas páginas
 // que não o têm (Início, Voos, Biblioteca), lembra-se o último desta sessão. O que não se pode abrir sem projeto
 // fica cinzento, com a explicação, em vez de desaparecer.
+// À vista ficam as páginas de todos os dias (SEMPRE), as fixadas (📌, guardadas neste computador) e a que está aberta;
+// as outras vivem no menu "Mais".
 (function () {
   "use strict";
   const t = window.IDIOMA ? IDIOMA.t   // idioma.js (a página carrega-o no <head>); sem ele, a origem
@@ -50,6 +52,34 @@
     else { el.classList.add("desligado"); el.setAttribute("aria-disabled", "true"); el.title = FALTA[a.precisa] + ". " + a.dica; }
     nav.appendChild(el);
   }
+  /* ---- o menu "Mais": as páginas que não estão sempre à vista; o alfinete fixa-as na barra */
+  const SEMPRE = ["aba-inicio", "aba-projeto", "aba-visualizador", "aba-superficie", "aba-layout"], CHAVE_FIXAS = "vertice_fixas";
+  let fixas = []; try { fixas = JSON.parse(localStorage.getItem(CHAVE_FIXAS) || "[]"); if (!Array.isArray(fixas)) fixas = []; } catch (e) { /* nada */ }
+  const links = [...nav.children], outras = links.filter((el) => !SEMPRE.includes(el.id));
+  const mais = document.createElement("div"); mais.className = "abas-mais";
+  mais.innerHTML = `<button type="button" id="abas-mais" aria-haspopup="true" aria-expanded="false" title="${t("As outras páginas; o alfinete fixa-as na barra")}">${t("Mais")} ▾</button><div class="abas-menu" hidden></div>`;
+  const btMais = mais.firstChild, menu = mais.lastChild;
+  const naBarra = (el) => SEMPRE.includes(el.id) || fixas.includes(el.id) || el.getAttribute("aria-current") === "page";
+  function arrumar() {
+    menu.replaceChildren();
+    for (const el of links) if (naBarra(el)) nav.appendChild(el);
+    nav.appendChild(mais);
+    for (const el of outras) {
+      const lin = document.createElement("div"); lin.className = "abas-lin"; if (el.dataset.modulo) lin.dataset.modulo = el.dataset.modulo;
+      let a = el;
+      if (naBarra(el)) { a = el.cloneNode(true); a.removeAttribute("id"); a.removeAttribute("aria-current"); }   // já está na barra: aqui fica uma cópia, para se poder soltar
+      const fixa = fixas.includes(el.id), pin = document.createElement("button");
+      pin.type = "button"; pin.className = "abas-pin"; pin.dataset.fixar = el.id; pin.setAttribute("aria-pressed", String(fixa)); pin.textContent = "📌";
+      pin.title = fixa ? t("Tirar da barra") : t("Fixar na barra"); pin.setAttribute("aria-label", `${pin.title}: ${el.textContent}`);
+      pin.onclick = () => { fixas = fixa ? fixas.filter((x) => x !== el.id) : [...fixas, el.id]; try { localStorage.setItem(CHAVE_FIXAS, JSON.stringify(fixas)); } catch (e) { /* nada */ } arrumar(); };
+      lin.append(a, pin); menu.appendChild(lin);
+    }
+  }
+  const abrirMais = (sim) => { menu.hidden = !sim; btMais.setAttribute("aria-expanded", String(sim)); };
+  btMais.onclick = () => abrirMais(menu.hidden);
+  document.addEventListener("pointerdown", (e) => { if (!menu.hidden && !mais.contains(e.target)) abrirMais(false); }, true);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) { e.stopImmediatePropagation(); abrirMais(false); btMais.focus(); } }, true);
+  arrumar();
   // botão "?" à direita dos separadores: abre o manual no capítulo desta página (manual/capitulos.json)
   if (!document.getElementById("manual-abrir")) {
     const ajuda = document.createElement("a");
@@ -96,6 +126,23 @@
     cabeca.style.minHeight = getComputedStyle(raiz).getPropertyValue("--altura-barra").trim() || "48px";
     new ResizeObserver(() => raiz.style.setProperty("--altura-barra", Math.ceil(cabeca.getBoundingClientRect().height) + "px")).observe(cabeca);
   }
+
+  /* ---- guardar: igual em todas as páginas. As que têm botão (#btn-gravar, #btn-guardar) guardam por ele; as que guardam
+     sozinhas podem dizer o estado (ESTADO_GUARDAR) e guardar já o que está à espera (window.guardarPagina). */
+  window.ESTADO_GUARDAR = (estado) => {
+    let e = document.getElementById("estado-gravar");
+    if (!e) { const c = cabeca?.querySelector(".acoes"); if (!c) return; e = document.createElement("span"); e.id = "estado-gravar"; e.className = "estado-auto"; c.prepend(e); }
+    e.textContent = estado === "feito" ? t("Guardado às {hora}", { hora: new Date().toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" }) }) : estado === "erro" ? t("Não foi guardado") : t("Alterações por guardar");
+    e.classList.toggle("erro", estado === "erro");
+  };
+  window.addEventListener("keydown", (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "s") return;
+    e.preventDefault(); e.stopImmediatePropagation();   // nunca o "guardar página" do browser
+    if (document.querySelector("dialog[open]")) return;
+    const el = document.activeElement; if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) { el.blur(); el.focus(); }   // o que se está a escrever também conta
+    const b = document.getElementById("btn-gravar") || document.getElementById("btn-guardar");
+    if (b) { if (!b.disabled) b.click(); } else window.guardarPagina?.();
+  }, true);
 
   // o botão ⚙ das configurações dos relatórios (profissional e empresa), igual em todas as páginas
   if (!document.querySelector('script[src="/app/perfil.js"]')) {

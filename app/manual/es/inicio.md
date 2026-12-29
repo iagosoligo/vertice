@@ -4,6 +4,9 @@ Inicio es la primera página de Vértice. Aquí están los **proyectos** (una ob
 y las **nubes de puntos** ya procesadas. Las pestañas de arriba llevan al resto del programa; las que necesitan un
 proyecto quedan en gris hasta que abra uno.
 
+A la vista quedan las páginas de todos los días; las demás están en el menú **Más**. La chincheta de cada una la fija en
+la barra.
+
 ## Crear un proyecto
 
 1. Pulse **Nuevo proyecto**.

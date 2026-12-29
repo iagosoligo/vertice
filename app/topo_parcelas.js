@@ -126,7 +126,7 @@
     if (S.ferr !== "cad:parcela-desenhar" || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) return;
     if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ev.stopImmediatePropagation(); acabarDesenho(); }
     else if (ev.key === "Backspace" && desenho?.length) { ev.preventDefault(); ev.stopImmediatePropagation(); desenho.pop(); desenharLeve(); }
-    else if (ev.key === "Escape") { ev.stopImmediatePropagation(); desenho = null; ferramenta("mover"); }
+    else if (ev.key === "Escape") { ev.stopImmediatePropagation(); desenho = null; ferramenta("cad:selecionar"); }
   }, true);
   const sobre2 = window.desenharAnaliseSobre;
   window.desenharAnaliseSobre = (...a) => {
@@ -271,12 +271,12 @@
   }
   function ligar() {
     const $c = (s) => caixa.querySelector(s), porId = (id) => parcelas.find((p) => p.id === id);
-    $c("#pc-ferr").onclick = () => ferramenta(S.ferr === "cad:parcela" ? "mover" : "cad:parcela");
-    $c("#pc-linha").onclick = () => ferramenta(S.ferr === "cad:parcela-linha" ? "mover" : "cad:parcela-linha");
-    $c("#pc-desenhar").onclick = () => { desenho = null; ferramenta(S.ferr === "cad:parcela-desenhar" ? "mover" : "cad:parcela-desenhar"); };
+    $c("#pc-ferr").onclick = () => ferramenta(S.ferr === "cad:parcela" ? "cad:selecionar" : "cad:parcela");
+    $c("#pc-linha").onclick = () => ferramenta(S.ferr === "cad:parcela-linha" ? "cad:selecionar" : "cad:parcela-linha");
+    $c("#pc-desenhar").onclick = () => { desenho = null; ferramenta(S.ferr === "cad:parcela-desenhar" ? "cad:selecionar" : "cad:parcela-desenhar"); };
     $c("#pc-csv").onclick = csv;
-    $c("#pc-desmembrar").onclick = () => ferramenta(S.ferr === "cad:desmembrar" ? "mover" : "cad:desmembrar");
-    $c("#pc-unir").onclick = () => ferramenta(S.ferr === "cad:unir" ? "mover" : "cad:unir");
+    $c("#pc-desmembrar").onclick = () => ferramenta(S.ferr === "cad:desmembrar" ? "cad:selecionar" : "cad:desmembrar");
+    $c("#pc-unir").onclick = () => ferramenta(S.ferr === "cad:unir" ? "cad:selecionar" : "cad:unir");
     $c("#pc-mostrar").onchange = (e) => { opc.mostrar = e.target.checked; gravar(); };
     caixa.querySelectorAll("[data-campo]").forEach((x) => x.onchange = () => { opc.campos[x.dataset.campo] = x.checked; gravar(); });
     $c("#pc-un").onchange = (e) => { opc.unidade = e.target.value; gravar(); };
@@ -293,8 +293,8 @@
     });
     caixa.querySelectorAll("[data-ed]").forEach((b) => b.onclick = () => { editar = editar === b.dataset.ed ? null : b.dataset.ed; sel = b.dataset.ed; painel(); desenhar(); });
     caixa.querySelectorAll("[data-del]").forEach((b) => b.onclick = () => {
-      const p = porId(b.dataset.del); if (!confirm(IDIOMA.t("Apagar a parcela “{nome}”? As linhas do CAD ficam.", { nome: p.nome }))) return;
-      parcelas = parcelas.filter((q) => q !== p); if (sel === p.id) sel = null; gravar();
+      const p = porId(b.dataset.del); if (!p) return;
+      apagarParcela(p);
     });
     const ok = $c("#pe-ok");
     if (ok) {
@@ -326,7 +326,7 @@
     if (f === "cad:parcela-desenhar") mensagem(IDIOMA.t("Desenhar parcela: clique os vértices; Enter, espaço ou duplo clique termina; Backspace tira o último; Esc cancela.")); painel(); };
   const anteriorTecla = window.teclaAnalise;
   window.teclaAnalise = (f, e) => {
-    if (f === "cad:parcela" && e.key === "Escape") { ferramenta("mover"); return true; }
+    if (f === "cad:parcela" && e.key === "Escape") { ferramenta("cad:selecionar"); return true; }
     if (f === "cad:parcela" && e.key === "Delete" && sel) { parcelas = parcelas.filter((p) => p.id !== sel); sel = null; gravar(); return true; }
     return anteriorTecla ? anteriorTecla(f, e) : false;
   };
@@ -354,6 +354,9 @@
     recalcular(); sel = null; editar = null; painel();
   };
   // desfazer/refazer: só o que o utilizador define (o contorno volta a encontrar-se a partir das linhas)
+  function apagarParcela(p) {
+    window.HISTORICO.apagar(IDIOMA.t("Parcela “{nome}” apagada; as linhas do CAD ficam.", { nome: p.nome }), () => { parcelas = parcelas.filter((q) => q !== p); if (sel === p.id) sel = null; gravar(); desenhar(); });
+  }
   window.PARCELAS = {
     // menu do botão direito: parcela ligada a uma polilinha fechada do CAD (como "Escolher polilinha")
     daLinha: (l) => { const ja = parcelas.find((p) => p.linha === l.id); if (ja) { sel = ja.id; painel(); desenhar(); mensagem(IDIOMA.t("Essa polilinha já é a “{nome}”.", { nome: ja.nome })); return ja; }
@@ -364,6 +367,7 @@
       parcelas = structuredClone(v.parcelas).map((p) => ({ ...p, pts: pts.get(p.id) || null })); recalcular(); sel = null; editar = null; painel(); desenhar(); },
     // para topo_divisao.js (desmembrar e unir): a escolhida, nova parcela (sem a pôr na lista), juntar/tirar e voltar a calcular
     selecionada: () => parcelas.find((p) => p.id === sel) || null,
+    apagarSelecionada: () => { const p = parcelas.find((q) => q.id === sel); if (p) apagarParcela(p); },
     selecionar: (id) => { sel = id; editar = null; painel(); desenhar(); },
     nova: (extra) => { let n = parcelas.length + 1; while (parcelas.some((p) => p.nome === IDIOMA.t("Parcela {n}", { n }))) n++;
       return { id: "pc" + Date.now().toString(36) + Math.random().toString(36).slice(2, 4), nome: IDIOMA.t("Parcela {n}", { n }), ilhas: [], descontar: [], anotacao: "",

@@ -29,6 +29,7 @@ import json
 import os
 import re
 import shutil
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -59,18 +60,34 @@ def agora():
 
 
 def _ler_json(arq, padrao):
-    try:
-        return json.loads(Path(arq).read_text("utf-8"))
-    except (OSError, ValueError):
-        return padrao
+    for vez in range(20):
+        try:
+            return json.loads(Path(arq).read_text("utf-8"))
+        except PermissionError:   # no Windows, no instante em que outro pedido troca o ficheiro: não é "vazio"
+            if vez < 19:
+                time.sleep(0.025)
+        except (OSError, ValueError):
+            return padrao
+    return padrao
 
 
 def _gravar_json(arq: Path, dados):
     __import__("copias").antes_de_gravar(arq)   # cópia de segurança automática do projeto (copias.py)
     arq.parent.mkdir(parents=True, exist_ok=True)
-    tmp = arq.with_name(arq.name + ".tmp")
-    tmp.write_text(json.dumps(dados, ensure_ascii=False, indent=2), "utf-8")
-    os.replace(tmp, arq)
+    # temporário próprio de cada pedido: dois ao mesmo tempo (ao abrir a página) não se atropelam
+    tmp = arq.with_name(f"{arq.name}.{threading.get_ident()}.tmp")
+    try:
+        tmp.write_text(json.dumps(dados, ensure_ascii=False, indent=2), "utf-8")
+        for vez in range(20):
+            try:
+                os.replace(tmp, arq)
+                return
+            except PermissionError:   # no Windows, enquanto outro pedido (ou o antivírus) lê o ficheiro
+                if vez == 19:
+                    raise
+                time.sleep(0.025)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------- caminhos
@@ -435,7 +452,7 @@ def remover_fonte(pid, fonte: str) -> tuple[int, dict]:
     if not existe(pid):
         return 404, {"erro": idioma.t("Projeto não encontrado.")}
     if not str(fonte).startswith("csv:"):
-        return 400, {"erro": idioma.t("Só se podem remover pontos importados.")}
+        return 400, {"erro": idioma.t("Só se podem apagar pontos importados.")}
     d = ler_pontos(pid)
     antes = len(d["pontos"])
     d["pontos"] = [p for p in d["pontos"] if p.get("fonte") != fonte]
@@ -620,7 +637,7 @@ def migrar_superficies(pid):
             _gravar_json(arq_obra(pid), obra)
         _gravar_json(arq_sup(pid, "terreno"), d)
         os.replace(antiga, antiga.with_name("superficie.antiga.json"))
-        indice = {"superficies": [{"id": "terreno", "nome": "Terreno", "estilo": {}, "visivel": True}],
+        indice = {"superficies": [{"id": "terreno", "nome": idioma.t("Superfície {n}", n=1), "estilo": {}, "visivel": True}],
                   "edicao": "terreno", "terreno": "terreno"}
     _gravar_json(_arq_indice(pid), indice)
 
@@ -643,7 +660,7 @@ def gravar_indice_sups(pid, d: dict):
 
 
 def sup_em_edicao(pid, pedida=None) -> str:
-    """Superfície a abrir no editor. Pedida e válida: passa a ser a de edição. Sem nenhuma: cria "Terreno"."""
+    """Superfície a abrir no editor. Pedida e válida: passa a ser a de edição. Sem nenhuma: cria a "Superfície 1"."""
     d = ler_indice_sups(pid)
     ids = [s["id"] for s in d["superficies"]]
     if pedida and pedida in ids:
@@ -652,7 +669,7 @@ def sup_em_edicao(pid, pedida=None) -> str:
             gravar_indice_sups(pid, d)
         return pedida
     if not ids:
-        d["superficies"] = [{"id": "terreno", "nome": "Terreno", "estilo": {}, "visivel": True}]
+        d["superficies"] = [{"id": "terreno", "nome": idioma.t("Superfície {n}", n=1), "estilo": {}, "visivel": True}]
         d["edicao"] = d["terreno"] = "terreno"
         gravar_indice_sups(pid, d)
         return "terreno"

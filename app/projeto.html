@@ -135,6 +135,7 @@
   <nav class="abas" aria-label="Separadores"><!-- os separadores vêm do barra.js, iguais em todas as páginas --></nav>
 </header>
 <script src="/app/barra.js"></script>
+<script src="/app/escolha.js"></script>
 <script src="/app/sistemas_coord.js"></script>
 
 <div class="cabecalho">
@@ -147,7 +148,8 @@
       <div class="acoes-pagina">
         <a class="botao" id="ir-foto" href="#" title="Fotos de drone: pontos de apoio, ODM, nuvem e ortofoto">Fotogrametria</a>
         <a class="botao" id="ir-superficie" href="#">Abrir no Gabinete</a>
-        <a class="botao principal" id="ir-visualizador" href="#">Abrir no visualizador</a>
+        <button id="ir-importar" hidden>Importar pontos</button>
+        <a class="botao" id="ir-visualizador" href="#">Abrir no visualizador</a>
       </div>
     </div>
     <div class="subabas" role="tablist" data-subabas="projeto" aria-label="Partes do projeto">
@@ -344,6 +346,10 @@ function desenhar() {
   $("#btn-saidas-dentro").hidden = dentro;
   $("#ir-visualizador").classList.toggle("desligado", !nNuv);
   $("#ir-visualizador").title = nNuv ? "" : IDIOMA.t("Acrescente primeiro uma nuvem");
+  // o botão amarelo é o próximo passo possível: importar (nada ainda), Visualizador (há nuvem) ou Gabinete (há pontos)
+  const temPontos = (resumo?.total || 0) > 0 || temSuperficie, passo = temPontos ? "#ir-superficie" : nNuv ? "#ir-visualizador" : "#ir-importar";
+  $("#ir-importar").hidden = passo !== "#ir-importar";
+  for (const id of ["#ir-superficie", "#ir-visualizador", "#ir-importar"]) $(id).classList.toggle("principal", id === passo);
   $("#ir-keypoints").href = "/app/inicio.html#kp=" + encodeURIComponent(PID);
   $("#ir-keypoints").classList.toggle("desligado", !nNuv);
   desenharNuvens();
@@ -392,7 +398,7 @@ async function gravarNuvens(nuvens, texto) {
   try {
     await pedir("/api/projetos/" + encodeURIComponent(PID), { nuvens: nuvens.filter((n) => todas.some((t) => t.nuvem === n)) });
     estado(texto); await carregar();
-  } catch (e) { estado(IDIOMA.t("Não foi possível gravar: {erro}", { erro: e.message }), true); }
+  } catch (e) { estado(IDIOMA.t("Não foi possível guardar: {erro}", { erro: e.message }), true); }
 }
 function moverNuvem(i, d) {
   const l = [...projeto.nuvens]; [l[i], l[i + d]] = [l[i + d], l[i]];
@@ -429,7 +435,7 @@ function desenharPontos() {
                ${f.origem === null ? `<option value="" selected>${IDIOMA.t("(várias)")}</option>` : ""}
                ${f.origem === "" ? `<option value="" selected>${IDIOMA.t("Sem origem")}</option>` : ""}${opcoes(f.origem || "")}</select>`
              : `<span class="sub">${IDIOMA.t("por nuvem, no visualizador")}</span>`}</td>
-        <td>${f.fonte ? `<button class="mini perigo" data-remover="${esc(f.fonte)}">${IDIOMA.t("Remover")}</button>` : ""}</td></tr>`;
+        <td>${f.fonte ? `<button class="mini perigo" data-remover="${esc(f.fonte)}">${IDIOMA.t("Tirar")}</button>` : ""}</td></tr>`;
     }).join("")}</tbody></table>` : "";
   document.querySelectorAll("[data-origem-fonte]").forEach((s) => s.onchange = async () => {
     if (!s.value) return;
@@ -440,11 +446,11 @@ function desenharPontos() {
   });
   document.querySelectorAll("[data-remover]").forEach((b) => b.onclick = async () => {
     const f = b.dataset.remover, n = (resumo.fontes.find((x) => x.fonte === f) || {}).pontos;
-    if (!confirm(IDIOMA.t("Remover os {n} pontos importados de {ficheiro}?", { n, ficheiro: f.slice(4) }) + "\n\n" +
+    if (!confirm(IDIOMA.t("Apagar os {n} pontos importados de {ficheiro}?", { n, ficheiro: f.slice(4) }) + "\n\n" +
       IDIOMA.t("Fica uma cópia de segurança (pontos.json.bak) e o CSV original continua na pasta importados."))) return;
     try {
       const r = await pedir(`/api/projetos/${encodeURIComponent(PID)}/pontos/remover-fonte`, { fonte: f });
-      estado(IDIOMA.t("{removidos} pontos removidos.", { removidos: milhar(r.removidos) })); await carregar();
+      estado(IDIOMA.t("{removidos} pontos apagados.", { removidos: milhar(r.removidos) })); await carregar();
     } catch (e) { estado(e.message, true); }
   });
 }
@@ -452,6 +458,7 @@ function desenharPontos() {
 /* ---------------------------------------------------------------- pontos e grupos: os gestores comuns */
 // os mesmos do Gabinete e do visualizador (pontos_gestor.js, grupos_gestor.js)
 let gestorPontos = null, gestorGrupos = null, pontosZona = [];
+$("#ir-importar").onclick = () => { document.querySelector('.subabas [data-aba="pontos"]').click(); document.querySelector('#pontos-gestor [data-gp="importar"]')?.click(); };
 function montarGestores() {
   if (!gestorPontos && window.GestorPontos)
     gestorPontos = window.GestorPontos($("#pontos-gestor"), { projeto: PID, aviso: (t, erro) => estado(t, !!erro), aoMudar: carregar });
@@ -508,7 +515,7 @@ $("#btn-kml").onclick = async () => {
     const r = await pedir(`/api/projetos/${encodeURIComponent(PID)}/kml`, { por_grupo: $("#kml-grupos").checked,
       perfis: $("#kml-perfis").checked, curvas: $("#kml-curvas").checked, rotulos: $("#kml-rotulos").checked, desenho: $("#kml-desenho").checked });
     const c = r.contagem;
-    estado(IDIOMA.t("Gravado {arquivo} na pasta das saídas: {pontos} pontos, {perfis} perfis, {n} estradas, {curvas} curvas (EPSG {epsg}). Abra-o no Google Earth.", { arquivo: r.arquivo, pontos: milhar(c.pontos), perfis: c.perfis, n: c.estradas || 0, curvas: milhar(c.curvas), epsg: r.epsg })
+    estado(IDIOMA.t("Guardado {arquivo} na pasta das saídas: {pontos} pontos, {perfis} perfis, {n} estradas, {curvas} curvas (EPSG {epsg}). Abra-o no Google Earth.", { arquivo: r.arquivo, pontos: milhar(c.pontos), perfis: c.perfis, n: c.estradas || 0, curvas: milhar(c.curvas), epsg: r.epsg })
       + (c.parcelas ? " " + IDIOMA.t("Parcelas do SIGEF: {n}.", { n: c.parcelas }) : "")
       + (c.desenho ? " " + IDIOMA.t("Desenho do Gabinete: {n} elementos.", { n: milhar(c.desenho) }) : "")
       + (r.falhas?.length ? " " + IDIOMA.t("DXF de referência que não consegui ler: {nomes}.", { nomes: r.falhas.join(", ") }) : ""));

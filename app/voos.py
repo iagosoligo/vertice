@@ -17,7 +17,7 @@ satélite e o Vértice mantém tudo arrumado numa pasta (pode ser na NAS), em fi
                 01.01_PRFN - ... - coordenadas.csv
 
 O vertice_voos.json é a única fonte; as pastas, os KML e os CSV são gerados a partir dele em cada
-"Gravar". Não há base de dados: nada fica bloqueado na rede. Cada gravação leva a revisão com que o
+"Guardar". Não há base de dados: nada fica bloqueado na rede. Cada gravação leva a revisão com que o
 projeto foi aberto; se entretanto alguém gravou, é recusada (em vez de escrever por cima).
 
 Coordenadas sempre em WGS84 (longitude, latitude). Os limites administrativos (CAOP) e as zonas UAS
@@ -1224,7 +1224,7 @@ def gravar_projeto(pedido):
     pasta = Path(str(pedido.get("pasta") or ""))
     arq = pasta / NOME_PROJETO
     if not str(pedido.get("pasta") or "").strip() or not pasta.is_dir():
-        return 404, {"erro": idioma.t("A pasta do projeto não está acessível (a NAS está ligada?). Nada foi gravado.")}
+        return 404, {"erro": idioma.t("A pasta do projeto não está acessível (a NAS está ligada?). Nada foi guardado.")}
     if not isinstance(pedido.get("projeto"), dict):
         return 400, {"erro": idioma.t("Projeto inválido.")}
     try:
@@ -1234,8 +1234,8 @@ def gravar_projeto(pedido):
     with TRAVA:
         anterior = ler_json(arq) if arq.is_file() else None
         if isinstance(anterior, dict) and int(anterior.get("revisao") or 0) != projeto["revisao"]:
-            return 409, {"erro": idioma.t("O projeto foi gravado por outra pessoa (ou noutra janela) depois de o abrir aqui. "
-                                          "Para não escrever por cima, nada foi gravado: reabra o projeto."), "conflito": True}
+            return 409, {"erro": idioma.t("O projeto foi guardado por outra pessoa (ou noutra janela) depois de o abrir aqui. "
+                                          "Para não escrever por cima, nada foi guardado: reabra o projeto."), "conflito": True}
         avisos = []
         try:
             if not pedido.get("so_dados"):
@@ -1256,7 +1256,7 @@ def abrir_pasta(pedido):
     if not (pasta / NOME_PROJETO).is_file():
         return 404, {"erro": idioma.t("Projeto de voos não encontrado.")}
     if not alvo.is_dir():
-        return 404, {"erro": idioma.t("A pasta ainda não existe: grave o projeto primeiro.")}
+        return 404, {"erro": idioma.t("A pasta ainda não existe: guarde o projeto primeiro.")}
     try:
         os.startfile(str(alvo))   # noqa: S606 (abre no Explorador do Windows)
     except Exception as e:
@@ -1440,10 +1440,10 @@ def exportar_plano_voos(pedido):
     pasta = Path(r["pasta"])
     achado = _voo_e_plano(r["projeto"], pedido.get("voo"))
     if not achado:
-        return 404, {"erro": idioma.t("Voo não encontrado no projeto gravado: grave primeiro.")}
+        return 404, {"erro": idioma.t("Voo não encontrado no projeto guardado: guarde primeiro.")}
     b, v, plano_m, epsg, terreno, _, _, _ = achado
     if not b.get("pasta") or not all(v["_subpasta"]):
-        return 409, {"erro": idioma.t("A pasta do voo ainda não existe: grave o projeto primeiro.")}
+        return 409, {"erro": idioma.t("A pasta do voo ainda não existe: guarde o projeto primeiro.")}
     calc = voo_plano.calcular_com(plano_m, terreno)
     if not calc.get("ok"):
         return 400, {"erro": " ".join(calc.get("avisos") or [idioma.t("Plano incompleto.")])}
@@ -1460,7 +1460,7 @@ def exportar_plano_voos(pedido):
     try:
         feitos = voo_plano.exportar_ficheiros(plano_m, calc, epsg, destino, nome, limpar=limpar, caminho=caminho_longo_voos)
     except OSError as e:
-        return 500, {"erro": idioma.t("Não consegui gravar os ficheiros do plano: {erro}", erro=e)}
+        return 500, {"erro": idioma.t("Não consegui guardar os ficheiros do plano: {erro}", erro=e)}
     app = voo_plano.APPS[calc["app"]]
     return 200, {"ok": True, "pasta": str(destino), "ficheiros": feitos, "missoes": len(calc["missoes"]),
                  "app_nome": app["nome"], "como": app["como"], "exportado_em": agora()}
@@ -1570,7 +1570,7 @@ def tratar_post(caminho, pedido):
     if caminho == "/api/voos/limites/atualizar":
         pais = voos_zonas.pais_valido((pedido or {}).get("pais") or "PT")
         if pais != "BR":
-            return 400, {"erro": idioma.t("Só os limites do Brasil (IBGE) se descarregam daqui; a CAOP prepara-se com o voos_preparar.py.")}
+            return 400, {"erro": idioma.t("Só os limites do Brasil (IBGE) se descarregam daqui; os de Portugal (CAOP) vêm com o instalador do Vértice.")}
         try:
             _arq, n = voos_limites.descarregar_br()
         except Exception as e:

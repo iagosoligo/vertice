@@ -430,7 +430,7 @@
     try {
       if (V.sujo() || !s.voo.pasta) await V.gravar();
       const s2 = atual();
-      if (V.sujo() || !s2?.voo.pasta) { V.avisar(IDIOMA.t("O projeto não ficou gravado; nada foi exportado."), "erro"); return; }
+      if (V.sujo() || !s2?.voo.pasta) { V.avisar(IDIOMA.t("O projeto não ficou guardado; nada foi exportado."), "erro"); return; }
       const e = await V.pedir("/api/voos/plano/exportar", { pasta: V.pasta(), voo: s2.voo.id });
       V.mudar(() => { garantirPlano(s2.voo).exportado_em = e.exportado_em; });
       const nota = $("#vp-export-nota");
@@ -441,7 +441,7 @@
   }
   function abrirPasta() {
     const s = atual();
-    if (!s?.voo.pasta || !s.bloco.pasta || (s.pai && !s.pai.pasta)) { V.avisar(IDIOMA.t("Grave primeiro o projeto (a pasta do voo ainda não existe).")); return; }
+    if (!s?.voo.pasta || !s.bloco.pasta || (s.pai && !s.pai.pasta)) { V.avisar(IDIOMA.t("Guarde primeiro o projeto (a pasta do voo ainda não existe).")); return; }
     const sub = s.pai ? `${s.bloco.pasta}/${s.pai.pasta}/${s.voo.pasta}` : `${s.bloco.pasta}/${s.voo.pasta}`;   // uma parte: subpasta do voo
     V.pedir("/api/voos/abrir-pasta", { pasta: V.pasta(), sub }).catch((e) => V.avisar(e.message, "erro"));
   }

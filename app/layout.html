@@ -56,10 +56,11 @@
     <span id="estado-gravar" class="tenue"></span>
     <button id="btn-desfazer" class="fantasma" title="Desfazer (Ctrl+Z)" disabled>↶</button>
     <button id="btn-refazer" class="fantasma" title="Refazer (Ctrl+Y)" disabled>↷</button>
-    <button id="btn-gravar" class="principal" title="Gravar o layout (Ctrl+S)" disabled>Gravar</button>
+    <button id="btn-gravar" class="principal" title="Guardar o layout (Ctrl+S)" disabled>Guardar</button>
   </div>
 </header>
 <script src="/app/barra.js"></script>
+<script src="/app/escolha.js"></script>
 <main>
   <aside class="lado esq">
     <section>
@@ -78,7 +79,7 @@
     <section id="sec-ferr" hidden>
       <h2>Acrescentar</h2>
       <div id="ferramentas">
-        <button data-ferr="selecionar" class="ativo" title="Escolher, mover e escalar (Esc)">Selecionar</button>
+        <button data-ferr="selecionar" class="ativo" title="Escolher, mover e escalar (Esc); num sítio vazio, clique-clique = retângulo e arrastar = laço (Shift junta, Ctrl tira)">Selecionar</button>
         <button data-ferr="texto" title="Clique onde fica o texto (T)">Texto</button>
         <button data-ferr="retangulo" title="Arraste o retângulo (R)">Retângulo</button>
         <button data-ferr="linha" title="Clique os pontos; Enter ou duplo clique acaba (L)">Linha</button>

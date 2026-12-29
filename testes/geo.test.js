@@ -582,3 +582,60 @@ test("drenagem: soleiras e inclinações para jusante e para montante", () => {
   r = G.calcular({ caixas: caixas.slice(0, 2), trocos: [{ i: 1 }] }, ctx);
   assert.ok(r.verif.some((v) => v.nivel === "erro"));                                              // a subir: contrapendente
 });
+
+/* ------------------------------------------------------------------ pilhas_geo */
+test("pilhas: área, altura, volumes, subtotais e total", () => {
+  const G = app("pilhas_geo.js");
+  const trap = [[1, 100], [3, 103], [19, 103], [21, 100]];
+  perto(G.area(trap), 54, 1e-9); perto(G.comprimento(trap), 20, 1e-9); perto(G.altura(trap), 3, 1e-4);
+  perto(G.area(trap.slice().reverse()), 54, 1e-9);
+  assert.equal(G.cruza(trap), false);
+  assert.equal(G.cruza([[0, 0], [2, 2], [2, 0], [0, 2]]), true);
+  const c = (id, esp) => ({ id, esp, pts: trap });
+  const R = G.resumo([{ id: "a", coef: 0.6, colunas: [c("1", 2.5), c("2", 2)] }, { id: "b", coef: null, colunas: [c("3", 1), c("4", null)] }]);
+  perto(R.pilhas[0].volume, 54 * 4.5, 1e-9); perto(R.pilhas[0].solido, 54 * 4.5 * 0.6, 1e-9);
+  perto(R.volume, 54 * 5.5, 1e-9);
+  assert.equal(R.solido, null, "com uma pilha sem coeficiente não há total sólido");
+  assert.equal(R.faltam, 1);
+});
+test("pilhas: o contorno acompanha o eixo encurtado, prolongado ou invertido", () => {
+  const G = app("pilhas_geo.js"), e = (x0, y0, x1, y1) => ({ a: { x: x0, y: y0 }, b: { x: x1, y: y1 } });
+  const de = e(0, 0, 30, 40), pts = [[10, 1], [20, 5], [30, 1]];
+  for (const para of [e(-3, -4, 33, 44), e(3, 4, 27, 36), e(30, 40, 0, 0)]) {
+    const q = G.passar(pts, G.mesmoEixo(de, para));
+    pts.forEach((p, i) => { const a = G.mundo(de, p[0]), b = G.mundo(para, q[i][0]); perto(a[0], b[0], 1e-9); perto(a[1], b[1], 1e-9); assert.equal(q[i][1], p[1]); });
+  }
+  assert.equal(G.mesmoEixo(de, e(-2, 1.5, 28, 41.5)), null, "coluna ao lado, a 2,5 m");
+  assert.equal(G.mesmoEixo(de, e(60, 80, 90, 120)), null, "mais adiante na mesma reta");
+});
+test("pilhas: contorno sugerido num chão inclinado, com falha e pontos soltos", () => {
+  const G = app("pilhas_geo.js");
+  let k = 1; const rnd = () => (k = (k * 16807) % 2147483647) / 2147483647;
+  const L = 26, chao = (s) => 50 + 0.03 * s, h = (s) => s < 3 || s > 23 ? 0 : Math.min(3, (s - 3) * 1.5, (23 - s) * 1.5), S = [], Z = [];
+  for (let i = 0; i < 12000; i++) { const s = rnd() * L; if (s > 12 && s < 12.3) continue; S.push(s); Z.push(chao(s) + h(s) + (rnd() - 0.5) * 0.06); }
+  for (let i = 0; i < 6; i++) { S.push(5 + i * 2.7); Z.push(62); }
+  const c = G.sugerir(S, Z, L), certo = 3 * (20 - 2);
+  perto(G.area(c), certo, certo * 0.02, "área");
+  perto(c[0][0], 3.2, 0.25); perto(c[c.length - 1][0], 22.8, 0.25);
+  assert.ok(c.length < 30 && !G.cruza(c), String(c.length));
+  assert.equal(G.sugerir(S, S.map(chao), L), null, "só chão: não há coluna");
+});
+
+test("eixo em polilinha: distâncias, paralelas, dobrar o contorno e reconhecer o mesmo eixo", () => {
+  const E = app("eixo_geo.js"), G = app("pilhas_geo.js"), q = (x, y) => ({ x, y });
+  const e = { a: q(0, 0), meio: [q(10, 0)], b: q(10, 20) }, f = E.projetor(e);
+  assert.equal(E.comprimento(e), 30);
+  assert.deepEqual(f(5, 1), [5, 1]); assert.deepEqual(f(8, 12), [22, 2]); assert.deepEqual(f(12, 12), [22, -2]);
+  perto(f(13, -4)[0], 10, 1e-9, "por fora da dobra fica no vértice"); perto(f(13, -4)[1], -5, 1e-9);
+  assert.deepEqual(E.ponto(e, 15), [10, 5]); assert.deepEqual(E.ponto(e, -2), [-2, 0]);
+  const p = E.paralelo(e, 2);
+  assert.deepEqual([p.a, p.meio[0], p.b].map((v) => [v.x, v.y]), [[0, 2], [8, 2], [8, 20]]);
+  const reta = { a: q(0, 0), b: q(10, 0) };
+  assert.deepEqual(E.projetor(reta)(-3, 2), [-3, 2]);
+  const c = [[5, 1], [8, 4], [25, 4], [28, 1]], d = E.dobrar(c, e);
+  assert.deepEqual(d, [[5, 1], [8, 4], [10, 4], [25, 4], [28, 1], [10, 1]]);
+  perto(G.area(d), G.area(c), 1e-9);
+  const inv = { a: e.b, meio: e.meio, b: e.a }, m = G.mesmoEixo(e, inv);
+  perto(G.passar(c, m)[0][0], 25, 1e-9);
+  assert.equal(G.mesmoEixo(e, { a: e.a, b: e.b }), null); assert.equal(G.mesmoEixo(e, p), null);
+});

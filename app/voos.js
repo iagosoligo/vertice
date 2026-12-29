@@ -785,6 +785,13 @@
     mudar(() => voo.linha.splice(i, 1));
     E.vertice = null; pedirLocTodos();
   }
+  // apagar desfaz-se com Ctrl+Z: não pergunta, avisa com o botão Desfazer
+  function apagado(texto) { const n = E.hist.length, h = E.hist[n - 1]; window.APAGADO(texto, () => { desfazer(E.refazer, E.hist); pedirLocTodos(); }, () => E.hist.length === n && E.hist[n - 1] === h && !E.desenho); }
+  function apagarVoo(b, v) {
+    const nome = nomeVoo(b, v);
+    mudar(() => { b.voos = b.voos.filter((x) => x !== v); E.sel = null; E.vertice = null; }); selecionar(null);   // primeiro larga-o: o painel não pode desenhar um voo que já não existe
+    apagado(IDIOMA.t("Voo “{v}” apagado. As pastas só mudam ao guardar; as que tiverem ficheiros seus ficam.", { v: nome }));
+  }
   document.addEventListener("keydown", (e) => {
     const emCampo = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "") || document.querySelector("dialog[open]");
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); gravar(); return; }
@@ -804,6 +811,8 @@
     else if (e.key.toLowerCase() === "r" && E.projeto) comecarDesenho(null, "fim", "retangulo");
     else if (e.key.toLowerCase() === "x" && E.projeto) comecarDividir();
     else if (e.key === "Delete" && E.vertice && !E.vertice.meio) apagarVertice(E.vertice.i);
+    else if (e.key === "Delete" && E.sel?.tipo === "voo") { const { bloco, voo } = vooDe(E.sel.id); apagarVoo(bloco, voo); }
+    else if (e.key === "Delete" && E.projeto && !E.sel) avisar(IDIOMA.t("Escolha primeiro o voo a apagar."));
   });
 
   /* ================================================================ desenhar o eixo */
@@ -1076,7 +1085,7 @@
     const qt = z.aCarregar ? IDIOMA.t("a carregar…") : z.existe ? (z.aerodromos
       ? IDIOMA.t("{n} geometrias e {a} aeródromos e helipontos (FRZ), descarregadas em {data}", { n: z.n, a: z.aerodromos, data: esc(z.data) })
       : IDIOMA.t("{n} geometrias, descarregadas em {data}", { n: z.n, data: esc(z.data) })) : IDIOMA.t("em falta");
-    const limites = !c || c.aCarregar ? IDIOMA.t("a carregar…") : c.existe ? esc(c.edicao) : `<span style="color:var(--erro)">${c.pode_descarregar ? IDIOMA.t("em falta") : IDIOMA.t("em falta (corra o voos_preparar.py)")}</span>`;
+    const limites = !c || c.aCarregar ? IDIOMA.t("a carregar…") : c.existe ? esc(c.edicao) : `<span style="color:var(--erro)">${c.pode_descarregar ? IDIOMA.t("em falta") : IDIOMA.t("em falta (vêm com o instalador do Vértice)")}</span>`;
     el.innerHTML = `${pt || br ? `<div class="suave">${br ? IDIOMA.t("Limites (IBGE): {limites}", { limites }) : IDIOMA.t("Limites: {limites}", { limites })}</div>` : ""}
       ${br ? `<div class="botoes"><button class="mini" id="limites-descarregar" title="${IDIOMA.t("Malha municipal do IBGE (qualidade máxima, cerca de 60 MB): municípios e UF")}">${c?.existe ? IDIOMA.t("Atualizar os municípios") : IDIOMA.t("Descarregar do IBGE")}</button></div>` : ""}
       <div class="suave" title="${esc(z.versao || "")}">${IDIOMA.t("Zonas UAS ({n}): {qt}", { n: esc(f.entidade || pais), qt })}</div>
@@ -1115,7 +1124,7 @@
       if (pid) importarPlanos(pid); else avisar(IDIOMA.t("Não há projetos do Vértice para importar."));
     }
     else if (t.id === "btn-bloco") {
-      const nome = (prompt(IDIOMA.t("Nome do bloco (por exemplo: Braga)")) || "").trim();
+      const nome = (await window.PEDIR.um(IDIOMA.t("Nome do bloco (por exemplo: Braga)"), "") || "").trim();
       if (!nome) return;
       const id = id8();
       mudar(() => E.projeto.blocos.push({ id, numero: Math.max(0, ...blocos().map((b) => b.numero)) + 1, nome, pasta: "", pedidos: [], voos: [] }));
@@ -1259,7 +1268,7 @@
         <div class="botoes">
           <button class="mini" data-acao="importar">${IDIOMA.t("Importar pedidos…")}</button><button class="mini" data-acao="novo-voo">${IDIOMA.t("✎ Novo voo")}</button>
           <button class="mini" data-acao="nova-executada" title="${IDIOMA.t("Desenhe por cima do que já voou: os voos que a linha atravessa passam a Voado (com confirmação)")}">${IDIOMA.t("✓ Linha executada")}</button>
-          <button class="mini" data-acao="pasta-bloco" ${b.pasta ? "" : "disabled title=\"" + IDIOMA.t("Grave primeiro") + "\""}>${IDIOMA.t("Abrir a pasta")}</button>
+          <button class="mini" data-acao="pasta-bloco" ${b.pasta ? "" : "disabled title=\"" + IDIOMA.t("Guarde primeiro") + "\""}>${IDIOMA.t("Abrir a pasta")}</button>
           <button class="mini" data-acao="formas-ficheiro" title="${IDIOMA.t("Um voo por linha ou polígono de um KML, KMZ, SHP, GeoJSON, GeoPackage ou DXF (as fechadas dão voos em área)")}">${IDIOMA.t("Voos de um ficheiro…")}</button>
           <button class="mini" data-acao="formas-cad" ${E.projeto.ligacao?.projeto ? "title=\"" + IDIOMA.t("Um voo por linha do CAD (as fechadas dão voos em área)") + "\"" : "disabled title=\"" + IDIOMA.t("Ligue primeiro um projeto do Vértice (definições do projeto)") + "\""}>${IDIOMA.t("Voos do CAD do projeto ligado…")}</button>
           <button class="mini principal" data-acao="relatorio" ${b.voos.some(temGeo) ? "" : "disabled"} title="${IDIOMA.t("Relatório do planeamento deste bloco (HTML e PDF, na pasta do bloco): mapa geral, quadro dos voos, concelhos, zonas UAS e uma folha por voo")}">${IDIOMA.t("Relatório…")}</button>
@@ -1283,7 +1292,7 @@
         <label class="campo">${IDIOMA.t("Estado")}<select data-parte-campo="estado">${ESTADOS.map(([k, t]) => `<option value="${k}"${k === q.estado ? " selected" : ""}>${t}</option>`).join("")}</select></label>
         <div class="botoes">
           <button class="mini" data-acao="enquadrar">${IDIOMA.t("Ver")}</button>
-          <button class="mini" data-acao="pasta-parte" ${q.pasta && v.pasta && b.pasta ? "" : "disabled title=\"" + IDIOMA.t("Grave primeiro") + "\""}>${IDIOMA.t("Abrir a pasta")}</button>
+          <button class="mini" data-acao="pasta-parte" ${q.pasta && v.pasta && b.pasta ? "" : "disabled title=\"" + IDIOMA.t("Guarde primeiro") + "\""}>${IDIOMA.t("Abrir a pasta")}</button>
           <button class="mini principal" data-acao="plano-parte">${IDIOMA.t("Plano de voo da parte")}</button>
         </div>
         <p class="tenue">${IDIOMA.t("A geometria das partes não se edita: para a mudar, parta o voo de novo.")}</p></section>`;
@@ -1413,7 +1422,7 @@
           <button class="mini" data-acao="copiar-coords" title="${IDIOMA.t("Copia a tabela (colar no Excel, no Word ou num formulário)")}">${IDIOMA.t("Copiar")}</button>
         </div>
         <div class="rolo"><table class="coords"><thead><tr><th>#</th>${cab}<th>${IDIOMA.t("Dist. (m)")}</th></tr></thead><tbody>${filas || '<tr><td colspan="4">' + IDIOMA.t("A calcular…") + '</td></tr>'}</tbody></table></div>
-        <p class="tenue">${IDIOMA.t("Vértice 1 = ponta verde. Ao gravar, a mesma tabela fica num CSV na pasta do voo.")}</p>
+        <p class="tenue">${IDIOMA.t("Vértice 1 = ponta verde. Ao guardar, a mesma tabela fica num CSV na pasta do voo.")}</p>
       </details>
       <div class="botoes">
         ${area ? "" : `<button class="mini" data-acao="prolongar-inicio" title="${IDIOMA.t("Continuar a desenhar a partir da ponta verde")}">${IDIOMA.t("+ no início")}</button>
@@ -1423,7 +1432,7 @@
       </div>
       ${detalhesPartes(b, v)}
       <div class="botoes">
-        <button class="mini" data-acao="pasta-voo" ${v.pasta && b.pasta ? "" : "disabled title=\"" + IDIOMA.t("Grave primeiro") + "\""}>${IDIOMA.t("Abrir a pasta")}</button>
+        <button class="mini" data-acao="pasta-voo" ${v.pasta && b.pasta ? "" : "disabled title=\"" + IDIOMA.t("Guarde primeiro") + "\""}>${IDIOMA.t("Abrir a pasta")}</button>
         <button class="mini perigo" data-acao="apagar-voo">${IDIOMA.t("Apagar o voo")}</button>
       </div>
       <p class="tenue">${IDIOMA.t("Arraste os vértices para ajustar; arraste um ponto branco a meio de um troço para criar um vértice; botão direito (ou Delete) num vértice tira-o.")}</p>`;
@@ -1471,21 +1480,21 @@
       else if (acao === "relatorio") relatorio(b.id);
       else if (acao === "formas-ficheiro") formasVoos(b.id, "ficheiro");
       else if (acao === "formas-cad") formasVoos(b.id, "cad");
-      else if (acao === "apagar-pedidos" && confirm(IDIOMA.t("Tirar os {n} pedidos do cliente deste bloco? (Os ficheiros importados ficam na pasta do projeto.)", { n: b.pedidos.length }))) mudar(() => { b.pedidos = []; });
-      else if (acao === "apagar-bloco" && confirm(IDIOMA.t("Apagar o bloco \"{b}\" e os seus {n} voo(s)?\nAo gravar, as pastas que só tiverem ficheiros gerados pelo Vértice são apagadas; as que tiverem ficheiros seus ficam.", { b: nomeBloco(b), n: b.voos.length }))) { mudar(() => { E.projeto.blocos = blocos().filter((x) => x !== b); }); selecionar(null); }
+      else if (acao === "apagar-pedidos") { const n = b.pedidos.length; mudar(() => { b.pedidos = []; }); apagado(n === 1 ? IDIOMA.t("1 pedido tirado do bloco; os ficheiros importados ficam na pasta.") : IDIOMA.t("{n} pedidos tirados do bloco; os ficheiros importados ficam na pasta.", { n })); }
+      else if (acao === "apagar-bloco") { const nome = nomeBloco(b); mudar(() => { E.projeto.blocos = blocos().filter((x) => x !== b); E.sel = null; }); selecionar(null); apagado(IDIOMA.t("Bloco “{b}” apagado, com {n} voo(s). As pastas só mudam ao guardar; as que tiverem ficheiros seus ficam.", { b: nome, n: b.voos.length })); }
       return;
     }
     if (s.tipo === "executada") {
       const { bloco: b, ex } = executadaDe(s.id);
       if (acao === "marcar-voados") abrirVoados(b, [ex.linha], ex.nome || IDIOMA.t("Linha executada"));
       else if (acao === "enquadrar") enquadrar(ex.linha);
-      else if (acao === "apagar-executada") { mudar(() => { b.executadas = b.executadas.filter((x) => x !== ex); }); selecionar(null); }
+      else if (acao === "apagar-executada") { mudar(() => { b.executadas = b.executadas.filter((x) => x !== ex); E.sel = null; }); selecionar(null); }
       return;
     }
     if (s.tipo === "pedido") {
       const { bloco, pedido } = pedidoDe(s.id);
       if (acao === "novo-voo") { selecionar({ tipo: "bloco", id: bloco.id }); comecarDesenho(); }
-      else if (acao === "apagar-pedido") { mudar(() => { bloco.pedidos = bloco.pedidos.filter((p) => p !== pedido); }); selecionar(null); }
+      else if (acao === "apagar-pedido") { mudar(() => { bloco.pedidos = bloco.pedidos.filter((p) => p !== pedido); E.sel = null; }); selecionar(null); }
       return;
     }
     if (s.tipo === "parte") {
@@ -1509,8 +1518,8 @@
     else if (acao === "enquadrar") enquadrar(v.linha);
     else if (acao === "pasta-voo") abrirPasta(`${b.pasta}/${v.pasta}`);
     else if (acao === "partir") abrirPartir(v);
-    else if (acao === "desfazer-partes" && confirm(IDIOMA.t("Desfazer as {n} partes de \"{v}\"?\nAo gravar, as subpastas que só tiverem ficheiros gerados pelo Vértice são apagadas; as que tiverem ficheiros seus ficam.", { n: v.partes.lista.length, v: nomeVoo(b, v) }))) mudar(() => { delete v.partes; });
-    else if (acao === "apagar-voo" && confirm(IDIOMA.t("Apagar o voo \"{v}\"?", { v: nomeVoo(b, v) }))) { mudar(() => { b.voos = b.voos.filter((x) => x !== v); }); selecionar(null); }
+    else if (acao === "desfazer-partes") { mudar(() => { delete v.partes; }); apagado(IDIOMA.t("Partes de “{v}” desfeitas. As pastas só mudam ao guardar; as que tiverem ficheiros seus ficam.", { v: nomeVoo(b, v) })); }
+    else if (acao === "apagar-voo") apagarVoo(b, v);
   });
   $("#lado-dir").addEventListener("change", (e) => {
     const t = e.target, s = E.sel;
@@ -1541,7 +1550,7 @@
   function estadoGravar(texto, classe) {
     const el = $("#estado-gravar");
     el.className = classe || (E.sujo ? "sujo" : "");
-    el.textContent = texto ?? (!E.projeto ? "" : E.conflito ? IDIOMA.t("Projeto alterado noutro lado: reabra-o") : E.sujo ? IDIOMA.t("Alterações por gravar") : IDIOMA.t("Tudo gravado"));
+    el.textContent = texto ?? (!E.projeto ? "" : E.conflito ? IDIOMA.t("Projeto alterado noutro lado: reabra-o") : E.sujo ? IDIOMA.t("Alterações por guardar") : IDIOMA.t("Tudo guardado"));
     $("#btn-gravar").disabled = !E.projeto || E.aGravar || E.conflito;
     $("#btn-desfazer").disabled = !E.hist.length; $("#btn-refazer").disabled = !E.refazer.length;
     $("#f-desenhar").disabled = !E.projeto;
@@ -1578,7 +1587,7 @@
     } catch (e) { avisar(e.message, "erro", 9000); }
   }
   function fechar() {
-    if (E.sujo && !confirm(IDIOMA.t("Há alterações por gravar. Fechar mesmo assim?"))) return;
+    if (E.sujo && !confirm(IDIOMA.t("Há alterações por guardar. Fechar mesmo assim?"))) return;
     Object.assign(E, { pasta: null, projeto: null, sel: null, desenho: null, sujo: false, conflito: false, hist: [], refazer: [] });
     energia = null;
     history.replaceState(null, "", location.pathname);
@@ -1646,7 +1655,7 @@
       selecionar({ tipo: "bloco", id: b.id }); desenharEsquerda(); pedirLocTodos(50);
       enquadrar(r.voos.flatMap((v) => v.linha));
       avisar(jaHavia ? IDIOMA.t("{n} plano(s) de {projeto} acrescentado(s) ao bloco \"{bloco}\", que já existia (veja se não ficaram repetidos).", { n: r.voos.length, projeto: pid, bloco: BLOCO_IMPORTADOS })
-        : IDIOMA.t("{n} plano(s) de {projeto} importado(s) para o bloco \"{bloco}\". Grave para criar as pastas.", { n: r.voos.length, projeto: pid, bloco: BLOCO_IMPORTADOS }), jaHavia ? "" : "ok", 9000);
+        : IDIOMA.t("{n} plano(s) de {projeto} importado(s) para o bloco \"{bloco}\". Guarde para criar as pastas.", { n: r.voos.length, projeto: pid, bloco: BLOCO_IMPORTADOS }), jaHavia ? "" : "ok", 9000);
     } catch (e) { avisar(e.message, "erro", 9000); }
   }
   async function abrirPasta(sub) {
@@ -1654,7 +1663,7 @@
   }
   async function gravar(soDados = false) {
     if (!E.projeto || E.aGravar || E.conflito || E.desenho) return;
-    E.aGravar = true; estadoGravar(soDados ? IDIOMA.t("A guardar…") : IDIOMA.t("A gravar e a atualizar as pastas…"));
+    E.aGravar = true; estadoGravar(soDados ? IDIOMA.t("A guardar…") : IDIOMA.t("A guardar e a atualizar as pastas…"));
     const enviado = JSON.stringify(E.projeto);
     try {
       const r = await pedir("/api/voos/gravar", { pasta: E.pasta, projeto: E.projeto, so_dados: soDados });
@@ -1671,7 +1680,7 @@
         partes: v.partes && { ...v.partes, lista: v.partes.lista.map((q) => ({ ...q, pasta: "" })) } })) })) });
       if (!soDados) E.sujo = semPastas(E.projeto) !== semPastas(igual);
       for (const a of r.avisos || []) avisar(a, "", 10000);
-      if (!soDados) avisar(IDIOMA.t("Projeto gravado; pastas, KML e CSV atualizados."), "ok", 3000);
+      if (!soDados) avisar(IDIOMA.t("Projeto guardado; pastas, KML e CSV atualizados."), "ok", 3000);
     } catch (e) {
       if (e.dados?.conflito) E.conflito = true;
       avisar(e.message, "erro", 12000);
@@ -1794,7 +1803,7 @@
     try {
       if (E.sujo || !blocoDe(blocoId).pasta) await gravar();        // o relatório faz-se do que está gravado
       const b = blocoDe(blocoId);
-      if (E.sujo || !b.pasta) { avisar(IDIOMA.t("O projeto não ficou gravado; o relatório não foi feito."), "erro"); return null; }
+      if (E.sujo || !b.pasta) { avisar(IDIOMA.t("O projeto não ficou guardado; o relatório não foi feito."), "erro"); return null; }
       avisar(IDIOMA.t("A fazer o relatório do bloco (mapas e PDF)…"), "", 6000);
       const imagens = { geral: await fotografar(pontosDe([b]), { tipo: "bloco", id: b.id }, b), voos: {} };
       for (const v of b.voos) if (temGeo(v)) imagens.voos[v.id] = await fotografar(v.linha, { tipo: "voo", id: v.id }, b);
@@ -1895,7 +1904,7 @@
     });
     E.partesAbertas.add(v.id);
     atualizarTudo();
-    avisar(IDIOMA.t("{n} partes criadas. Ao gravar, cada uma fica numa subpasta do voo.", { n: novas.length }), "ok");
+    avisar(IDIOMA.t("{n} partes criadas. Ao guardar, cada uma fica numa subpasta do voo.", { n: novas.length }), "ok");
   };
 
   // API para o sub-separador Plano de voo (voos_plano.js) e para os ensaios

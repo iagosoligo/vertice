@@ -64,6 +64,13 @@
         itens: ss.map((s) => ({ id: s.id, nome: s.nome, abrir: ir("terreno", "sups"),
           ver: () => { if (/em edição/.test(s.nome)) document.getElementById("btn-ajustar")?.click(); else location.href = `/app/topo.html?projeto=${encodeURIComponent(CTX.projeto)}&sup=${encodeURIComponent(s.id)}`; } })) });
     }
+    // Referências: de cima para baixo, como no separador
+    const rs = window.REFERENCIAS?.lista() || [], verR = ir("referencias", "lista"), orto = typeof ORTO !== "undefined" && ORTO.info;
+    const itemR = (r) => ({ id: r.id, nome: r.nome, vis: r.visivel !== false, alternar: () => { r.visivel = r.visivel === false; mudou(); window.REFERENCIAS.atualizar(); }, abrir: verR, ver: () => window.REFERENCIAS.irPara(r.id) });
+    R.push({ id: "referencias", nome: IDIOMA.t("Referências"), n: rs.length + (orto ? 1 : 0), abrir: verR,
+      itens: [...rs.filter((r) => r.tipo === "dxf").map(itemR),
+        ...(orto ? [{ id: "orto", nome: orto.nome, vis: document.getElementById("v-orto").checked, alternar: () => document.getElementById("v-orto").click(), abrir: verR, ver: () => irOrto() }] : []),
+        ...rs.filter((r) => r.tipo !== "dxf").reverse().map(itemR)] });
     // Desenho CAD, por camada
     if (window.CAD) {
       const e = window.CAD.estado(), cont = new Map();
@@ -187,8 +194,9 @@
   /* ---------------------------------------------------------------- estilo */
   const css = document.createElement("style");
   css.textContent = `
-  main:has(> #objetos:not([hidden])) { grid-template-columns: var(--obj-w, 220px) 1fr auto; }
-  main:has(> #objetos:not([hidden])):has(#lateral[hidden]) { grid-template-columns: var(--obj-w, 220px) 1fr; }
+  main { --obj-0: 220px; } @media (max-width: 1400px) { main { --obj-0: 184px; } }
+  main:has(> #objetos:not([hidden])) { grid-template-columns: var(--obj-w, var(--obj-0)) 1fr auto; }
+  main:has(> #objetos:not([hidden])):has(#lateral[hidden]) { grid-template-columns: var(--obj-w, var(--obj-0)) 1fr; }
   #objetos { display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-right: 1px solid var(--linha); background: var(--painel, var(--fundo)); font-size: 12px; }
   #objetos .obj-cab { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px; border-bottom: 1px solid var(--linha);
     font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--suave); }
@@ -207,6 +215,6 @@
   #objetos .nota { padding: 8px; }
   @media (max-width: 800px) { #objetos { display: none; } main:has(> #objetos) { grid-template-columns: 1fr !important; } }`;
   document.head.appendChild(css);
-  window.OBJETOS = { alternar, montar, visivel: () => !col.hidden };
+  window.OBJETOS = { alternar, montar, atualizar: agendar, visivel: () => !col.hidden };
   setTimeout(aplicar, 0);
 })();

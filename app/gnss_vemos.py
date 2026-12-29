@@ -59,7 +59,7 @@ def ler_vemos(caminho=None):
     if chave in _memoria:
         return _memoria[chave]
     if not caminho.is_file():
-        raise ValueError(idioma.t("Falta o modelo de velocidades VEMOS (corra python gnss_preparar.py --vemos)."))
+        raise ValueError(idioma.t("Falta o modelo de velocidades VEMOS. Abra a página GNSS com internet: descarrega-se sozinho."))
     g = {}
     for linha in caminho.read_text("latin-1").splitlines():
         p = linha.split()
